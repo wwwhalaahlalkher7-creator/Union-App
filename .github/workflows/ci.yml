@@ -195,6 +195,77 @@ jobs:
       - name: Resolve dependencies
         run: flutter pub get
 
+      - name: Enforce Android compile SDK 36 for the student app
+        run: |
+          python3 - <<'PYCODE'
+          from pathlib import Path
+          import re
+
+          path = Path("android/app/build.gradle")
+          content = path.read_text()
+          updated, count = re.subn(
+              r"(?m)^([ \t]*)compileSdk\s*=\s*[^\n]+",
+              r"\g<1>compileSdk = 36",
+              content,
+              count=1,
+          )
+          if count:
+              path.write_text(updated)
+          elif not re.search(r"(?m)^\s*compileSdk\s*=\s*36\b", content):
+              raise SystemExit("Could not enforce compileSdk 36 for the student app.")
+          print("Student app compileSdk is set to Android API 36.")
+          PYCODE
+
+      - name: Enforce compile SDK 36 for Flutter Android plugins
+        run: |
+          python3 - <<'PYCODE'
+          from pathlib import Path
+          import json
+          import re
+          from urllib.parse import unquote, urlparse
+
+          config = Path(".dart_tool/package_config.json")
+          if not config.exists():
+              raise SystemExit("Flutter package_config.json is missing.")
+          data = json.loads(config.read_text())
+          package_roots = {}
+          for package in data.get("packages", []):
+              uri = package.get("rootUri", "")
+              if uri.startswith("file:"):
+                  root = Path(unquote(urlparse(uri).path))
+              else:
+                  root = (config.parent / unquote(uri)).resolve()
+              package_roots[package.get("name", "")] = root
+
+          for name in ("file_picker", "flutter_plugin_android_lifecycle"):
+              root = package_roots.get(name)
+              if not root:
+                  raise SystemExit(f"Flutter package {name} was not found.")
+              gradle_files = list(root.glob("android/build.gradle")) + list(root.glob("android/build.gradle.kts"))
+              if not gradle_files:
+                  raise SystemExit(f"Gradle file for {name} was not found.")
+              for path in gradle_files:
+                  content = path.read_text()
+                  if path.name.endswith(".kts"):
+                      updated, count = re.subn(
+                          r"(?m)^([ \t]*)compileSdk(?:Version)?\b[^\n]*$",
+                          r"\g<1>compileSdk = 36",
+                          content,
+                      )
+                  else:
+                      updated, count = re.subn(
+                          r"(?m)^([ \t]*)compileSdk(?:Version)?\b[^\n]*$",
+                          r"\g<1>compileSdkVersion 36",
+                          content,
+                      )
+                  if count:
+                      path.write_text(updated)
+                  content = path.read_text()
+                  if not re.search(r"(?m)^\s*compileSdk(?:Version)?(?:\s*=)?\s*36\b", content):
+                      raise SystemExit(f"Could not enforce compileSdk 36 in {path}.")
+              print(f"{name}: Android compile SDK set to 36.")
+          PYCODE
+
       - name: Analyze
         run: flutter analyze --no-fatal-infos
 

@@ -72,15 +72,14 @@ class _TrinexShellState extends State<TrinexShell>
     });
   }
 
-  Rect? _measureSourceRect(
-    OverlayState overlay, {
-    BuildContext? sourceContext,
+  Rect? _measureSourceRect({
+    required RenderObject? overlayObject,
+    RenderObject? sourceObject,
   }) {
-    final sourceObject =
-        (sourceContext ?? _einoButtonKey.currentContext)?.findRenderObject();
-    final overlayObject = overlay.context.findRenderObject();
     if (sourceObject is! RenderBox ||
         overlayObject is! RenderBox ||
+        !sourceObject.attached ||
+        !overlayObject.attached ||
         !sourceObject.hasSize ||
         !overlayObject.hasSize) {
       return null;
@@ -92,10 +91,13 @@ class _TrinexShellState extends State<TrinexShell>
     return rect;
   }
 
-  Size? _rootOverlaySize(OverlayState overlay) {
-    final object = overlay.context.findRenderObject();
-    if (object is! RenderBox || !object.hasSize) return null;
-    return object.size;
+  Size? _rootOverlaySize(RenderObject? overlayObject) {
+    if (overlayObject is! RenderBox ||
+        !overlayObject.attached ||
+        !overlayObject.hasSize) {
+      return null;
+    }
+    return overlayObject.size;
   }
 
   String _einoSourceForCurrentPage() {
@@ -141,6 +143,18 @@ class _TrinexShellState extends State<TrinexShell>
     String? source,
   }) async {
     if (_einoTransitionRunning || !mounted) return;
+    final router = GoRouter.of(context);
+    final hasExplicitSource = sourceContext != null;
+    final sourceRenderObject = sourceContext != null && sourceContext.mounted
+        ? sourceContext.findRenderObject()
+        : _einoButtonKey.currentContext?.findRenderObject();
+    RenderObject? overlayRenderObject;
+    try {
+      overlayRenderObject =
+          Overlay.of(context, rootOverlay: true).context.findRenderObject();
+    } catch (_) {
+      // The transition falls back to a centered reveal if no root overlay exists.
+    }
     _einoTransitionRunning = true;
     _pulseIdleTimer?.cancel();
     _pulse.stop(canceled: false);
@@ -160,26 +174,13 @@ class _TrinexShellState extends State<TrinexShell>
     final wasVisible = _einoVisible;
     var routeOpened = false;
     try {
-      OverlayState? overlay;
-      Rect? sourceRect;
-      Size? overlaySize;
-      try {
-        overlay = Overlay.of(context, rootOverlay: true);
-        // A source BuildContext may have been disposed while the wake
-        // animation was awaiting its first frame. Only use it while mounted.
-        final mountedSourceContext =
-            sourceContext != null && sourceContext.mounted
-                ? sourceContext
-                : null;
-        sourceRect = _measureSourceRect(
-          overlay,
-          sourceContext: mountedSourceContext,
-        );
-        overlaySize = _rootOverlaySize(overlay);
-      } catch (_) {
-        // The route transition falls back to a centered reveal if the source
-        // widget is temporarily unavailable (for example during a rebuild).
-      }
+      // RenderObjects are captured before the async gap. They may detach
+      // during the wake animation, so both helpers verify attachment first.
+      final sourceRect = _measureSourceRect(
+        overlayObject: overlayRenderObject,
+        sourceObject: sourceRenderObject,
+      );
+      final overlaySize = _rootOverlaySize(overlayRenderObject);
 
       final transitionOrigin = overlaySize == null
           ? null
@@ -193,11 +194,11 @@ class _TrinexShellState extends State<TrinexShell>
           _einoRouteActive = true;
           // Keep the floating face under the reveal when it is the launch
           // anchor. A home-card launch hides the unrelated floating face.
-          _einoVisible = sourceContext == null && wasVisible;
+          _einoVisible = !hasExplicitSource && wasVisible;
         });
       }
 
-      await context.push<void>(
+      await router.push<void>(
         '/eino?from=$sourceName&animated=${_reduceMotion ? 0 : 1}',
         extra: transitionOrigin == null
             ? null
