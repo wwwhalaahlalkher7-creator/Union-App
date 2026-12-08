@@ -102,6 +102,7 @@ void main() {
     var retried = false;
     await tester.pumpWidget(
       MaterialApp(
+        locale: const Locale('ar'),
         localizationsDelegates: AppLocalizations.localizationsDelegates,
         supportedLocales: AppLocalizations.supportedLocales,
         home: Scaffold(
@@ -113,8 +114,13 @@ void main() {
         ),
       ),
     );
+    // Localization delegates load asynchronously; wait for the Arabic retry
+    // label to be available before asserting on the error state.
+    await tester.pumpAndSettle();
 
+    expect(tester.takeException(), isNull);
     expect(find.text('تعذر الاتصال'), findsOneWidget);
+    expect(find.text('إعادة المحاولة'), findsOneWidget);
     await tester.tap(find.byType(FilledButton));
     expect(retried, isTrue);
   });

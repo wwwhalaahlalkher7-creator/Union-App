@@ -21,9 +21,12 @@ class LectureReminderPlanner {
       return null;
     }
 
+    // Validate the API's Sunday=0..Saturday=6 range before translating it.
+    // Without this check, API value 7 would be mistaken for Dart's Sunday=7.
+    if (apiWeekday < 0 || apiWeekday > 6) return null;
+
     // API: Sunday=0. Dart/TZDateTime: Monday=1 ... Sunday=7.
     final targetWeekday = apiWeekday == 0 ? DateTime.sunday : apiWeekday;
-    if (targetWeekday < DateTime.monday || targetWeekday > DateTime.sunday) return null;
 
     final daysAhead = (targetWeekday - now.weekday + 7) % 7;
     var lecture = tz.TZDateTime(

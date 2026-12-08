@@ -51,6 +51,9 @@ void main() {
         location: khartoum, now: now, apiWeekday: 7, startTime: '09:00',
       ), isNull);
       expect(LectureReminderPlanner.nextReminder(
+        location: khartoum, now: now, apiWeekday: -1, startTime: '09:00',
+      ), isNull);
+      expect(LectureReminderPlanner.nextReminder(
         location: khartoum, now: now, apiWeekday: 1, startTime: '25:90',
       ), isNull);
     });
