@@ -25,7 +25,15 @@ abstract final class AdminImportParser {
     final List<List<dynamic>> table;
     if (extension == 'csv') {
       final text = utf8.decode(bytes).replaceFirst('\uFEFF', '');
-      table = const CsvToListConverter(shouldParseNumbers: false, allowInvalid: true).convert(text);
+      // CSV exports commonly use LF on Unix and CRLF on Windows. The csv
+      // package defaults to CRLF, so normalize line endings before parsing to
+      // avoid treating an LF-only file as one single row.
+      final normalizedText = text.replaceAll('\r\n', '\n').replaceAll('\r', '\n');
+      table = const CsvToListConverter(
+        eol: '\n',
+        shouldParseNumbers: false,
+        allowInvalid: true,
+      ).convert(normalizedText);
     } else if (extension == 'xlsx') {
       final workbook = xlsx.Excel.decodeBytes(bytes);
       if (workbook.tables.isEmpty) throw const FormatException('لم يتم العثور على ورقة بيانات داخل الملف.');

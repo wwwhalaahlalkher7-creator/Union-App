@@ -29,6 +29,19 @@ void main() {
       expect(rows.single['rowNumber'], 2);
     });
 
+    test('parses CSV files with Windows CRLF line endings', () {
+      const csv = 'student_number,full_name,department\r\n'
+          '2026005,CRLF Student,CIV\r\n';
+      final rows = AdminImportParser.parse(
+        bytes: Uint8List.fromList(utf8.encode(csv)),
+        filename: 'students.csv',
+        kind: 'students',
+      );
+      expect(rows, hasLength(1));
+      expect(rows.single['student_number'], '2026005');
+      expect(rows.single['full_name'], 'CRLF Student');
+    });
+
     test('parses schedule aliases, Arabic weekdays and Excel fractional times', () {
       const csv = 'الفصل,القسم,المادة,اليوم,من,إلى,القاعة,المحاضر\n'
           'الفصل الأول,الهندسة المدنية,MTH101,الأحد,0.375,0.4166667,A1,د. أحمد';

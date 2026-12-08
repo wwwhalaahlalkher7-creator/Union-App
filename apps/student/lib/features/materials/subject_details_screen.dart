@@ -164,9 +164,10 @@ class _SubjectDetailsScreenState extends State<SubjectDetailsScreen> {
     try {
       final ownerKey = await _ownerKey();
       final saved = await _downloads.findByMaterialId(ownerKey: ownerKey, materialId: item.id);
-      final localValid = saved != null && await _downloads.isValidPdfFile(saved.file);
+      final localFile =
+          saved != null && await _downloads.isValidPdfFile(saved.file) ? saved.file : null;
       final token = await AppDependencies.instance.authStorage.accessToken;
-      if (!localValid && (token == null || token.isEmpty)) {
+      if (localFile == null && (token == null || token.isEmpty)) {
         if (!mounted) return;
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(l10n.t('loginToOpenMaterial'))));
         return;
@@ -186,7 +187,7 @@ class _SubjectDetailsScreenState extends State<SubjectDetailsScreen> {
               ? null
               : Uri.parse('${AppConstants.apiBaseUrl}/api/v1/materials/${Uri.encodeComponent(item.id)}/file'),
           accessToken: token ?? '',
-          localFile: localValid && saved != null ? saved.file : null,
+          localFile: localFile,
           trackProgress: !exam,
         ),
       ));
