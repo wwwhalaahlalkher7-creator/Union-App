@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Shared visual foundations for TRINEX-Admin. These tokens are original to
 /// this app and deliberately independent from the legacy website interfaces.

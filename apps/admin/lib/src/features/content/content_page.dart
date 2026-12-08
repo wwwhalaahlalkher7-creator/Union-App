@@ -1,7 +1,7 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:image/image.dart' as img;
 
@@ -126,21 +126,21 @@ class _ContentPageState extends State<ContentPage> {
 
   void _startSelection(Map<String, dynamic> item) {
     final id = _rowId(item);
-    if (id.isEmpty) return;
+    if (id.isEmpty) { return; }
     setState(() => _selectedIds.add(id));
   }
 
   void _toggleSelection(Map<String, dynamic> item) {
     final id = _rowId(item);
-    if (id.isEmpty) return;
+    if (id.isEmpty) { return; }
     setState(() {
-      if (!_selectedIds.add(id)) _selectedIds.remove(id);
+      if (!_selectedIds.add(id)) { _selectedIds.remove(id); }
     });
   }
 
   void _selectAllVisible() {
     final ids = _filtered.map(_rowId).where((id) => id.isNotEmpty).toSet();
-    if (ids.isEmpty) return;
+    if (ids.isEmpty) { return; }
     setState(() {
       if (_selectedIds.containsAll(ids)) {
         _selectedIds.removeAll(ids);
@@ -166,7 +166,7 @@ class _ContentPageState extends State<ContentPage> {
         ],
       ),
     );
-    if (accepted != true || !mounted) return;
+    if (accepted != true || !mounted) { return; }
     setState(() => _loading = true);
     final deletedIds = <String>{};
     final failures = <String>[];
@@ -179,10 +179,10 @@ class _ContentPageState extends State<ContentPage> {
         failures.add('${item['title'] ?? id}: $error');
       }
     }
-    if (!mounted) return;
+    if (!mounted) { return; }
     setState(() => _selectedIds.removeAll(deletedIds));
     await _load();
-    if (!mounted) return;
+    if (!mounted) { return; }
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(
       content: Text(failures.isEmpty
           ? 'تم حذف ${deletedIds.length} سجلًا.'
@@ -471,7 +471,7 @@ class _ContentEditorState extends State<_ContentEditor> {
 
   Future<Uint8List> _compressImage(Uint8List input) async {
     final decoded = img.decodeImage(input);
-    if (decoded == null) throw const ApiServiceException('تعذر قراءة الصورة المختارة.');
+    if (decoded == null) { throw const ApiServiceException('تعذر قراءة الصورة المختارة.'); }
     var image = decoded;
     const maxDimension = 2400;
     if (image.width > maxDimension || image.height > maxDimension) {
@@ -481,10 +481,10 @@ class _ContentEditorState extends State<_ContentEditor> {
     // JPEG quality is reduced gradually only if needed; 90+ is visually high quality.
     for (final quality in <int>[92, 89, 86, 82, 78]) {
       final output = Uint8List.fromList(img.encodeJpg(image, quality: quality));
-      if (output.length <= 2 * 1024 * 1024) return output;
+      if (output.length <= 2 * 1024 * 1024) { return output; }
     }
     final output = Uint8List.fromList(img.encodeJpg(image, quality: 75));
-    if (output.length > 3 * 1024 * 1024) throw const ApiServiceException('تعذر ضغط الصورة إلى الحجم المسموح.');
+    if (output.length > 3 * 1024 * 1024) { throw const ApiServiceException('تعذر ضغط الصورة إلى الحجم المسموح.'); }
     return output;
   }
 
@@ -493,29 +493,29 @@ class _ContentEditorState extends State<_ContentEditor> {
     final remaining = isAchievement ? 10 - _achievementImages.length : 1;
     if (remaining <= 0) { setState(() => _imageError = 'يمكن إضافة 10 صور كحد أقصى للإنجاز.'); return; }
     final picked = await FilePicker.platform.pickFiles(type: FileType.image, allowMultiple: isAchievement, withData: true);
-    if (picked == null || picked.files.isEmpty || !mounted) return;
+    if (picked == null || picked.files.isEmpty || !mounted) { return; }
     final files = picked.files.take(remaining).toList();
     setState(() { _uploadingImage = true; _imageError = null; });
     try {
       final urls = <String>[];
       for (final file in files) {
         final bytes = file.bytes;
-        if (bytes == null || bytes.isEmpty) throw ApiServiceException('تعذر قراءة الصورة ${file.name}.');
+        if (bytes == null || bytes.isEmpty) { throw ApiServiceException('تعذر قراءة الصورة ${file.name}.'); }
         final compressed = await _compressImage(bytes);
         final uploaded = await widget.api.uploadImage(bytes: compressed,
             filename: '${file.name.replaceAll(RegExp(r'\.[^.]+$'), '')}.jpg', contentType: 'image/jpeg');
         final url = uploaded['url']?.toString() ?? '';
-        if (url.isEmpty) throw const ApiServiceException('لم يُرجع الخادم رابط الصورة.');
+        if (url.isEmpty) { throw const ApiServiceException('لم يُرجع الخادم رابط الصورة.'); }
         urls.add(url);
       }
-      if (mounted) setState(() {
+      if (mounted) { setState(() {
         if (isAchievement) {
           _achievementImages.addAll(urls);
           _imageUrl.text = _achievementImages.isEmpty ? '' : _achievementImages.first;
         } else if (urls.isNotEmpty) { _imageUrl.text = urls.first; }
-      });
-    } catch (e) { if (mounted) setState(() => _imageError = e.toString()); }
-    finally { if (mounted) setState(() => _uploadingImage = false); }
+      }); }
+    } catch (e) { if (mounted) { setState(() => _imageError = e.toString()); } }
+    finally { if (mounted) { setState(() => _uploadingImage = false); } }
   }
 
   @override
@@ -526,8 +526,8 @@ class _ContentEditorState extends State<_ContentEditor> {
     _imageUrl = TextEditingController(text: item['image_url']?.toString() ?? '');
     final rawImages = item['images_json'] ?? item['images'];
     if (rawImages is List) { _achievementImages.addAll(rawImages.map((v) => v is Map ? '${v['url'] ?? ''}' : '$v').where((v) => v.trim().isNotEmpty).take(10)); }
-    else if (rawImages is String && rawImages.trim().isNotEmpty) { try { final parsed = jsonDecode(rawImages); if (parsed is List) _achievementImages.addAll(parsed.map((v) => v is Map ? '${v['url'] ?? ''}' : '$v').where((v) => v.trim().isNotEmpty).take(10)); } catch (_) {} }
-    if (_achievementImages.isEmpty && _imageUrl.text.trim().isNotEmpty && widget.kind == _ContentKind.achievements) _achievementImages.add(_imageUrl.text.trim());
+    else if (rawImages is String && rawImages.trim().isNotEmpty) { try { final parsed = jsonDecode(rawImages); if (parsed is List) { _achievementImages.addAll(parsed.map((v) => v is Map ? '${v['url'] ?? ''}' : '$v').where((v) => v.trim().isNotEmpty).take(10)); } } catch (_) {} }
+    if (_achievementImages.isEmpty && _imageUrl.text.trim().isNotEmpty && widget.kind == _ContentKind.achievements) { _achievementImages.add(_imageUrl.text.trim()); }
     _body = TextEditingController(text: (item['body'] ?? item['description'] ?? item['intro'] ?? '').toString());
     final savedCategory = (widget.kind == _ContentKind.achievements
         ? item['badge']
@@ -619,7 +619,7 @@ class _ContentEditorState extends State<_ContentEditor> {
         const SizedBox(height: 12),
         if (widget.kind == _ContentKind.news || widget.kind == _ContentKind.achievements)
           DropdownButtonFormField<String>(
-            value: _category.text.isNotEmpty ? _category.text : null,
+            initialValue: _category.text.isNotEmpty ? _category.text : null,
             decoration: InputDecoration(
               labelText: widget.kind == _ContentKind.achievements ? 'تصنيف الإنجاز' : 'تصنيف الخبر',
             ),

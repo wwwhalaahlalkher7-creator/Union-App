@@ -77,7 +77,7 @@ void main() {
         xlsx.TextCellValue('department'),
       ]);
       workbook.appendRow('Sheet1', [
-        xlsx.IntCellValue(2026002),
+        const xlsx.IntCellValue(2026002),
         xlsx.TextCellValue('طالب من إكسل'),
         xlsx.TextCellValue('CIV'),
       ]);
@@ -105,7 +105,7 @@ void main() {
         xlsx.TextCellValue('department'),
       ]);
       workbook.appendRow('Sheet1', [
-        xlsx.DoubleCellValue(2026004.0),
+        const xlsx.DoubleCellValue(2026004.0),
         xlsx.TextCellValue('طالب رقم إكسل عشري'),
         xlsx.TextCellValue('CIV'),
       ]);
@@ -134,9 +134,9 @@ void main() {
         xlsx.TextCellValue('sem-1'),
         xlsx.TextCellValue('dep-1'),
         xlsx.TextCellValue('sub-1'),
-        xlsx.IntCellValue(0),
-        xlsx.TimeCellValue(hour: 9, minute: 30),
-        xlsx.DateTimeCellValue(year: 2026, month: 12, day: 8, hour: 10, minute: 45),
+        const xlsx.IntCellValue(0),
+        const xlsx.TimeCellValue(hour: 9, minute: 30),
+        const xlsx.DateTimeCellValue(year: 2026, month: 12, day: 8, hour: 10, minute: 45),
       ]);
       final rows = AdminImportParser.parse(
         bytes: Uint8List.fromList(workbook.encode()!),
@@ -155,8 +155,8 @@ void main() {
         xlsx.TextCellValue('department'),
       ]);
       workbook.appendRow('Sheet1', [
-        xlsx.IntCellValue(2026003),
-        xlsx.FormulaCellValue('CONCAT("طالب", " تجريبي")'),
+        const xlsx.IntCellValue(2026003),
+        const xlsx.FormulaCellValue('CONCAT("طالب", " تجريبي")'),
         xlsx.TextCellValue('CIV'),
       ]);
       expect(

@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../api_service.dart';
 import '../../design_system/trinex_theme.dart';
@@ -37,11 +37,11 @@ class _AnalyticsPageState extends State<AnalyticsPage> {
     setState(() { _loading = true; _error = null; });
     try {
       final result = await widget.api.get('/admin/analytics/overview');
-      if (mounted) setState(() => _data = result);
+      if (mounted) { setState(() => _data = result); }
     } catch (error) {
-      if (mounted) setState(() => _error = error.toString());
+      if (mounted) { setState(() => _error = error.toString()); }
     } finally {
-      if (mounted) setState(() => _loading = false);
+      if (mounted) { setState(() => _loading = false); }
     }
   }
 
@@ -60,14 +60,14 @@ class _AnalyticsPageState extends State<AnalyticsPage> {
         ],
       ),
     );
-    if (confirmed != true || !mounted) return;
+    if (confirmed != true || !mounted) { return; }
     setState(() => _retryingNotifications = true);
     try {
       final result = await widget.api.post(
         '/admin/notifications/dispatch/retry-failed',
         body: const {'limit': 50},
       );
-      if (!mounted) return;
+      if (!mounted) { return; }
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
         content: Text('أُعيدت جدولة ${_number(result['retried'])} إشعاراً.'),
       ));
@@ -79,13 +79,13 @@ class _AnalyticsPageState extends State<AnalyticsPage> {
         );
       }
     } finally {
-      if (mounted) setState(() => _retryingNotifications = false);
+      if (mounted) { setState(() => _retryingNotifications = false); }
     }
   }
 
   String _dateLabel(dynamic value) {
     final parsed = value == null ? null : DateTime.tryParse(value.toString());
-    if (parsed == null) return 'غير متاح';
+    if (parsed == null) { return 'غير متاح'; }
     final local = parsed.toLocal();
     String two(int n) => n.toString().padLeft(2, '0');
     return '${local.year}-${two(local.month)}-${two(local.day)} ${two(local.hour)}:${two(local.minute)}';
@@ -325,7 +325,7 @@ class _DailyBars extends StatelessWidget {
   final List<Map<String, dynamic>> rows;
   @override
   Widget build(BuildContext context) {
-    if (rows.isEmpty) return const Text('لا توجد عمليات تدقيق مسجلة خلال الفترة.');
+    if (rows.isEmpty) { return const Text('لا توجد عمليات تدقيق مسجلة خلال الفترة.'); }
     final max = rows.map((row) => row['count'] is num ? (row['count'] as num).toInt() : 0).fold<int>(1, (a, b) => a > b ? a : b);
     return Column(children: [for (final row in rows) Padding(
       padding: const EdgeInsets.only(bottom: 10),
@@ -371,19 +371,19 @@ class _CloudflareWorkerMonitorState extends State<_CloudflareWorkerMonitor> {
     setState(() { _loading = true; _error = null; });
     try {
       final result = await widget.api.get('/admin/analytics/cloudflare-worker?hours=$_hours');
-      if (mounted) setState(() => _data = result);
+      if (mounted) { setState(() => _data = result); }
     } catch (error) {
-      if (mounted) setState(() => _error = error.toString());
+      if (mounted) { setState(() => _error = error.toString()); }
     } finally {
-      if (mounted) setState(() => _loading = false);
+      if (mounted) { setState(() => _loading = false); }
     }
   }
 
   String _cpu(Object? value) {
-    if (value == null) return '—';
+    if (value == null) { return '—'; }
     final us = value is num ? value.toDouble() : double.tryParse('$value');
-    if (us == null) return '—';
-    if (us >= 1000) return '${(us / 1000).toStringAsFixed(2)} ms';
+    if (us == null) { return '—'; }
+    if (us >= 1000) { return '${(us / 1000).toStringAsFixed(2)} ms'; }
     return '${us.toStringAsFixed(0)} µs';
   }
 

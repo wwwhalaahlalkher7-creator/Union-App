@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../api_service.dart';
 
@@ -43,7 +43,7 @@ class _EinoMonitorPageState extends State<EinoMonitorPage> {
       } catch (error) {
         queueError = error.toString();
       }
-      if (mounted) setState(() {
+      if (mounted) { setState(() {
         _data = result['data'] is Map
             ? Map<String, dynamic>.from(result['data'] as Map)
             : result;
@@ -51,26 +51,26 @@ class _EinoMonitorPageState extends State<EinoMonitorPage> {
             ? Map<String, dynamic>.from(queue['data'] as Map)
             : queue;
         _queueError = queueError;
-      });
+      }); }
     } catch (error) {
-      if (mounted) setState(() => _error = error.toString());
+      if (mounted) { setState(() => _error = error.toString()); }
     } finally {
-      if (mounted) setState(() => _loading = false);
+      if (mounted) { setState(() => _loading = false); }
     }
   }
 
   Future<void> _retryIndex(String materialId) async {
     try {
       await widget.api.post('/admin/eino/materials/${Uri.encodeComponent(materialId)}/index');
-      if (!mounted) return;
+      if (!mounted) { return; }
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('أُعيدت إضافة الملف إلى قائمة الفهرسة.')),
       );
       await _load();
     } catch (error) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+      if (mounted) { ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text('تعذرت إعادة الفهرسة: $error')),
-      );
+      ); }
     }
   }
 

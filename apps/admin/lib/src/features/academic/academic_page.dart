@@ -1,6 +1,6 @@
 import 'dart:convert';
 import 'package:file_picker/file_picker.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../api_service.dart';
 import '../imports/admin_import_dialog.dart';
@@ -61,12 +61,12 @@ class _AcademicPageState extends State<AcademicPage> with SingleTickerProviderSt
     while (true) {
       final response = await widget.api.get('$path?limit=$pageSize&offset=$offset');
       final page = _rows(response['data'] ?? response);
-      if (page.isEmpty) break;
+      if (page.isEmpty) { break; }
       rows.addAll(page);
       final meta = response['meta'];
       final total = meta is Map ? int.tryParse(meta['total']?.toString() ?? '') : null;
       offset += page.length;
-      if (page.length < pageSize || (total != null && offset >= total)) break;
+      if (page.length < pageSize || (total != null && offset >= total)) { break; }
     }
     return rows;
   }
@@ -119,15 +119,15 @@ class _AcademicPageState extends State<AcademicPage> with SingleTickerProviderSt
 
   void _toggleSelection(Map<String, dynamic> row) {
     final id = _rowId(row);
-    if (id.isEmpty) return;
+    if (id.isEmpty) { return; }
     setState(() {
-      if (!_selectedIds.add(id)) _selectedIds.remove(id);
+      if (!_selectedIds.add(id)) { _selectedIds.remove(id); }
     });
   }
 
   void _startSelection(Map<String, dynamic> row) {
     final id = _rowId(row);
-    if (id.isEmpty) return;
+    if (id.isEmpty) { return; }
     setState(() => _selectedIds.add(id));
   }
 
@@ -152,7 +152,7 @@ class _AcademicPageState extends State<AcademicPage> with SingleTickerProviderSt
       content: Text('سيتم حذف ${visible.length} سجلًا من ${_tabs.index == 0 ? 'المواد الدراسية' : 'الجداول'} نهائيًا. قد يؤدي حذف مادة إلى حذف موادها/ملفاتها وجداولها المرتبطة.'),
       actions: [TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('إلغاء')), FilledButton(onPressed: () => Navigator.pop(dialogContext, true), child: const Text('حذف المحدد'))],
     ));
-    if (confirm != true || !mounted) return;
+    if (confirm != true || !mounted) { return; }
     setState(() => _loading = true);
     var deleted = 0;
     final failed = <String>[];
@@ -168,9 +168,9 @@ class _AcademicPageState extends State<AcademicPage> with SingleTickerProviderSt
       }
       _selectedIds.clear();
       await _loadAll();
-      if (mounted) _message(failed.isEmpty ? 'تم حذف $deleted سجلًا.' : 'حُذف $deleted سجلًا، وفشل ${failed.length}. راجع السجلات الفاشلة.', error: failed.isNotEmpty);
+      if (mounted) { _message(failed.isEmpty ? 'تم حذف $deleted سجلًا.' : 'حُذف $deleted سجلًا، وفشل ${failed.length}. راجع السجلات الفاشلة.', error: failed.isNotEmpty); }
     } finally {
-      if (mounted) setState(() { _loading = false; _selectedIds.clear(); });
+      if (mounted) { setState(() { _loading = false; _selectedIds.clear(); }); }
     }
   }
 
@@ -186,7 +186,7 @@ class _AcademicPageState extends State<AcademicPage> with SingleTickerProviderSt
       final importSubjects = (await _fetchAllAdminRows('/admin/subjects'))
           .where((subject) => subject['active'] == 1 || subject['active'] == true)
           .toList(growable: false);
-      if (!mounted) return;
+      if (!mounted) { return; }
       if (importSubjects.isEmpty) {
         _message('لا توجد مواد نشطة يمكن ربط الجدول بها.', error: true);
         return;
@@ -199,11 +199,11 @@ class _AcademicPageState extends State<AcademicPage> with SingleTickerProviderSt
         semesters: _semesters,
         subjects: importSubjects,
       );
-      if (completed && mounted) await _loadAll();
+      if (completed && mounted) { await _loadAll(); }
     } catch (error) {
-      if (mounted) _message('تعذر تحميل قوائم المواد للاستيراد: $error', error: true);
+      if (mounted) { _message('تعذر تحميل قوائم المواد للاستيراد: $error', error: true); }
     } finally {
-      if (mounted) setState(() => _loading = false);
+      if (mounted) { setState(() => _loading = false); }
     }
   }
 
@@ -282,7 +282,7 @@ class _AcademicPageState extends State<AcademicPage> with SingleTickerProviderSt
       ),
     );
     name.dispose();
-    if (values == null || !mounted) return;
+    if (values == null || !mounted) { return; }
     setState(() => _syncing = true);
     try {
       await widget.api.post('/admin/drive/folders', body: values);
@@ -291,7 +291,7 @@ class _AcademicPageState extends State<AcademicPage> with SingleTickerProviderSt
     } catch (e) {
       _message('تعذر إنشاء مجلد المادة: $e', error: true);
     } finally {
-      if (mounted) setState(() => _syncing = false);
+      if (mounted) { setState(() => _syncing = false); }
     }
   }
 
@@ -511,7 +511,7 @@ class _AcademicPageState extends State<AcademicPage> with SingleTickerProviderSt
         actions: [TextButton(onPressed: () => Navigator.pop(context), child: const Text('إلغاء')), FilledButton(onPressed: () => Navigator.pop(context, name.text.trim()), child: const Text('حفظ'))],
       ));
       name.dispose();
-      if (nextName == null || nextName.isEmpty || !mounted) return;
+      if (nextName == null || nextName.isEmpty || !mounted) { return; }
       try {
         await widget.api.patch('/admin/drive/items/${sheet['id']}', body: {'kind': 'file', 'name': nextName});
         _message('تمت إعادة تسمية الملف في Drive.');
@@ -527,7 +527,7 @@ class _AcademicPageState extends State<AcademicPage> with SingleTickerProviderSt
 
   Future<void> _indexMaterial(Map<String, dynamic> sheet) async {
     final id = sheet['id']?.toString() ?? '';
-    if (id.isEmpty) return;
+    if (id.isEmpty) { return; }
     try {
       await widget.api.post('/admin/eino/materials/$id/index');
       _message('تم إرسال الملف إلى طابور فهرسة إينو.');

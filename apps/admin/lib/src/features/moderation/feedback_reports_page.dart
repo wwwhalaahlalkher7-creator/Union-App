@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import '../../api_service.dart';
 import '../../design_system/trinex_theme.dart';
 
@@ -57,13 +57,13 @@ class _FeedbackReportsPageState extends State<FeedbackReportsPage> {
         '_status': item['status']?.toString() ?? 'open',
       }).toList()
         ..sort((a, b) => _dateValue(b['createdAt']).compareTo(_dateValue(a['createdAt'])));
-      if (!mounted) return;
+      if (!mounted) { return; }
       setState(() {
         _allItems = normalized;
         _loading = false;
       });
     } catch (error) {
-      if (!mounted) return;
+      if (!mounted) { return; }
       setState(() {
         _error = 'تعذر تحميل المقترحات والبلاغات وبلاغات الدردشة: $error';
         _allItems = [];
@@ -81,7 +81,7 @@ class _FeedbackReportsPageState extends State<FeedbackReportsPage> {
   String _busyKey(Map<String, dynamic> item) => '${_source(item)}:${_id(item)}';
 
   String _typeLabel(Map<String, dynamic> item) {
-    if (_source(item) == 'chat') return 'بلاغ دردشة';
+    if (_source(item) == 'chat') { return 'بلاغ دردشة'; }
     final category = item['category']?.toString() ?? 'other';
     return category == 'suggestion' ? 'مقترح' : 'بلاغ عام';
   }
@@ -137,7 +137,7 @@ class _FeedbackReportsPageState extends State<FeedbackReportsPage> {
         'archived' => _isArchived(item),
         _ => status == 'open' || status == 'in_review',
       };
-      if (!inView) return false;
+      if (!inView) { return false; }
       final type = _typeLabel(item);
       final matchesType = switch (_type) {
         'suggestion' => type == 'مقترح',
@@ -145,8 +145,8 @@ class _FeedbackReportsPageState extends State<FeedbackReportsPage> {
         'chat' => type == 'بلاغ دردشة',
         _ => true,
       };
-      if (!matchesType) return false;
-      if (query.isEmpty) return true;
+      if (!matchesType) { return false; }
+      if (query.isEmpty) { return true; }
       final searchable = [
         _title(item), _message(item), type,
         item['studentName'], item['studentNumber'], item['screen'],
@@ -166,7 +166,7 @@ class _FeedbackReportsPageState extends State<FeedbackReportsPage> {
     String? adminNotes,
   }) async {
     final id = _id(item);
-    if (id.isEmpty) return;
+    if (id.isEmpty) { return; }
     final key = _busyKey(item);
     setState(() => _busy.add(key));
     try {
@@ -182,7 +182,7 @@ class _FeedbackReportsPageState extends State<FeedbackReportsPage> {
             'adminNotes': adminNotes.trim(),
         });
       }
-      if (!mounted) return;
+      if (!mounted) { return; }
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('تم تحديث السجل بنجاح.')),
       );
@@ -194,7 +194,7 @@ class _FeedbackReportsPageState extends State<FeedbackReportsPage> {
         );
       }
     } finally {
-      if (mounted) setState(() => _busy.remove(key));
+      if (mounted) { setState(() => _busy.remove(key)); }
     }
   }
 
@@ -303,7 +303,7 @@ class _FeedbackReportsPageState extends State<FeedbackReportsPage> {
     );
     final notes = notesController.text;
     notesController.dispose();
-    if (result != true || !mounted) return;
+    if (result != true || !mounted) { return; }
     await _changeStatus(
       item,
       status: selectedStatus,
@@ -376,7 +376,7 @@ class _FeedbackReportsPageState extends State<FeedbackReportsPage> {
 
   Widget _desktopTable(List<Map<String, dynamic>> items) {
     final scheme = Theme.of(context).colorScheme;
-    if (items.isEmpty) return const _EmptyRecords();
+    if (items.isEmpty) { return const _EmptyRecords(); }
     return SingleChildScrollView(
       scrollDirection: Axis.horizontal,
       child: ConstrainedBox(
@@ -434,7 +434,7 @@ class _FeedbackReportsPageState extends State<FeedbackReportsPage> {
 
   String _dateLabel(dynamic value) {
     final date = DateTime.tryParse(value?.toString() ?? '');
-    if (date == null) return '—';
+    if (date == null) { return '—'; }
     final local = date.toLocal();
     return '${local.year}/${local.month.toString().padLeft(2, '0')}/${local.day.toString().padLeft(2, '0')}';
   }

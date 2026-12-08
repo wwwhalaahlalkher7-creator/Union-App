@@ -1,5 +1,5 @@
 import 'package:file_picker/file_picker.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../api_service.dart';
 import 'admin_import_parser.dart';
@@ -64,7 +64,7 @@ class _AdminImportDialogState extends State<AdminImportDialog> {
         withData: true,
         allowMultiple: false,
       );
-      if (picked == null || picked.files.isEmpty || !mounted) return;
+      if (picked == null || picked.files.isEmpty || !mounted) { return; }
       final file = picked.files.single;
       final bytes = file.bytes;
       setState(() {
@@ -87,16 +87,16 @@ class _AdminImportDialogState extends State<AdminImportDialog> {
         semesters: widget.semesters,
         subjects: widget.subjects,
       );
-      if (!mounted) return;
+      if (!mounted) { return; }
       setState(() => _sourceRows = rows);
       await _previewSourceRows();
     } catch (error) {
-      if (mounted) setState(() => _error = 'تعذرت قراءة الملف أو معاينته: $error');
+      if (mounted) { setState(() => _error = 'تعذرت قراءة الملف أو معاينته: $error'); }
     }
   }
 
   Future<void> _previewSourceRows() async {
-    if (_sourceRows.isEmpty || _busy) return;
+    if (_sourceRows.isEmpty || _busy) { return; }
     setState(() {
       _busy = true;
       _error = null;
@@ -106,7 +106,7 @@ class _AdminImportDialogState extends State<AdminImportDialog> {
     });
     try {
       final response = await widget.api.previewAdminImport(widget.kind, _sourceRows);
-      if (!mounted) return;
+      if (!mounted) { return; }
       final returnedRows = response['rows'];
       setState(() {
         _previewRows = returnedRows is List
@@ -116,17 +116,17 @@ class _AdminImportDialogState extends State<AdminImportDialog> {
             ? Map<String, dynamic>.from(response['summary'] as Map)
             : {};
       });
-      if (_previewRows.isEmpty) setState(() => _error = 'لم يُرجع الخادم نتيجة معاينة صالحة.');
+      if (_previewRows.isEmpty) { setState(() => _error = 'لم يُرجع الخادم نتيجة معاينة صالحة.'); }
     } catch (error) {
-      if (mounted) setState(() => _error = 'تعذرت معاينة الملف: $error');
+      if (mounted) { setState(() => _error = 'تعذرت معاينة الملف: $error'); }
     } finally {
-      if (mounted) setState(() => _busy = false);
+      if (mounted) { setState(() => _busy = false); }
     }
   }
 
   Future<void> _commit() async {
     final ready = _number('ready');
-    if (ready <= 0 || _sourceRows.isEmpty) return;
+    if (ready <= 0 || _sourceRows.isEmpty) { return; }
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
@@ -142,11 +142,11 @@ class _AdminImportDialogState extends State<AdminImportDialog> {
         ],
       ),
     );
-    if (confirmed != true || !mounted) return;
+    if (confirmed != true || !mounted) { return; }
     setState(() { _busy = true; _error = null; });
     try {
       final result = await widget.api.commitAdminImport(widget.kind, _sourceRows);
-      if (!mounted) return;
+      if (!mounted) { return; }
       setState(() => _committed = result);
     } catch (error) {
       if (mounted) {
@@ -157,7 +157,7 @@ class _AdminImportDialogState extends State<AdminImportDialog> {
         });
       }
     } finally {
-      if (mounted) setState(() => _busy = false);
+      if (mounted) { setState(() => _busy = false); }
     }
   }
 

@@ -1,7 +1,7 @@
 import 'dart:convert';
 
 import 'package:file_picker/file_picker.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../api_service.dart';
 
@@ -38,14 +38,14 @@ class _MarketplaceExamsPageState extends State<MarketplaceExamsPage> {
     if (value is List) {
       return value.whereType<Map>().map((row) => Map<String, dynamic>.from(row)).toList();
     }
-    if (value is Map && value['data'] is List) return _rows(value['data']);
+    if (value is Map && value['data'] is List) { return _rows(value['data']); }
     return [];
   }
 
   String _text(Map<String, dynamic> row, List<String> keys, [String fallback = '—']) {
     for (final key in keys) {
       final value = row[key]?.toString().trim() ?? '';
-      if (value.isNotEmpty && value != 'null') return value;
+      if (value.isNotEmpty && value != 'null') { return value; }
     }
     return fallback;
   }
@@ -60,7 +60,7 @@ class _MarketplaceExamsPageState extends State<MarketplaceExamsPage> {
           widget.api.get('/admin/market-items?limit=100'),
           widget.api.get('/departments'),
         ]);
-        if (!mounted) return;
+        if (!mounted) { return; }
         setState(() {
           _items = _rows(result[0]['data'] ?? result[0]);
           _departments = _rows(result[1]['data'] ?? result[1]);
@@ -70,21 +70,21 @@ class _MarketplaceExamsPageState extends State<MarketplaceExamsPage> {
           widget.api.get('/admin/exams'),
           widget.api.get('/admin/drive/sync-status'),
         ]);
-        if (!mounted) return;
+        if (!mounted) { return; }
         setState(() {
           _examIndex = Map<String, dynamic>.from(result[0]);
           _syncRuns = _rows(result[1]['data'] ?? result[1]);
         });
       }
     } catch (error) {
-      if (mounted) setState(() => _error = error.toString());
+      if (mounted) { setState(() => _error = error.toString()); }
     } finally {
-      if (mounted) setState(() => _loading = false);
+      if (mounted) { setState(() => _loading = false); }
     }
   }
 
   void _message(String value, {bool bad = false}) {
-    if (!mounted) return;
+    if (!mounted) { return; }
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(
       content: Text(value),
       backgroundColor: bad ? Theme.of(context).colorScheme.error : null,
@@ -96,7 +96,7 @@ class _MarketplaceExamsPageState extends State<MarketplaceExamsPage> {
       context: context,
       builder: (_) => _MarketItemEditor(item: item, departments: _departments),
     );
-    if (values == null || !mounted) return;
+    if (values == null || !mounted) { return; }
     setState(() => _working = true);
     try {
       final id = item?['id']?.toString();
@@ -110,13 +110,13 @@ class _MarketplaceExamsPageState extends State<MarketplaceExamsPage> {
     } catch (error) {
       _message('تعذر حفظ البيانات: $error', bad: true);
     } finally {
-      if (mounted) setState(() => _working = false);
+      if (mounted) { setState(() => _working = false); }
     }
   }
 
   Future<void> _toggleActive(Map<String, dynamic> item, bool active) async {
     final id = item['id']?.toString();
-    if (id == null || id.isEmpty) return;
+    if (id == null || id.isEmpty) { return; }
     try {
       await widget.api.patch('/admin/market-items/$id', body: {'active': active ? 1 : 0});
       _message(active ? 'تم تفعيل السجل.' : 'تم إيقاف السجل.');
@@ -128,19 +128,19 @@ class _MarketplaceExamsPageState extends State<MarketplaceExamsPage> {
 
   void _startMarketSelection(Map<String, dynamic> item) {
     final id = item['id']?.toString() ?? '';
-    if (id.isEmpty) return;
+    if (id.isEmpty) { return; }
     setState(() => _selectedMarketIds.add(id));
   }
 
   void _toggleMarketSelection(Map<String, dynamic> item) {
     final id = item['id']?.toString() ?? '';
-    if (id.isEmpty) return;
-    setState(() { if (!_selectedMarketIds.add(id)) _selectedMarketIds.remove(id); });
+    if (id.isEmpty) { return; }
+    setState(() { if (!_selectedMarketIds.add(id)) { _selectedMarketIds.remove(id); } });
   }
 
   void _selectAllMarket() {
     final ids = _items.map((item) => item['id']?.toString() ?? '').where((id) => id.isNotEmpty).toSet();
-    if (ids.isEmpty) return;
+    if (ids.isEmpty) { return; }
     setState(() { if (_selectedMarketIds.containsAll(ids)) { _selectedMarketIds.removeAll(ids); } else { _selectedMarketIds.addAll(ids); } });
   }
 
@@ -152,7 +152,7 @@ class _MarketplaceExamsPageState extends State<MarketplaceExamsPage> {
       content: Text('سيتم حذف ${selected.length} عنصرًا من السوق نهائيًا.'),
       actions: [TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('إلغاء')), FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('حذف المحدد'))],
     ));
-    if (accepted != true || !mounted) return;
+    if (accepted != true || !mounted) { return; }
     setState(() => _working = true);
     final deleted = <String>{};
     var failed = 0;
@@ -160,7 +160,7 @@ class _MarketplaceExamsPageState extends State<MarketplaceExamsPage> {
       final id = item['id']?.toString() ?? '';
       try { await widget.api.delete('/admin/market-items/$id'); deleted.add(id); } catch (_) { failed++; }
     }
-    if (!mounted) return;
+    if (!mounted) { return; }
     setState(() => _selectedMarketIds.removeAll(deleted));
     await _load();
     if (mounted) {
@@ -171,7 +171,7 @@ class _MarketplaceExamsPageState extends State<MarketplaceExamsPage> {
 
   Future<void> _deleteMarketItem(Map<String, dynamic> item) async {
     final id = item['id']?.toString();
-    if (id == null || id.isEmpty) return;
+    if (id == null || id.isEmpty) { return; }
     final accepted = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
@@ -183,7 +183,7 @@ class _MarketplaceExamsPageState extends State<MarketplaceExamsPage> {
         ],
       ),
     );
-    if (accepted != true || !mounted) return;
+    if (accepted != true || !mounted) { return; }
     try {
       await widget.api.delete('/admin/market-items/$id');
       _message('تم حذف عنصر السوق.');
@@ -202,13 +202,13 @@ class _MarketplaceExamsPageState extends State<MarketplaceExamsPage> {
     } catch (error) {
       _message('تعذرت مزامنة Drive: $error', bad: true);
     } finally {
-      if (mounted) setState(() => _working = false);
+      if (mounted) { setState(() => _working = false); }
     }
   }
 
   Future<void> _ensureExamFolder(Map<String, dynamic> subject) async {
     final subjectFolderId = _text(subject, ['subjectFolderId', 'subject_folder_id'], '');
-    if (subjectFolderId.isEmpty) return;
+    if (subjectFolderId.isEmpty) { return; }
     setState(() => _working = true);
     try {
       final result = await widget.api.post('/admin/exams', body: {
@@ -220,7 +220,7 @@ class _MarketplaceExamsPageState extends State<MarketplaceExamsPage> {
     } catch (error) {
       _message('تعذر إنشاء مجلد الامتحانات: $error', bad: true);
     } finally {
-      if (mounted) setState(() => _working = false);
+      if (mounted) { setState(() => _working = false); }
     }
   }
 
@@ -237,7 +237,7 @@ class _MarketplaceExamsPageState extends State<MarketplaceExamsPage> {
         withData: true,
         allowMultiple: false,
       );
-      if (picked == null || picked.files.isEmpty || !mounted) return;
+      if (picked == null || picked.files.isEmpty || !mounted) { return; }
       final file = picked.files.single;
       if (file.bytes == null) {
         _message('تعذر قراءة الملف المختار من الجهاز.', bad: true);
@@ -248,7 +248,7 @@ class _MarketplaceExamsPageState extends State<MarketplaceExamsPage> {
         return;
       }
       final name = await _askName('اسم ملف الامتحان', file.name);
-      if (name == null || name.trim().isEmpty || !mounted) return;
+      if (name == null || name.trim().isEmpty || !mounted) { return; }
       setState(() => _working = true);
       await widget.api.post('/admin/exams', body: {
         'action': 'upload',
@@ -261,7 +261,7 @@ class _MarketplaceExamsPageState extends State<MarketplaceExamsPage> {
     } catch (error) {
       _message('تعذر رفع ملف الامتحان: $error', bad: true);
     } finally {
-      if (mounted) setState(() => _working = false);
+      if (mounted) { setState(() => _working = false); }
     }
   }
 
@@ -289,10 +289,10 @@ class _MarketplaceExamsPageState extends State<MarketplaceExamsPage> {
 
   Future<void> _renameExam(Map<String, dynamic> file) async {
     final fileId = _text(file, ['id', 'fileId', 'file_id'], '');
-    if (fileId.isEmpty) return;
+    if (fileId.isEmpty) { return; }
     final currentName = _text(file, ['name', 'title'], '');
     final name = await _askName('إعادة تسمية ملف الامتحان', currentName);
-    if (name == null || name.trim().isEmpty || !mounted) return;
+    if (name == null || name.trim().isEmpty || !mounted) { return; }
     setState(() => _working = true);
     try {
       await widget.api.post('/admin/exams', body: {'action': 'rename', 'fileId': fileId, 'name': name.trim()});
@@ -301,13 +301,13 @@ class _MarketplaceExamsPageState extends State<MarketplaceExamsPage> {
     } catch (error) {
       _message('تعذرت إعادة التسمية: $error', bad: true);
     } finally {
-      if (mounted) setState(() => _working = false);
+      if (mounted) { setState(() => _working = false); }
     }
   }
 
   Future<void> _deleteExam(Map<String, dynamic> file) async {
     final fileId = _text(file, ['id', 'fileId', 'file_id'], '');
-    if (fileId.isEmpty) return;
+    if (fileId.isEmpty) { return; }
     final accepted = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
@@ -319,7 +319,7 @@ class _MarketplaceExamsPageState extends State<MarketplaceExamsPage> {
         ],
       ),
     );
-    if (accepted != true || !mounted) return;
+    if (accepted != true || !mounted) { return; }
     setState(() => _working = true);
     try {
       await widget.api.post('/admin/exams', body: {'action': 'delete', 'fileId': fileId});
@@ -328,7 +328,7 @@ class _MarketplaceExamsPageState extends State<MarketplaceExamsPage> {
     } catch (error) {
       _message('تعذر حذف ملف الامتحان: $error', bad: true);
     } finally {
-      if (mounted) setState(() => _working = false);
+      if (mounted) { setState(() => _working = false); }
     }
   }
 
@@ -390,7 +390,7 @@ class _MarketplaceExamsPageState extends State<MarketplaceExamsPage> {
   }
 
   Widget _buildMarketItems() {
-    if (_items.isEmpty) return const Card(child: Padding(padding: EdgeInsets.all(18), child: Text('لا توجد عناصر سوق مسجلة بعد.')));
+    if (_items.isEmpty) { return const Card(child: Padding(padding: EdgeInsets.all(18), child: Text('لا توجد عناصر سوق مسجلة بعد.'))); }
     return Column(children: [
       if (_marketSelectionMode) Card(child: Padding(padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8), child: Wrap(alignment: WrapAlignment.spaceBetween, crossAxisAlignment: WrapCrossAlignment.center, spacing: 8, runSpacing: 8, children: [
         Text('تم تحديد ${_selectedMarketIds.length}'),
@@ -518,7 +518,7 @@ class _MarketItemEditorState extends State<_MarketItemEditor> {
 
   String? _urlValidator(String? value) {
     final url = value?.trim() ?? '';
-    if (url.isNotEmpty && !url.toLowerCase().startsWith('https://')) return 'يجب أن يبدأ الرابط بـ https://';
+    if (url.isNotEmpty && !url.toLowerCase().startsWith('https://')) { return 'يجب أن يبدأ الرابط بـ https://'; }
     return null;
   }
 
@@ -536,7 +536,7 @@ class _MarketItemEditorState extends State<_MarketItemEditor> {
       TextFormField(controller: _controllers['contact_url'], decoration: const InputDecoration(labelText: 'رابط التواصل HTTPS'), keyboardType: TextInputType.url, validator: _urlValidator),
       const SizedBox(height: 8),
       DropdownButtonFormField<String?>(
-        value: _department,
+        initialValue: _department,
         decoration: const InputDecoration(labelText: 'القسم المستهدف (اختياري)'),
         items: [
           const DropdownMenuItem<String?>(value: null, child: Text('كل الأقسام')),
@@ -546,7 +546,7 @@ class _MarketItemEditorState extends State<_MarketItemEditor> {
         ],
         onChanged: (value) => setState(() => _department = value),
       ),
-      DropdownButtonFormField<String>(value: _status, decoration: const InputDecoration(labelText: 'حالة النشر'), items: const [DropdownMenuItem(value: 'draft', child: Text('مسودة')), DropdownMenuItem(value: 'published', child: Text('منشور'))], onChanged: (value) { if (value != null) setState(() => _status = value); }),
+      DropdownButtonFormField<String>(initialValue: _status, decoration: const InputDecoration(labelText: 'حالة النشر'), items: const [DropdownMenuItem(value: 'draft', child: Text('مسودة')), DropdownMenuItem(value: 'published', child: Text('منشور'))], onChanged: (value) { if (value != null) setState(() => _status = value); }),
       TextFormField(controller: _controllers['sort_order'], decoration: const InputDecoration(labelText: 'ترتيب العرض'), keyboardType: TextInputType.number),
       SwitchListTile(contentPadding: EdgeInsets.zero, value: _active, title: const Text('عنصر نشط'), onChanged: (value) => setState(() => _active = value)),
     ])))),

@@ -17,7 +17,7 @@ abstract final class AdminImportParser {
     List<Map<String, dynamic>> semesters = const [],
     List<Map<String, dynamic>> subjects = const [],
   }) {
-    if (bytes.isEmpty) throw const FormatException('الملف فارغ.');
+    if (bytes.isEmpty) { throw const FormatException('الملف فارغ.'); }
     if (bytes.length > 8 * 1024 * 1024) {
       throw const FormatException('حجم الملف يتجاوز الحد المسموح به وهو 8 ميجابايت.');
     }
@@ -36,7 +36,7 @@ abstract final class AdminImportParser {
       ).convert(normalizedText);
     } else if (extension == 'xlsx') {
       final workbook = xlsx.Excel.decodeBytes(bytes);
-      if (workbook.tables.isEmpty) throw const FormatException('لم يتم العثور على ورقة بيانات داخل الملف.');
+      if (workbook.tables.isEmpty) { throw const FormatException('لم يتم العثور على ورقة بيانات داخل الملف.'); }
       final sheet = workbook.tables.values.first;
       // excel 4.x exposes typed CellValue objects, not primitive values.
       // Keep those values until _cellText converts them deliberately.
@@ -44,10 +44,10 @@ abstract final class AdminImportParser {
     } else {
       throw const FormatException('صيغة الملف غير مدعومة. استخدم CSV أو XLSX.');
     }
-    if (table.length < 2) throw const FormatException('يجب أن يحتوي الملف على صف عناوين وصف بيانات واحد على الأقل.');
+    if (table.length < 2) { throw const FormatException('يجب أن يحتوي الملف على صف عناوين وصف بيانات واحد على الأقل.'); }
 
     final headerIndex = _findHeaderRow(table);
-    if (headerIndex < 0) throw const FormatException('تعذر العثور على صف عناوين الأعمدة.');
+    if (headerIndex < 0) { throw const FormatException('تعذر العثور على صف عناوين الأعمدة.'); }
     final headers = table[headerIndex].map((value) => _headerKey(_cellText(value))).toList();
     final mapping = _columnMapping(kind, headers);
     final required = kind == 'students'
@@ -61,13 +61,13 @@ abstract final class AdminImportParser {
     final rows = <Map<String, dynamic>>[];
     for (var index = headerIndex + 1; index < table.length; index++) {
       final values = table[index];
-      if (values.every((value) => _cellText(value).isEmpty)) continue;
+      if (values.every((value) => _cellText(value).isEmpty)) { continue; }
       if (rows.length >= maxRows) {
         throw const FormatException('الملف يحتوي على أكثر من 250 صف بيانات. قسّمه إلى ملفات أصغر.');
       }
       String value(String key) {
         final column = mapping[key];
-        if (column == null || column >= values.length) return '';
+        if (column == null || column >= values.length) { return ''; }
         return _cellText(values[column]);
       }
 
@@ -97,7 +97,7 @@ abstract final class AdminImportParser {
         throw const FormatException('نوع الاستيراد غير معروف.');
       }
     }
-    if (rows.isEmpty) throw const FormatException('لم يتم العثور على صفوف بيانات قابلة للاستيراد.');
+    if (rows.isEmpty) { throw const FormatException('لم يتم العثور على صفوف بيانات قابلة للاستيراد.'); }
     return rows;
   }
 
@@ -105,7 +105,7 @@ abstract final class AdminImportParser {
     for (var i = 0; i < table.length && i < 10; i++) {
       final values = table[i].map((value) => _headerKey(_cellText(value))).toList();
       if (values.any((value) => const {'studentnumber', 'studentid', 'الرقمالجامعي', 'رقمالطالب'}.contains(value)) ||
-          values.any((value) => const {'subject', 'subjectid', 'المادة', 'اسمالمادة'}.contains(value))) return i;
+          values.any((value) => const {'subject', 'subjectid', 'المادة', 'اسمالمادة'}.contains(value))) { return i; }
     }
     return table.indexWhere((row) => row.any((cell) => _cellText(cell).isNotEmpty));
   }
@@ -131,7 +131,7 @@ abstract final class AdminImportParser {
     for (final field in wanted) {
       final choices = (aliases[field] ?? [field]).map(_headerKey).toSet();
       final index = headers.indexWhere((header) => choices.contains(header));
-      if (index >= 0) result[field] = index;
+      if (index >= 0) { result[field] = index; }
     }
     return result;
   }
@@ -144,16 +144,16 @@ abstract final class AdminImportParser {
   }
 
   static String _cellText(dynamic value) {
-    if (value == null) return '';
-    if (value is xlsx.TextCellValue) return value.value.toString().trim();
-    if (value is xlsx.IntCellValue) return value.value.toString();
+    if (value == null) { return ''; }
+    if (value is xlsx.TextCellValue) { return value.value.toString().trim(); }
+    if (value is xlsx.IntCellValue) { return value.value.toString(); }
     if (value is xlsx.DoubleCellValue) {
       final number = value.value;
       return number.isFinite && number == number.truncateToDouble()
           ? number.toInt().toString()
           : number.toString();
     }
-    if (value is xlsx.BoolCellValue) return value.value ? 'true' : 'false';
+    if (value is xlsx.BoolCellValue) { return value.value ? 'true' : 'false'; }
     if (value is xlsx.TimeCellValue) {
       return '${_twoDigits(value.hour)}:${_twoDigits(value.minute)}';
     }
@@ -192,15 +192,15 @@ abstract final class AdminImportParser {
 
   static String _resolve(String raw, List<Map<String, dynamic>> records) {
     final query = _headerKey(raw);
-    if (query.isEmpty) return '';
+    if (query.isEmpty) { return ''; }
     for (final row in records) {
       final candidates = [row['id'], row['code'], row['name_ar'], row['name_en']]
           .where((value) => value != null && value.toString().trim().isNotEmpty);
       for (final candidate in candidates) {
-        if (_headerKey(candidate.toString()) == query) return row['id']?.toString() ?? raw;
+        if (_headerKey(candidate.toString()) == query) { return row['id']?.toString() ?? raw; }
       }
       final semesterLabel = '${row['academic_year'] ?? ''} ${row['name_ar'] ?? ''} ${row['number'] ?? ''}';
-      if (semesterLabel.trim().isNotEmpty && _headerKey(semesterLabel) == query) return row['id']?.toString() ?? raw;
+      if (semesterLabel.trim().isNotEmpty && _headerKey(semesterLabel) == query) { return row['id']?.toString() ?? raw; }
     }
     return raw;
   }
@@ -208,7 +208,7 @@ abstract final class AdminImportParser {
   static int? _dayNumber(String raw) {
     var value = _asciiDigits(raw.trim().toLowerCase());
     final numeric = int.tryParse(value);
-    if (numeric != null && numeric >= 0 && numeric <= 6) return numeric;
+    if (numeric != null && numeric >= 0 && numeric <= 6) { return numeric; }
     value = _headerKey(value);
     const days = <String, int>{
       'الاحد': 0, 'sunday': 0, 'sun': 0,
@@ -235,9 +235,9 @@ abstract final class AdminImportParser {
       final minute = int.tryParse(direct.group(2)!) ?? -1;
       final marker = direct.group(3) ?? '';
       if (marker == 'م' || marker == 'مساء' || marker == 'pm') {
-        if (hour >= 1 && hour < 12) hour += 12;
+        if (hour >= 1 && hour < 12) { hour += 12; }
       } else if (marker == 'ص' || marker == 'صباحا' || marker == 'am') {
-        if (hour == 12) hour = 0;
+        if (hour == 12) { hour = 0; }
       }
       if (hour >= 0 && hour <= 23 && minute >= 0 && minute <= 59) {
         return '${hour.toString().padLeft(2, '0')}:${minute.toString().padLeft(2, '0')}';
