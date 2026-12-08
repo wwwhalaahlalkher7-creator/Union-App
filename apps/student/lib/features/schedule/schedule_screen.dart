@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
 
 import '../../core/localization/app_localizations.dart';
 import '../../core/errors/error_message.dart';
@@ -7,7 +8,9 @@ import '../../core/theme/design_tokens.dart';
 import '../../data/models/schedule_item.dart';
 import '../../data/repositories/schedule_repository.dart';
 import '../../core/di/app_dependencies.dart';
+import '../../core/notifications/push_notification_service.dart';
 import '../../shared/widgets/login_required_card.dart';
+import '../../shared/widgets/app_state_view.dart';
 
 class ScheduleScreen extends StatefulWidget {
   const ScheduleScreen({super.key});
@@ -30,8 +33,28 @@ class _ScheduleScreenState
   }
 
   Future<ScheduleData> _load() async {
-
-    return AppDependencies.instance.schedule.getSchedule();
+    final deps = AppDependencies.instance;
+    final data = await deps.schedule.getSchedule();
+    if (!mounted) return data;
+    final l10n = AppLocalizations.of(context);
+    // Local reminders are best-effort and never block viewing the schedule.
+    try {
+      final preferences = await deps.notifications.getPreferences();
+      if (!mounted) return data;
+      await PushNotificationService.instance.syncLectureReminders(
+        data.items,
+        enabled: preferences.lectureReminders,
+        notificationTitle: l10n.t('lectureReminderTitle'),
+        notificationBody: (subject, room) => [
+          subject,
+          if (room != null && room.isNotEmpty) '${l10n.t('room')} $room',
+          l10n.t('lectureStartsInTenMinutes'),
+        ].join(' • '),
+      );
+    } catch (_) {
+      // Offline mode or an unavailable notification plugin must not affect the timetable.
+    }
+    return data;
   }
 
   Future<void> _reload() async {
@@ -69,15 +92,21 @@ class _ScheduleScreenState
         builder: (context, snapshot) {
           if (snapshot.connectionState ==
               ConnectionState.waiting) {
-            return const Center(
-              child: CircularProgressIndicator(),
-            );
+            return const AppStateView.loading();
           }
 
           if (snapshot.hasError) {
             final Object e = snapshot.error ?? Exception('Unknown error');
             if (e is ApiException && (e.kind == ApiErrorKind.auth || e.code == 'AUTH_REQUIRED')) return const LoginRequiredCard();
-            return _Msg(message: ErrorMessage.from(context, e, fallbackKey: 'connectionFailed'), retry: _reload);
+            return AppStateView.error(
+              icon: Icons.wifi_off_outlined,
+              message: ErrorMessage.from(
+                context,
+                e,
+                fallbackKey: 'connectionFailed',
+              ),
+              retry: e is ApiException && !e.retryable ? null : _reload,
+            );
           }
 
           final data = snapshot.data!;
@@ -212,7 +241,12 @@ class _ScheduleScreenState
                   Padding(
                     padding:
                         const EdgeInsets.only(bottom: 8),
-                    child: _Lecture(item: item),
+                    child: _Lecture(
+                      item: item,
+                      onTap: item.subjectId?.isNotEmpty == true
+                          ? () => context.push('/materials/subject/${Uri.encodeComponent(item.subjectId!)}?semesterId=${Uri.encodeComponent(item.semesterId)}')
+                          : null,
+                    ),
                   ),
             ],
           );
@@ -225,16 +259,17 @@ class _ScheduleScreenState
 class _Lecture extends StatelessWidget {
   const _Lecture({
     required this.item,
+    this.onTap,
   });
 
   final ScheduleItem item;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final isRtl = l10n.locale.languageCode == 'ar';
     return Container(
-      padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
         color: context.colors.surface,
         borderRadius: BorderRadius.circular(14),
@@ -242,7 +277,12 @@ class _Lecture extends StatelessWidget {
           color: context.colors.outline,
         ),
       ),
-      child: Row(
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(14),
+        child: Padding(
+          padding: const EdgeInsets.all(12),
+          child: Row(
         textDirection: isRtl ? TextDirection.rtl : TextDirection.ltr,
         children: [
           Container(
@@ -302,6 +342,8 @@ class _Lecture extends StatelessWidget {
             ),
           ),
         ],
+          ),
+        ),
       ),
     );
   }
@@ -316,38 +358,3 @@ String _formatClock12(String value) {
   return '$hour:${minute.toString().padLeft(2, '0')} $suffix';
 }
 
-class _Msg extends StatelessWidget {
-  const _Msg({
-    required this.message,
-    required this.retry,
-  });
-
-  final String message;
-  final VoidCallback retry;
-
-  @override
-  Widget build(BuildContext context) {
-    return Center(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Text(
-            message,
-            textAlign: TextAlign.center,
-          ),
-          const SizedBox(height: 10),
-          FilledButton.icon(
-            onPressed: retry,
-            icon: const Icon(
-              Icons.refresh_rounded,
-            ),
-            label: Text(
-              AppLocalizations.of(context)
-                  .t('retry'),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}

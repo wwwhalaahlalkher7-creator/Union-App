@@ -36,8 +36,8 @@ export function getModelRegistry(env = {}) {
       { provider:'free.ai', model:env.EINO_FREE_STT_MODEL || 'whisper', priority:30 },
     ],
     tts: [
-      { provider:'groq', model:env.EINO_GROQ_TTS_MODEL || 'canopylabs/orpheus-arabic-saudi', priority:10 },
-      { provider:'mistral', model:env.EINO_MISTRAL_TTS_MODEL || 'voxtral-mini-tts-2603', priority:20 },
+      { provider:'mistral', model:env.EINO_MISTRAL_TTS_MODEL || 'voxtral-mini-tts-3-0', priority:10 },
+      { provider:'groq', model:env.EINO_GROQ_TTS_MODEL || 'canopylabs/orpheus-arabic-saudi', priority:20 },
       { provider:'free.ai', model:env.EINO_FREE_TTS_MODEL || 'kokoro', priority:30 },
     ],
   };

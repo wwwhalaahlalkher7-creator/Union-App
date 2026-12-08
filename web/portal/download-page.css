@@ -170,7 +170,7 @@
   border-bottom: 0 !important;
 }
 .download-actions .download-button::after { display: none !important; }
-.download-actions .download-button i.fa-download { display: none !important; }
+.download-actions .download-button .site-icon.fa-download { display: none !important; }
 .download-actions .download-button { color: #fff !important; }
 .download-actions .download-button.secondary,
 .download-actions .download-button.btn-secondary { color: #fff !important; }

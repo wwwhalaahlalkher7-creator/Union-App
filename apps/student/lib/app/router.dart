@@ -9,6 +9,8 @@ import '../features/home/home_screen.dart';
 import '../features/market/market_screen.dart';
 import '../features/more/more_screen.dart';
 import '../features/materials/materials_screen.dart';
+import '../features/materials/subject_details_screen.dart';
+import '../features/notifications/notification_preferences_screen.dart';
 import '../features/materials/downloads_screen.dart';
 import '../features/feedback/feedback_screen.dart';
 import '../features/news/media_screen.dart';
@@ -79,7 +81,15 @@ GoRouter buildRouter({
       GoRoute(path: '/home', builder: (_, _) => const HomeScreen()),
       GoRoute(path: '/student', builder: (_, _) => const StudentScreen()),
       GoRoute(path: '/schedule', builder: (_, _) => const ScheduleScreen()),
-      GoRoute(path: '/materials', builder: (_, _) => const MaterialsScreen()),
+      GoRoute(path: '/materials', builder: (_, state) => MaterialsScreen(
+        initialSemesterId: state.uri.queryParameters['semesterId'],
+        initialSubjectId: state.uri.queryParameters['subjectId'],
+        initialExamMode: state.uri.queryParameters['exams'] == '1',
+      )),
+      GoRoute(path: '/materials/subject/:subjectId', builder: (_, state) => SubjectDetailsScreen(
+        subjectId: state.pathParameters['subjectId'] ?? '',
+        semesterId: state.uri.queryParameters['semesterId'],
+      )),
       GoRoute(path: '/downloads', builder: (_, _) => const DownloadsScreen()),
       GoRoute(path: '/feedback', builder: (_, _) => const FeedbackScreen()),
       GoRoute(path: '/more', builder: (_, _) => const MoreScreen()),
@@ -111,6 +121,7 @@ GoRouter buildRouter({
     GoRoute(path: '/recent', builder: (_, _) => const RecentScreen()),
     GoRoute(path: '/xp', builder: (_, _) => const StudentAccessGate(child: XpScreen())),
     GoRoute(path: '/notifications', builder: (_, _) => const NotificationsScreen()),
+    GoRoute(path: '/notification-preferences', builder: (_, _) => const StudentAccessGate(child: NotificationPreferencesScreen())),
     GoRoute(path: '/general-chat', builder: (_, _) => const StudentAccessGate(child: GeneralChatScreen())),
     GoRoute(
       path: '/eino',
@@ -134,6 +145,7 @@ GoRouter buildRouter({
           child: EinoScreen(
             source: state.uri.queryParameters['from'] ?? 'home',
             animatedEntrance: animated,
+            initialPrompt: extraOrigin is Map ? extraOrigin['initialPrompt']?.toString() : null,
           ),
           transitionsBuilder: (context, animation, secondaryAnimation, child) {
             if (!animated) return child;

@@ -83,9 +83,9 @@ function normalizeResult(result, route) {
   };
 }
 
-async function routeCapability(env, capability, requestedModel, operationFactory, label) {
+async function routeCapability(env, capability, requestedModel, operationFactory, label, routeFilter = () => true) {
   const allRoutes = getRoutesForCapability(env, capability);
-  const routes = requestedModel ? allRoutes.filter((route) => route.model === requestedModel) : allRoutes;
+  const routes = (requestedModel ? allRoutes.filter((route) => route.model === requestedModel) : allRoutes).filter(routeFilter);
   if (!routes.length) {
     const error = new Error(requestedModel ? `Requested ${label} model is not configured: ${requestedModel}` : `No ${label} provider configured`);
     error.status = requestedModel ? 400 : 503;
@@ -131,11 +131,18 @@ export async function routeVision(env, args) {
 }
 
 export async function routeOcr(env, args) {
+  const pageScoped = Array.isArray(args?.pages) && args.pages.length > 0;
+  // The current Free.ai adapter does not document page-range OCR. Never silently
+  // fall back to processing an entire PDF when the caller requested one page.
   return routeCapability(env, EINO_CAPABILITIES.OCR, String(args?.model || '').trim(), (route) => async () => {
     if (route.provider === 'mistral') return mistralOcr({ baseUrl: env.MISTRAL_BASE_URL, apiKey: env.MISTRAL_API_KEY, model: route.model, ...args });
     const result = await freeAiOcr({ ...argsForFree(env, route.model), ...args });
-    return { text: String(result?.text || result?.content || result?.markdown || result?.result || '').trim(), raw: result };
-  }, 'ocr');
+    const pages = Array.isArray(result?.pages) ? result.pages.map((page, position) => ({
+      index: Number.isInteger(Number(page?.index)) ? Number(page.index) : position,
+      markdown: String(page?.markdown || page?.text || '').trim(),
+    })).filter((page) => page.markdown) : [];
+    return { text: String(result?.text || result?.content || result?.markdown || result?.result || '').trim(), pages, pagesProcessed: pages.length, raw: result };
+  }, 'ocr', pageScoped ? (route) => route.provider === 'mistral' : () => true);
 }
 
 export async function routeStt(env, args) {
@@ -148,10 +155,11 @@ export async function routeStt(env, args) {
 }
 
 export async function routeTts(env, args) {
+  const text = String(args?.text || '');
   return routeCapability(env, EINO_CAPABILITIES.TTS, String(args?.model || '').trim(), (route) => async () => {
     if (route.provider === 'groq') return groqTts({ baseUrl: env.GROQ_BASE_URL || 'https://api.groq.com/openai/v1', apiKey: env.GROQ_API_KEY, model: route.model, ...args });
     if (route.provider === 'mistral') return mistralTts({ baseUrl: env.MISTRAL_BASE_URL, apiKey: env.MISTRAL_API_KEY, model: route.model, ...args });
     const result = await freeAiTts({ ...argsForFree(env, route.model), ...args });
-    return { audioUrl: result?.audio_url || result?.url || null, raw: result };
-  }, 'tts');
+    return { audioUrl: result?.audio_url || result?.url || null, audioBase64: result?.audioBase64 || result?.audio_data || null, raw: result };
+  }, 'tts', (route) => route.provider !== 'groq' || text.length <= 200);
 }

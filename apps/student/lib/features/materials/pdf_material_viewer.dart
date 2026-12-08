@@ -32,6 +32,7 @@ class _PdfMaterialViewerScreenState extends State<PdfMaterialViewerScreen> {
   String? _lastPagePreferenceKey;
   bool _pageRestored = false;
   bool _progressSessionOpened = false;
+  bool _askingEinoPage = false;
   Object? _loadError;
   final PdfViewerController _pdfController = PdfViewerController();
 
@@ -99,6 +100,79 @@ class _PdfMaterialViewerScreenState extends State<PdfMaterialViewerScreen> {
         _loadError = e;
         _loadingFile = false;
       });
+    }
+  }
+
+
+  Future<void> _askEinoAboutPage() async {
+    final file = _localPdf;
+    if (file == null || _askingEinoPage) return;
+    final questionController = TextEditingController(text: 'اشرح لي هذه الصفحة، ووضح الأفكار والمعادلات والمصطلحات المهمة.');
+    final question = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => Directionality(
+        textDirection: TextDirection.rtl,
+        child: AlertDialog(
+          title: Text('اسأل Eino عن الصفحة $_currentPage'),
+          content: TextField(
+            controller: questionController,
+            minLines: 2,
+            maxLines: 5,
+            maxLength: 600,
+            decoration: const InputDecoration(
+              hintText: 'ما الذي تريد فهمه في هذه الصفحة؟',
+              border: OutlineInputBorder(),
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.of(dialogContext).pop(), child: const Text('إلغاء')),
+            FilledButton(onPressed: () => Navigator.of(dialogContext).pop(questionController.text.trim()), child: const Text('اسأل')),
+          ],
+        ),
+      ),
+    );
+    questionController.dispose();
+    if (question == null || question.trim().isEmpty || !mounted) return;
+
+    setState(() => _askingEinoPage = true);
+    try {
+      final length = await file.length();
+      if (length <= 0 || length > 20 * 1024 * 1024) {
+        throw Exception('حجم الملف غير صالح لتحليله بواسطة Eino (الحد 20MB).');
+      }
+      final bytes = await file.readAsBytes();
+      final answer = await AppDependencies.instance.eino.fileAnalysis(
+        bytes: bytes,
+        filename: '${widget.title.replaceAll(RegExp(r'[\\/:*?"<>|]'), '_')}.pdf',
+        contentType: 'application/pdf',
+        pageNumber: _currentPage,
+        prompt: question,
+      );
+      if (!mounted) return;
+      await showDialog<void>(
+        context: context,
+        builder: (dialogContext) => Directionality(
+          textDirection: TextDirection.rtl,
+          child: AlertDialog(
+            title: Text('إجابة Eino • الصفحة $_currentPage'),
+            content: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 560, maxHeight: 520),
+              child: SingleChildScrollView(child: SelectableText(answer)),
+            ),
+            actions: [
+              TextButton(onPressed: () => Navigator.of(dialogContext).pop(), child: const Text('إغلاق')),
+            ],
+          ),
+        ),
+      );
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('تعذر تحليل الصفحة بواسطة Eino: $error')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _askingEinoPage = false);
     }
   }
 
@@ -185,6 +259,15 @@ class _PdfMaterialViewerScreenState extends State<PdfMaterialViewerScreen> {
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
         ),
+        actions: [
+          IconButton(
+            tooltip: 'اسأل Eino عن الصفحة الحالية',
+            onPressed: _localPdf == null || _askingEinoPage ? null : _askEinoAboutPage,
+            icon: _askingEinoPage
+                ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
+                : const Icon(Icons.auto_awesome_outlined),
+          ),
+        ],
         bottom: widget.trackProgress
             ? PreferredSize(
                 preferredSize: const Size.fromHeight(4),

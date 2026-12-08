@@ -117,7 +117,7 @@ class AppTheme {
       ),
       filledButtonTheme: FilledButtonThemeData(
         style: FilledButton.styleFrom(
-          minimumSize: const Size(0, DesignTokens.controlHeight),
+          minimumSize: const Size(0, DesignTokens.minTouchTarget),
           padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 11),
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(DesignTokens.radius12),
@@ -126,7 +126,7 @@ class AppTheme {
       ),
       outlinedButtonTheme: OutlinedButtonThemeData(
         style: OutlinedButton.styleFrom(
-          minimumSize: const Size(0, DesignTokens.controlHeight),
+          minimumSize: const Size(0, DesignTokens.minTouchTarget),
           padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 11),
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(DesignTokens.radius12),
@@ -135,7 +135,7 @@ class AppTheme {
       ),
       textButtonTheme: TextButtonThemeData(
         style: TextButton.styleFrom(
-          minimumSize: const Size(0, DesignTokens.controlHeight),
+          minimumSize: const Size(0, DesignTokens.minTouchTarget),
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(DesignTokens.radius12),
@@ -144,7 +144,7 @@ class AppTheme {
       ),
       iconButtonTheme: IconButtonThemeData(
         style: IconButton.styleFrom(
-          minimumSize: const Size(48, 48),
+          minimumSize: const Size(DesignTokens.minTouchTarget, DesignTokens.minTouchTarget),
           tapTargetSize: MaterialTapTargetSize.padded,
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(DesignTokens.radius12),

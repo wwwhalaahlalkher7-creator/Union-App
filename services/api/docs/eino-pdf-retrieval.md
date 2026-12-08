@@ -10,7 +10,7 @@ Send an authenticated staff request:
 
 Only `super_admin` and `academic_manager` staff sessions can start indexing. The Worker fetches the file by its stored Google Drive file ID, checks the PDF signature and enforces a 20 MiB download ceiling (aligned with the study-material and exam upload limit), then sends the bytes to the configured OCR route. It stores at most 220 overlapping text chunks (maximum extracted text 240,000 characters) in D1. Re-indexing replaces existing chunks only after extraction succeeds.
 
-The OCR route must be configured in the Worker environment. Mistral OCR is recommended for PDF documents; confirm the provider accepts PDF data URLs in your account. If Google Drive returns an access page rather than a PDF, indexing fails safely and no chunks are replaced.
+The OCR route must be configured in the Worker environment. Mistral OCR is the page-aware route used for PDF indexing; confirm that the configured account has OCR access. If Google Drive returns an access page rather than a PDF, indexing fails safely and no chunks are replaced. Staff requests now enqueue the work and receive `202`; the scheduled Worker performs OCR instead of holding an admin request open.
 
 ## Retrieval and boundaries
 
@@ -22,13 +22,13 @@ The OCR route must be configured in the Worker environment. Mistral OCR is recom
 
 ## Operational limitations
 
-This is text extraction + lexical retrieval, not embeddings/vector search. Image-only PDFs depend on OCR quality. The Worker cron processes a bounded batch each minute; external Drive changes require a successful dashboard sync before they are queued. Production behavior still depends on deployment, the D1 migrations, access permissions for Drive files, and OCR credentials.
+This is text extraction + lexical retrieval, not embeddings/vector search. Image-only PDFs depend on OCR quality. The Worker cron processes one bounded PDF per minute with the shipped configuration; external Drive changes require a successful dashboard sync before they are queued. Production behavior still depends on deployment, the D1 migrations, access permissions for Drive files, and OCR credentials.
 
 
 ## Automatic incremental indexing (Batch 8)
 
 - Successful Drive sync compares each PDF's `drive_modified_at` with its last indexed material state (presence of chunks + Drive modification timestamp). New PDFs, changed PDFs, and PDFs without an index are placed in `eino_material_index_queue`. The dashboard material-upload endpoint also writes the new material row and its queue entry in one D1 batch, so staff do not need a separate sync to begin indexing a just-uploaded PDF.
-- The existing one-minute Worker cron processes at most two queued PDFs per run to bound OCR cost and execution time. Failed jobs retry up to three attempts, then remain visible as `failed` in the queue for later operational review.
+- The existing one-minute Worker cron processes at most one queued PDF per run with the shipped `EINO_PDF_INDEX_BATCH_SIZE=1` setting. Queue priority favors manual work; failed jobs retry up to three attempts, then remain visible as `failed` in the queue for later operational review.
 - When a Drive file disappears from a complete successful index, its chunks are removed and its queue item is cancelled so Eino cannot retrieve stale text. A sync that fails the completeness safeguards does not perform deactivation or stale-index cleanup.
 - The admin endpoint remains available for manual re-indexing. OCR provider credentials must be configured. After three failed attempts a job is marked `failed` instead of retrying forever; operational review or a manual retry may then be needed. The queue automation is not active in production until the matching Worker and D1 migration are deployed.
 
@@ -74,3 +74,14 @@ The Drive index marks PDFs nested under a subject's dedicated `exams` folder (in
 Batch 16 validation adds a mocked pipeline integration test that invokes the real queue processor, mocks Drive PDF download and the configured OCR provider, then verifies that extracted text is persisted as searchable chunks and the queue moves to `done`. This is an executable code-path test, not a production credential or live-Drive test; production activation still requires deploying the Worker/migrations and configuring the OCR provider secret.
 
 The Batch 16 integration suite also calls the real Drive reconciliation handler against a mocked Apps Script index and mock D1 adapter, asserting stable subject IDs, study-material upsert, automatic PDF queueing, successful-run recording, and exclusion of exam PDFs from the ordinary study-material/index pipeline. This verifies handler control flow; production credentials, actual Google Drive permissions, and live D1 runtime remain environment-level checks.
+
+
+## Release 08: page-aware PDF indexing and OCR governance
+
+- Migration `0042_eino_pdf_page_indexing.sql` adds nullable `page_number` metadata to chunks, queue priority/progress fields, and an aggregate day-level OCR usage table.
+- The worker uses configurable page, document, queue-depth, and batch-size controls. Defaults are 120 pages/day, 12 documents/day, 500 active queue entries, and one PDF per scheduled run. A daily page limit is a soft cutoff at document boundaries: one PDF already in flight can take the total above the page limit because the provider reports its page usage after OCR completes.
+- OCR page indexes returned by Mistral are zero-based; the API stores and exposes one-based PDF page numbers. Flat-text OCR without page boundaries stores a `NULL` page number rather than inferring one. Its page-budget contribution is marked as an estimate in the queue dashboard.
+- Eino chat returns a source list with material title, subject, and page number when known. The Flutter client displays citations under the answer and does not invent a page number when the index is unavailable.
+- The PDF viewer can ask Eino about the currently open page. Page-scoped analysis requests only that page from Mistral. If page selection is unavailable or the provider does not return that page, analysis fails closed instead of silently analyzing the entire PDF.
+- `GET /api/v1/admin/eino/index-queue` exposes aggregate queue status and date-level OCR usage to dashboard-authorized staff. Manual queue/retry is limited to `super_admin` and `academic_manager`.
+- Apply migration `0042` before deploying the Release 08 Worker. The normal main-branch deployment workflow applies D1 migrations before Worker deployment; local ZIP creation does not apply remote migrations.

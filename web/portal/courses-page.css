@@ -329,7 +329,7 @@
 
         .update-banner.show { display: flex; flex-wrap: wrap; }
 
-        .update-banner i.fa-bell { color: var(--primary); font-size: 1.2rem; }
+        .update-banner .site-icon.fa-bell { color: var(--primary); font-size: 1.2rem; }
 
         .update-banner span { flex: 1; min-width: 200px; font-weight: 600; font-size: 0.92rem; }
 
@@ -376,7 +376,7 @@
             box-shadow: 0 0 0 3px rgba(255, 145, 0, 0.15);
         }
 
-        .search-bar i.fa-magnifying-glass {
+        .search-bar .site-icon.fa-magnifying-glass {
             color: var(--text-muted);
             font-size: 1rem;
             padding: 0 14px;
@@ -581,7 +581,7 @@
             flex-shrink: 0;
         }
 
-        .material-group-title i.fa-book { color: var(--primary); margin-inline-end: 8px; }
+        .material-group-title .site-icon.fa-book { color: var(--primary); margin-inline-end: 8px; }
 
         .material-group-chevron {
             color: var(--text-muted);

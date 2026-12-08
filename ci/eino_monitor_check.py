@@ -13,6 +13,8 @@ checks = {
     'monitor privacy description avoids conversation content': 'دون عرض نصوص المحادثات أو معرفات الطلاب' in page,
     'provider/task aggregates shown without individual prompt logs': all(k in page for k in ('providerSummary', 'detailBuckets', 'آخر الساعات حسب المزوّد (بيانات مجمّعة)')),
     'backend emits provider/task aggregates': all(k in admin for k in ('FROM eino_provider_telemetry', 'providerSummary:', 'detailBuckets:')),
+    'admin API exposes global capability budgets without personal scope keys': all(k in admin for k in ('capabilityBudgets', "scope_key LIKE 'global:%'", 'EINO_CAPABILITY_BUDGET_DEFAULTS')),
+    'admin monitor displays capability-specific daily budget usage': all(k in page for k in ('capabilityBudgets', 'الميزانية اليومية حسب القدرة', '_budgetUnit')),
 }
 for label, passed in checks.items():
     print(('PASS' if passed else 'FAIL') + ' ' + label)

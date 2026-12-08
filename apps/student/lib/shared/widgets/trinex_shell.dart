@@ -512,7 +512,9 @@ class _TrinexShellState extends State<TrinexShell>
                 children: [
                   LayoutBuilder(
                     builder: (context, constraints) {
-                      final maxWidth = constraints.maxWidth >= 1100 ? 1040.0 : constraints.maxWidth;
+                      final maxWidth = constraints.maxWidth >= DesignTokens.wideWidth
+                          ? DesignTokens.shellMaxWidth
+                          : constraints.maxWidth;
                       return Align(
                         alignment: Alignment.topCenter,
                         child: ConstrainedBox(
@@ -617,7 +619,7 @@ class _TopHeader extends StatelessWidget {
       ),
       child: LayoutBuilder(
         builder: (context, box) {
-          final compact = box.maxWidth < 600;
+          final compact = box.maxWidth < DesignTokens.compactWidth;
           final button = compact ? 48.0 : 52.0;
           final avatar = compact ? 42.0 : 46.0;
           final logo = compact ? 48.0 : 52.0;

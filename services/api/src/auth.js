@@ -2,7 +2,7 @@ import {
   headers, json, ok, databaseErrorResponse, error, parseJson, clampInt, queryAll, queryOne, rowMap,
   parseJsonValue, currentQuotaMonth, bearer, sha256, token, pbkdf2Hash, timingSafeEqualHex, makeId, sqlValue, positiveInt,
   PUBLIC_MAX, AUTH_ACCESS_TTL, AUTH_REFRESH_TTL, AUTH_MAX_FAILED, AUTH_LOCK_SECONDS, AUTH_IP_WINDOW_SECONDS,
-  AUTH_IP_LOGIN_LIMIT, AUTH_IP_REFRESH_LIMIT, PBKDF2_ITERATIONS, XP_DAILY_CAP, XP_LEVEL_BASE,
+  AUTH_IP_LOGIN_LIMIT, AUTH_IP_REFRESH_LIMIT, PBKDF2_ITERATIONS, PBKDF2_LEGACY_ITERATIONS, PBKDF2_MAX_ITERATIONS, PBKDF2_ALGORITHM, XP_DAILY_CAP, XP_LEVEL_BASE,
   EINO_MAX_MESSAGE, EINO_MAX_CONTEXT, EINO_WINDOW_SECONDS, EINO_WINDOW_LIMIT,
   EINO_STUDENT_DAILY_LIMIT_DEFAULT, EINO_GUEST_DAILY_LIMIT_DEFAULT, EINO_GLOBAL_DAILY_LIMIT_DEFAULT,
   R2_MAX_OBJECT_BYTES, R2_MAX_STORAGE_BYTES, R2_MAX_CLASS_A_MONTHLY, R2_MAX_UPLOAD_FILES_PER_REQUEST, R2_ALLOWED_TYPES,
@@ -53,18 +53,61 @@ export async function staffAuth(ctx, required = true) {
   return a;
 }
 
+export function passwordHashIterations(algo) {
+  // Historical staff hashes used the unversioned algorithm label with 15,000 rounds.
+  if (algo === 'pbkdf2-sha256') return PBKDF2_LEGACY_ITERATIONS;
+  const match = /^pbkdf2-sha256-(\d{1,7})$/.exec(String(algo || ''));
+  if (!match) return null;
+  const iterations = Number(match[1]);
+  // Bound metadata to the Workers WebCrypto PBKDF2 ceiling; reject unsupported records before deriveBits throws.
+  return Number.isSafeInteger(iterations) && iterations >= 1000 && iterations <= PBKDF2_MAX_ITERATIONS
+    ? iterations
+    : null;
+}
+
+export function passwordHashNeedsUpgrade(algo) {
+  const normalized = algo || 'legacy-sha256';
+  if (normalized === 'legacy-sha256') return true;
+  const iterations = passwordHashIterations(normalized);
+  return iterations !== null && iterations < PBKDF2_ITERATIONS;
+}
+
+export async function createPasswordHash(secret) {
+  const salt = token(16);
+  const hash = await pbkdf2Hash(secret, salt, PBKDF2_ITERATIONS);
+  return { hash, salt, algo: PBKDF2_ALGORITHM };
+}
+
 export async function verifySecret(secret, hash, salt, algo) {
-  if (!hash) return false;
-  if ((algo || 'legacy-sha256') === 'legacy-sha256') return timingSafeEqualHex(await sha256(secret), hash);
-  const derived = await pbkdf2Hash(secret, salt, PBKDF2_ITERATIONS);
+  if (typeof hash !== 'string' || !hash) return false;
+  const normalized = algo || 'legacy-sha256';
+  if (normalized === 'legacy-sha256') return timingSafeEqualHex(await sha256(secret), hash);
+  const iterations = passwordHashIterations(normalized);
+  if (!iterations || typeof salt !== 'string' || !salt) return false;
+  const derived = await pbkdf2Hash(secret, salt, iterations);
   return timingSafeEqualHex(derived, hash);
 }
 
 export async function upgradeStudentHash(ctx, student, secret) {
-  const salt = token(16);
-  const hash = await pbkdf2Hash(secret, salt);
-  await ctx.env.DB.prepare("UPDATE students SET auth_secret_hash = ?, auth_secret_salt = ?, auth_secret_algo = 'pbkdf2-sha256', failed_login_attempts = 0, locked_until = NULL, updated_at = CURRENT_TIMESTAMP WHERE id = ?")
-    .bind(hash, salt, student.id).run();
+  const next = await createPasswordHash(secret);
+  // Compare the verified hash so a concurrent password reset/change is never overwritten.
+  await ctx.env.DB.prepare(`
+    UPDATE students
+    SET auth_secret_hash = ?, auth_secret_salt = ?, auth_secret_algo = ?,
+        failed_login_attempts = 0, locked_until = NULL, updated_at = CURRENT_TIMESTAMP
+    WHERE id = ? AND auth_secret_hash = ?
+  `).bind(next.hash, next.salt, next.algo, student.id, student.auth_secret_hash).run();
+}
+
+export async function upgradeStaffHash(ctx, staff, secret) {
+  const next = await createPasswordHash(secret);
+  // The conditional update prevents a concurrent admin password reset from being reverted.
+  await ctx.env.DB.prepare(`
+    UPDATE staff_users
+    SET password_hash = ?, password_salt = ?, password_algo = ?,
+        failed_login_attempts = 0, locked_until = NULL, last_login_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP
+    WHERE id = ? AND password_hash = ?
+  `).bind(next.hash, next.salt, next.algo, staff.id, staff.password_hash).run();
 }
 
 export async function authIpRateLimit(ctx, action, limit, windowSeconds = AUTH_IP_WINDOW_SECONDS) {
@@ -128,7 +171,7 @@ export async function login(ctx) {
     await recordAuthEvent(ctx, 'student', student.id, locked ? 'login_locked' : 'login_failed');
     return locked ? lockedResponse(ctx) : error('AUTH_INVALID_CREDENTIALS', 'بيانات تسجيل الدخول غير صحيحة.', 401, ctx.requestId, ctx.cors);
   }
-  if ((student.auth_secret_algo || 'legacy-sha256') === 'legacy-sha256') await upgradeStudentHash(ctx, student, secret);
+  if (passwordHashNeedsUpgrade(student.auth_secret_algo)) await upgradeStudentHash(ctx, student, secret);
   else await ctx.env.DB.prepare('UPDATE students SET failed_login_attempts = 0, locked_until = NULL WHERE id = ?').bind(student.id).run();
   await recordAuthEvent(ctx, 'student', student.id, 'login_success');
   return issueSession(ctx, { studentId: student.id });
@@ -187,17 +230,16 @@ export async function registerStudent(ctx) {
     }
   }
 
-  const salt = token(16);
-  const hash = await pbkdf2Hash(password, salt);
+  const passwordHash = await createPasswordHash(password);
 
   // The NULL check makes registration safe under concurrent requests: only
   // the first request may claim the unregistered student record.
   const claimed = await ctx.env.DB.prepare(
     `UPDATE students
-     SET email = ?, current_semester_id = ?, auth_secret_hash = ?, auth_secret_salt = ?, auth_secret_algo = 'pbkdf2-sha256',
+     SET email = ?, current_semester_id = ?, auth_secret_hash = ?, auth_secret_salt = ?, auth_secret_algo = ?,
          failed_login_attempts = 0, locked_until = NULL, updated_at = CURRENT_TIMESTAMP
      WHERE id = ? AND active = 1 AND auth_secret_hash IS NULL`
-  ).bind(email || null, semesterId, hash, salt, student.id).run();
+  ).bind(email || null, semesterId, passwordHash.hash, passwordHash.salt, passwordHash.algo, student.id).run();
 
   if (!claimed.meta?.changes) {
     return error('ACCOUNT_ALREADY_REGISTERED', 'هذا الحساب مسجل بالفعل. يمكنك تسجيل الدخول مباشرة.', 409, ctx.requestId, ctx.cors);
@@ -299,10 +341,9 @@ export async function studentChangePassword(ctx) {
     await recordAuthEvent(ctx, 'student', a.session.student_id, 'password_change_failed');
     return error('CURRENT_PASSWORD_INVALID', 'كلمة المرور الحالية غير صحيحة.', 401, ctx.requestId, ctx.cors);
   }
-  const salt = token(16);
-  const hash = await pbkdf2Hash(newPassword, salt);
-  await ctx.env.DB.prepare(`UPDATE students SET auth_secret_hash=?, auth_secret_salt=?, auth_secret_algo='pbkdf2-sha256', failed_login_attempts=0, locked_until=NULL, updated_at=CURRENT_TIMESTAMP WHERE id=?`)
-    .bind(hash, salt, a.session.student_id).run();
+  const passwordHash = await createPasswordHash(newPassword);
+  await ctx.env.DB.prepare(`UPDATE students SET auth_secret_hash=?, auth_secret_salt=?, auth_secret_algo=?, failed_login_attempts=0, locked_until=NULL, updated_at=CURRENT_TIMESTAMP WHERE id=?`)
+    .bind(passwordHash.hash, passwordHash.salt, passwordHash.algo, a.session.student_id).run();
   await ctx.env.DB.prepare(`UPDATE sessions SET revoked_at=CURRENT_TIMESTAMP WHERE student_id=? AND revoked_at IS NULL`).bind(a.session.student_id).run();
   await recordAuthEvent(ctx, 'student', a.session.student_id, 'password_changed');
   return ok(ctx, { changed: true });
@@ -367,10 +408,9 @@ export async function resetStudentPassword(ctx) {
     await ctx.env.DB.prepare('UPDATE password_reset_codes SET attempts=attempts+1 WHERE id=?').bind(row.id).run();
     return error('RECOVERY_CODE_INVALID', 'رمز الاستعادة غير صحيح.', 400, ctx.requestId, ctx.cors);
   }
-  const salt = token(16);
-  const hash = await pbkdf2Hash(newPassword, salt);
-  await ctx.env.DB.prepare(`UPDATE students SET auth_secret_hash=?, auth_secret_salt=?, auth_secret_algo='pbkdf2-sha256', failed_login_attempts=0, locked_until=NULL, updated_at=CURRENT_TIMESTAMP WHERE id=?`)
-    .bind(hash, salt, student.id).run();
+  const passwordHash = await createPasswordHash(newPassword);
+  await ctx.env.DB.prepare(`UPDATE students SET auth_secret_hash=?, auth_secret_salt=?, auth_secret_algo=?, failed_login_attempts=0, locked_until=NULL, updated_at=CURRENT_TIMESTAMP WHERE id=?`)
+    .bind(passwordHash.hash, passwordHash.salt, passwordHash.algo, student.id).run();
   await ctx.env.DB.prepare('UPDATE password_reset_codes SET used_at=CURRENT_TIMESTAMP WHERE id=?').bind(row.id).run();
   await ctx.env.DB.prepare('UPDATE sessions SET revoked_at=CURRENT_TIMESTAMP WHERE student_id=? AND revoked_at IS NULL').bind(student.id).run();
   await recordAuthEvent(ctx, 'student', student.id, 'password_reset_completed');
@@ -405,7 +445,8 @@ export async function staffLogin(ctx) {
     await recordAuthEvent(ctx, 'staff', staff.id, locked ? 'login_locked' : 'login_failed');
     return locked ? lockedResponse(ctx) : error('AUTH_INVALID_CREDENTIALS', 'بيانات تسجيل الدخول غير صحيحة.', 401, ctx.requestId, ctx.cors);
   }
-  await ctx.env.DB.prepare('UPDATE staff_users SET failed_login_attempts = 0, locked_until = NULL, last_login_at = CURRENT_TIMESTAMP WHERE id = ?').bind(staff.id).run();
+  if (passwordHashNeedsUpgrade(staff.password_algo)) await upgradeStaffHash(ctx, staff, password);
+  else await ctx.env.DB.prepare('UPDATE staff_users SET failed_login_attempts = 0, locked_until = NULL, last_login_at = CURRENT_TIMESTAMP WHERE id = ?').bind(staff.id).run();
   await recordAuthEvent(ctx, 'staff', staff.id, 'login_success');
   return issueSession(ctx, { staffUserId: staff.id });
 }
@@ -425,11 +466,10 @@ export async function staffBootstrap(ctx) {
   if (!userId || userId.length > 128 || !displayName || password.length < 8 || password.length > 256) return error('BOOTSTRAP_INPUT_INVALID', 'بيانات حساب الإدارة غير صالحة. اسم المستخدم مطلوب وكلمة المرور يجب ألا تقل عن 8 أحرف.', 400, ctx.requestId, ctx.cors);
   const role = await queryOne(ctx.env, "SELECT id FROM roles WHERE id = 'super_admin' LIMIT 1");
   if (!role) return error('BOOTSTRAP_ROLE_MISSING', 'دور المدير العام غير موجود. طبّق migrations أولًا.', 503, ctx.requestId, ctx.cors);
-  const salt = token(16);
-  const hash = await pbkdf2Hash(password, salt);
+  const passwordHash = await createPasswordHash(password);
   const id = crypto.randomUUID();
   await ctx.env.DB.prepare('INSERT INTO staff_users (id, user_id, email, display_name, role_id, password_hash, password_salt, password_algo) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
-    .bind(id, userId, email, displayName, role.id, hash, salt, 'pbkdf2-sha256').run();
+    .bind(id, userId, email, displayName, role.id, passwordHash.hash, passwordHash.salt, passwordHash.algo).run();
   await recordAuthEvent(ctx, 'staff', id, 'bootstrap_created');
   return ok(ctx, { created: true, staffUserId: id, userId, email, role: 'super_admin' }, null, 201);
 }
@@ -526,10 +566,9 @@ export async function staffChangePassword(ctx) {
     return locked ? lockedResponse(ctx) : error('STAFF_PASSWORD_CURRENT_INVALID', 'كلمة المرور الحالية غير صحيحة.', 401, ctx.requestId, ctx.cors);
   }
 
-  const salt = token(16);
-  const hash = await pbkdf2Hash(newPassword, salt);
-  await ctx.env.DB.prepare('UPDATE staff_users SET password_hash = ?, password_salt = ?, password_algo = \'pbkdf2-sha256\', failed_login_attempts = 0, locked_until = NULL, updated_at = CURRENT_TIMESTAMP WHERE id = ?')
-    .bind(hash, salt, staff.id).run();
+  const passwordHash = await createPasswordHash(newPassword);
+  await ctx.env.DB.prepare('UPDATE staff_users SET password_hash = ?, password_salt = ?, password_algo = ?, failed_login_attempts = 0, locked_until = NULL, updated_at = CURRENT_TIMESTAMP WHERE id = ?')
+    .bind(passwordHash.hash, passwordHash.salt, passwordHash.algo, staff.id).run();
 
   // Revoke every other active session. The current session remains usable so the admin
   // can continue working without an unexpected logout after a successful change.

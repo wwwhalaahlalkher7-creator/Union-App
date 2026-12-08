@@ -138,6 +138,8 @@ jobs:
               apps/student/*|\
               ci/flutter_secure_storage_check.py|\
               ci/offline_cache_check.py|\
+              ci/material_downloads_check.py|\
+              ci/academic_experience_check.py|\
               ci/color_theme_check.py|\
               ci/release_check.py|\
               ci/final_release_check.py|\
@@ -214,6 +216,8 @@ jobs:
           python3 ci/final_release_check.py
           python3 ci/flutter_secure_storage_check.py
           python3 ci/offline_cache_check.py
+          python3 ci/material_downloads_check.py
+          python3 ci/academic_experience_check.py
           python3 ci/color_theme_check.py
           python3 ci/version_consistency_check.py
           python3 ci/drive_library_reconciliation_check.py
@@ -330,9 +334,11 @@ jobs:
           python3 ci/backend_api_integrity_check.py
           python3 ci/backend_api_contract_check.py
           python3 ci/admin_app_contract_check.py
+          node ci/admin_import_integration_test.mjs
           node ci/marketplace_check.mjs
           python3 ci/admin_crud_check.py
           python3 ci/auth_hardening_check.py
+          node ci/password_hash_compat_test.mjs
           python3 ci/eino_provider_check.py
           python3 ci/eino_monitor_check.py
           python3 ci/eino_observability_check.py
@@ -341,9 +347,16 @@ jobs:
           python3 ci/eino_orb_motion_check.py
           python3 ci/exam_bulk_upload_check.py
           node ci/eino_provider_matrix_check.mjs
+          node ci/eino_quality_budget_check.mjs
+          python3 ci/eino_fts_migration_check.py
           node ci/eino_upload_queue_integration_test.mjs
           node ci/eino_pdf_pipeline_integration_test.mjs
+          node ci/eino_pdf_indexing_check.mjs
+          node ci/eino_drive_autoindex_check.mjs
           node ci/eino_drive_d1_sync_integration_test.mjs
+          node ci/system_observability_integration_test.mjs
+          python3 ci/system_observability_check.py
+          python3 ci/notification_preferences_check.py
 
       - name: Wrangler dry run
         run: npx wrangler deploy --dry-run
@@ -429,6 +442,7 @@ jobs:
       - name: Web security and native admin contract checks
         run: |
           python3 ci/web_security_check.py
+          python3 ci/portal_pwa_check.py
           python3 ci/xss_dom_check.py
           python3 ci/admin_app_contract_check.py
 

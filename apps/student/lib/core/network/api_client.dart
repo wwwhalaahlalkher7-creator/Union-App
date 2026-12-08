@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:http/http.dart' as http;
@@ -21,6 +22,8 @@ class _CachedResponse {
 
 class ApiClient {
   static final Map<String, _CachedResponse> _publicCache = <String, _CachedResponse>{};
+  static const _maxPublicCacheEntries = 80;
+
   ApiClient({required this.baseUrl, http.Client? client, this.authStorage}) : _client = client ?? http.Client();
   final String baseUrl;
   final http.Client _client;
@@ -54,6 +57,7 @@ class ApiClient {
 
   Future<Map<String, dynamic>> getJson(String path, {Map<String, String>? query, Duration? cacheTtl, bool forceRefresh = false}) async => _request('GET', path, query: query, cacheTtl: cacheTtl, forceRefresh: forceRefresh);
   Future<Map<String, dynamic>> postJson(String path, {Map<String, dynamic> body = const {}}) async => _request('POST', path, body: body);
+  Future<Map<String, dynamic>> patchJson(String path, {Map<String, dynamic> body = const {}}) async => _request('PATCH', path, body: body);
   Future<Map<String, dynamic>> deleteJson(String path, {Map<String, dynamic>? body}) async => _request('DELETE', path, body: body);
   Future<Map<String, dynamic>> postMultipartBytes(
     String path, {
@@ -112,11 +116,17 @@ class ApiClient {
     final cacheKey = uri.toString();
     final persistentCacheKey = method == 'GET' && _offlineCacheAllowed(path)
         ? await _persistentCacheKey(cacheKey)
-        : cacheKey;
-    final canCache = method == 'GET' && cacheTtl != null && authStorage == null;
-    // Network-first policy: the server is authoritative. Persistent cache is
-    // used only after a confirmed network failure, never as a silent substitute
-    // while the device is online.
+        : null;
+    final canCachePublic = method == 'GET' &&
+        cacheTtl != null &&
+        cacheTtl > Duration.zero &&
+        _publicCacheAllowed(path);
+    final cacheScope = canCachePublic ? await _publicCacheScope() : null;
+    final publicCacheKey = cacheScope == null ? null : '$cacheScope|$cacheKey';
+
+    // Network-first policy: every request still reaches the server. The short-
+    // lived in-memory cache is only a fallback when a public GET cannot reach
+    // the server; it must never hide a newer server response.
     try {
       final headers = <String, String>{'Accept': 'application/json'};
       final token = await authStorage?.accessToken;
@@ -141,36 +151,174 @@ class ApiClient {
       // before decoding the payload so server errors never look like offline mode.
       OfflineState.instance.markOnline();
       final decoded = _decoder.decode(response);
-      if (canCache) {
-        _publicCache[cacheKey] = _CachedResponse(decoded, DateTime.now().add(cacheTtl));
+      if (_invalidatesPublicContent(method, path)) {
+        await _invalidatePublicContentCache();
       }
-      if (method == 'GET' && _offlineCacheAllowed(path)) {
-        await OfflineCache.instance.write(persistentCacheKey, decoded);
+      if (publicCacheKey != null) {
+        _writePublicCache(publicCacheKey, decoded, cacheTtl);
+      }
+      if (persistentCacheKey != null) {
+        // A local cache failure must not turn a successful server response
+        // into an apparent API failure.
+        try {
+          await OfflineCache.instance.write(persistentCacheKey, decoded);
+        } catch (_) {}
       }
       return decoded;
     } on ApiException { rethrow; }
       on TimeoutException catch (e) {
-        throw ApiException(ApiErrorMessages.timeout, cause: e, kind: ApiErrorKind.timeout, retryable: true);
+        return _offlineFallbackOrThrow(
+          persistentCacheKey,
+          path,
+          ApiException(ApiErrorMessages.timeout, cause: e, kind: ApiErrorKind.timeout, retryable: true),
+          publicCacheKey: publicCacheKey,
+          forceRefresh: forceRefresh,
+          markOffline: false,
+        );
       }
       on SocketException catch (e) {
-        return _offlineFallbackOrThrow(persistentCacheKey, path, ApiException(ApiErrorMessages.offline, cause: e, kind: ApiErrorKind.offline, retryable: true));
+        return _offlineFallbackOrThrow(
+          persistentCacheKey,
+          path,
+          ApiException(ApiErrorMessages.offline, cause: e, kind: ApiErrorKind.offline, retryable: true),
+          publicCacheKey: publicCacheKey,
+          forceRefresh: forceRefresh,
+        );
       }
       on http.ClientException catch (e) {
-        return _offlineFallbackOrThrow(persistentCacheKey, path, ApiException(ApiErrorMessages.offline, cause: e, kind: ApiErrorKind.offline, retryable: true));
+        return _offlineFallbackOrThrow(
+          persistentCacheKey,
+          path,
+          ApiException(ApiErrorMessages.offline, cause: e, kind: ApiErrorKind.offline, retryable: true),
+          publicCacheKey: publicCacheKey,
+          forceRefresh: forceRefresh,
+        );
       }
   }
 
-  Future<String> _persistentCacheKey(String uri) async {
-    final studentNumber = await authStorage?.studentNumber;
-    if (studentNumber == null || studentNumber.trim().isEmpty) return 'public|$uri';
-    return 'student:${studentNumber.trim()}|$uri';
+  bool _invalidatesPublicContent(String method, String path) {
+    if (method == 'GET') return false;
+    final normalized = path.toLowerCase();
+    return normalized.startsWith('/api/v1/content/') ||
+        normalized.startsWith('/api/v1/comments/') ||
+        normalized.startsWith('/api/v1/replies/');
   }
 
-  Future<Map<String, dynamic>> _offlineFallbackOrThrow(String cacheKey, String path, ApiException error) async {
-    OfflineState.instance.markOffline();
-    if (_offlineCacheAllowed(path)) {
-      final cached = await OfflineCache.instance.read(cacheKey, maxStale: _offlineCacheMaxStale);
-      if (cached != null) return cached;
+  Future<void> _invalidatePublicContentCache() async {
+    bool isPublicContentKey(String key) =>
+        key.contains('/api/v1/public/news') ||
+        key.contains('/api/v1/public/announcements') ||
+        key.contains('/api/v1/public/events') ||
+        key.contains('/api/v1/public/activities') ||
+        key.contains('/api/v1/public/achievements');
+
+    _publicCache.removeWhere((key, _) => isPublicContentKey(key));
+    // Keep offline fallback consistent with successful comment/reaction
+    // mutations. Removing other students' public-content snapshots is safe;
+    // each account will repopulate its own namespace on the next GET.
+    try {
+      await OfflineCache.instance.removeWhere(isPublicContentKey);
+    } catch (_) {}
+  }
+
+  bool _publicCacheAllowed(String path) {
+    final normalized = path.toLowerCase();
+    // Public content can include a per-student `myReaction` field, so cache
+    // entries are additionally namespaced by the authenticated student.
+    // Marketplace listings are also public and do not vary by session.
+    return normalized.startsWith('/api/v1/public/') ||
+        normalized == '/api/v1/market/items';
+  }
+
+  Future<String?> _publicCacheScope() async {
+    try {
+      final token = await authStorage?.accessToken;
+      if (token == null || token.isEmpty) return 'anonymous';
+
+      // A logged-in public-content response may contain personalized reaction
+      // state. Do not cache it if the identity needed to isolate that state is
+      // unavailable (for example, a partially restored session).
+      final studentNumber = (await authStorage?.studentNumber)?.trim();
+      if (studentNumber == null || studentNumber.isEmpty) return null;
+      return 'student:$studentNumber';
+    } catch (_) {
+      // Cache bookkeeping must never prevent a valid network request.
+      return null;
+    }
+  }
+
+  void _writePublicCache(String key, Map<String, dynamic> value, Duration? ttl) {
+    if (ttl == null || ttl <= Duration.zero) return;
+    final now = DateTime.now();
+    _publicCache.removeWhere((_, entry) => !entry.expiresAt.isAfter(now));
+    _publicCache.remove(key);
+    _publicCache[key] = _CachedResponse(
+      _copyJsonMap(value),
+      now.add(ttl),
+    );
+    while (_publicCache.length > _maxPublicCacheEntries) {
+      _publicCache.remove(_publicCache.keys.first);
+    }
+  }
+
+  Map<String, dynamic>? _readPublicCache(String? key) {
+    if (key == null) return null;
+    final entry = _publicCache[key];
+    if (entry == null) return null;
+    if (!entry.expiresAt.isAfter(DateTime.now())) {
+      _publicCache.remove(key);
+      return null;
+    }
+
+    // Refresh insertion order so the bounded map behaves as a small LRU cache.
+    _publicCache.remove(key);
+    _publicCache[key] = entry;
+    return _copyJsonMap(entry.value);
+  }
+
+  Map<String, dynamic> _copyJsonMap(Map<String, dynamic> value) {
+    final decoded = jsonDecode(jsonEncode(value));
+    return Map<String, dynamic>.from(decoded as Map);
+  }
+
+  Future<String?> _persistentCacheKey(String uri) async {
+    try {
+      final token = await authStorage?.accessToken;
+      if (token == null || token.isEmpty) return 'public|$uri';
+
+      final studentNumber = (await authStorage?.studentNumber)?.trim();
+      // Never place authenticated data in the shared anonymous namespace.
+      if (studentNumber == null || studentNumber.isEmpty) return null;
+      return 'student:$studentNumber|$uri';
+    } catch (_) {
+      // A missing cache identity disables persistence without blocking the API.
+      return null;
+    }
+  }
+
+  Future<Map<String, dynamic>> _offlineFallbackOrThrow(
+    String? cacheKey,
+    String path,
+    ApiException error, {
+    String? publicCacheKey,
+    bool forceRefresh = false,
+    bool markOffline = true,
+  }) async {
+    if (markOffline) OfflineState.instance.markOffline();
+
+    // Forced refresh always tries the network first and skips the short-lived
+    // in-memory fallback. The persistent offline cache remains available for
+    // routes explicitly approved by _offlineCacheAllowed.
+    if (!forceRefresh) {
+      final publicCached = _readPublicCache(publicCacheKey);
+      if (publicCached != null) return publicCached;
+    }
+
+    if (cacheKey != null && _offlineCacheAllowed(path)) {
+      try {
+        final cached = await OfflineCache.instance.read(cacheKey, maxStale: _offlineCacheMaxStale);
+        if (cached != null) return cached;
+      } catch (_) {}
     }
     throw error;
   }

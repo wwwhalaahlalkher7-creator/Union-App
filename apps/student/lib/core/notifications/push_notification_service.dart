@@ -5,6 +5,12 @@ import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+import 'package:flutter/services.dart';
+import 'package:timezone/data/latest_all.dart' as tzdata;
+import 'package:timezone/timezone.dart' as tz;
+
+import '../../data/models/schedule_item.dart';
+import 'lecture_reminder_planner.dart';
 
 import '../di/app_dependencies.dart';
 import '../app_version.dart';
@@ -16,6 +22,8 @@ class PushNotificationService {
   static final PushNotificationService instance = PushNotificationService._();
   final FlutterLocalNotificationsPlugin _local = FlutterLocalNotificationsPlugin();
   bool _initialized = false;
+  bool _timeZonesInitialized = false;
+  static const MethodChannel _systemChannel = MethodChannel('app.trinex/system');
   StreamSubscription<RemoteMessage>? _foregroundSubscription;
   StreamSubscription<RemoteMessage>? _openedSubscription;
   StreamSubscription<String>? _tokenRefreshSubscription;
@@ -27,6 +35,11 @@ class PushNotificationService {
     description: 'إشعارات الأخبار والتنبيهات الجامعية',
     importance: Importance.max,
   );
+  static const AndroidNotificationChannel _lectureChannel = AndroidNotificationChannel(
+    'trinex_lecture_reminders_v1', 'تذكيرات المحاضرات',
+    description: 'تنبيهات محلية قبل مواعيد المحاضرات بعشر دقائق',
+    importance: Importance.defaultImportance,
+  );
 
   Future<void> initializeForCurrentSession() async {
     await initializeAtFirstLaunch();
@@ -36,15 +49,24 @@ class PushNotificationService {
   Future<void> initializeAtFirstLaunch() async {
     if (_initialized || kIsWeb || !Platform.isAndroid) return;
     try {
-      if (Firebase.apps.isEmpty) await Firebase.initializeApp();
       const init = InitializationSettings(
         android: AndroidInitializationSettings('@mipmap/ic_launcher'),
       );
       await _local.initialize(init);
-      await _local.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>()?.createNotificationChannel(_channel);
+      final android = _local.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
+      await android?.createNotificationChannel(_channel);
+      await android?.createNotificationChannel(_lectureChannel);
       _initialized = true;
+    } catch (e) {
+      debugPrint('Local notifications are unavailable: $e');
+      return;
+    }
+
+    // FCM is optional for local reminders; a missing Firebase config must not
+    // disable the device-local lecture reminder feature.
+    try {
+      if (Firebase.apps.isEmpty) await Firebase.initializeApp();
       final messaging = FirebaseMessaging.instance;
-      // Ask only when the OS has not recorded a choice yet; do not nag after an explicit denial.
       final permission = await messaging.getNotificationSettings();
       if (permission.authorizationStatus == AuthorizationStatus.notDetermined) {
         await messaging.requestPermission(alert: true, badge: true, sound: true);
@@ -63,7 +85,129 @@ class PushNotificationService {
     }
   }
 
+  Future<bool> requestLocalNotificationPermission() async {
+    if (kIsWeb || !Platform.isAndroid) return false;
+    await initializeAtFirstLaunch();
+    final android = _local.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
+    try {
+      await android?.requestNotificationsPermission();
+      // A permission dialog may not appear when permission was already granted.
+      // Read the effective OS state after the request instead of interpreting
+      // a null/no-op request result as a denial.
+      return await android?.areNotificationsEnabled() ?? false;
+    } catch (e) {
+      debugPrint('Notification permission request failed: $e');
+      return false;
+    }
+  }
+
+  Future<tz.Location> _deviceTimeZone() async {
+    if (!_timeZonesInitialized) {
+      tzdata.initializeTimeZones();
+      _timeZonesInitialized = true;
+    }
+
+    String? zoneName;
+    try {
+      zoneName = await _systemChannel.invokeMethod<String>('getTimeZoneId');
+    } on PlatformException catch (e) {
+      throw StateError('Could not read device timezone: ${e.code}');
+    } on MissingPluginException {
+      throw StateError('Device timezone channel is unavailable.');
+    }
+    if (zoneName == null || zoneName.trim().isEmpty) {
+      throw StateError('Device timezone is empty.');
+    }
+
+    try {
+      final location = tz.getLocation(zoneName.trim());
+      tz.setLocalLocation(location);
+      return location;
+    } catch (_) {
+      throw StateError('Device timezone is not present in the bundled timezone database.');
+    }
+  }
+
+  int _reminderId(String value) {
+    // Stable positive 31-bit FNV-1a hash, independent of Dart's randomized hashCode.
+    var hash = 0x811c9dc5;
+    for (final unit in value.codeUnits) {
+      hash ^= unit;
+      hash = (hash * 0x01000193) & 0xffffffff;
+    }
+    return hash & 0x7fffffff;
+  }
+
+  Future<void> syncLectureReminders(
+    List<ScheduleItem> items, {
+    required bool enabled,
+    required String notificationTitle,
+    required String Function(String subject, String? room) notificationBody,
+  }) async {
+    if (kIsWeb || !Platform.isAndroid) return;
+    await initializeAtFirstLaunch();
+    if (!_initialized) return;
+
+    // Resolve the time zone before deleting existing alarms. If the device
+    // timezone cannot be resolved, keep the previously valid reminders intact.
+    final location = enabled ? await _deviceTimeZone() : null;
+    final pending = await _local.pendingNotificationRequests();
+    for (final request in pending) {
+      if (request.payload?.startsWith('trinex-lecture-reminder:') == true) {
+        await _local.cancel(request.id);
+      }
+    }
+    if (!enabled) return;
+
+    final now = tz.TZDateTime.now(location!);
+    for (final item in items) {
+      if (item.id.trim().isEmpty) continue;
+      final reminder = LectureReminderPlanner.nextReminder(
+        location: location,
+        now: now,
+        apiWeekday: item.dayOfWeek,
+        startTime: item.startTime,
+      );
+      if (reminder == null) continue;
+      final subject = item.subjectName.trim().isEmpty ? 'محاضرة قادمة' : item.subjectName.trim();
+      final room = item.room?.trim();
+      final body = notificationBody(subject, room);
+      await _local.zonedSchedule(
+        _reminderId(item.id),
+        notificationTitle,
+        body,
+        reminder,
+        NotificationDetails(
+          android: AndroidNotificationDetails(
+            _lectureChannel.id,
+            _lectureChannel.name,
+            channelDescription: _lectureChannel.description,
+            importance: Importance.defaultImportance,
+            priority: Priority.defaultPriority,
+            icon: '@mipmap/ic_launcher',
+          ),
+        ),
+        androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
+        matchDateTimeComponents: DateTimeComponents.dayOfWeekAndTime,
+        payload: 'trinex-lecture-reminder:${item.id}',
+      );
+    }
+  }
+
+  Future<void> cancelLectureReminders() async {
+    if (kIsWeb || !Platform.isAndroid) return;
+    await initializeAtFirstLaunch();
+    if (!_initialized) return;
+    final pending = await _local.pendingNotificationRequests();
+    for (final request in pending) {
+      if (request.payload?.startsWith('trinex-lecture-reminder:') == true) {
+        await _local.cancel(request.id);
+      }
+    }
+  }
+
   Future<void> unregisterCurrentDevice() async {
+    await cancelLectureReminders();
     if (!_initialized) return;
     try {
       final token = await FirebaseMessaging.instance.getToken();

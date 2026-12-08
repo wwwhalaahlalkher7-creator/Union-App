@@ -44,7 +44,7 @@ https://github.com/wwwhalaahlalkher7-creator/Union-App/releases/latest/download/
 
 Workflow: `.github/workflows/ci.yml` (job: `website`)
 
-يتحقق من JavaScript والملفات المطلوبة وسياسة المصادر القديمة، ثم ينشر `dist/` إلى InfinityFree عبر FTPS عند تغيّر ملفات الموقع على `main`.
+يتحقق من JavaScript وموارد PWA وسياسة المصادر، ثم ينشر `dist/` إلى InfinityFree عبر FTPS عند تغيّر ملفات الموقع على `main`. هذا هو مسار الإنتاج الفعلي؛ `web/portal/wrangler.toml` و`worker/index.js` بديل Cloudflare غير منشور حالياً.
 
 صفحة تحميل التطبيق لا تعتمد على `release.json` مستضاف على InfinityFree؛ زر التنزيل مرتبط مباشرةً بأحدث GitHub Release Asset.
 

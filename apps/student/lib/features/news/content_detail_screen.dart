@@ -7,6 +7,7 @@ import '../../data/models/comment_item.dart';
 import '../../data/models/content_item.dart';
 import '../../core/di/app_dependencies.dart';
 import '../../shared/widgets/action_feedback.dart';
+import '../../shared/widgets/app_state_view.dart';
 
 part 'content_detail_widgets.dart';
 part 'content_comments_sheet.dart';
@@ -93,22 +94,15 @@ class _ContentDetailScreenState extends State<ContentDetailScreen> {
     final item = _fresh;
     final l10n = AppLocalizations.of(context);
     if (_loading) {
-      return const Scaffold(body: Center(child: CircularProgressIndicator()));
+      return const Scaffold(body: AppStateView.loading());
     }
     if (item == null) {
       return Scaffold(
         appBar: AppBar(title: Text(widget.type == 'news' ? l10n.t('news') : widget.type == 'achievement' ? l10n.t('achievements') : l10n.t('activities'))),
-        body: Center(
-          child: Padding(
-            padding: const EdgeInsets.all(24),
-            child: Column(mainAxisSize: MainAxisSize.min, children: [
-              const Icon(Icons.cloud_off_outlined, size: 42),
-              const SizedBox(height: 12),
-              Text(_error ?? l10n.t('connectionFailed'), textAlign: TextAlign.center),
-              const SizedBox(height: 12),
-              FilledButton.icon(onPressed: _loadDetail, icon: const Icon(Icons.refresh_rounded), label: Text(l10n.t('retry'))),
-            ]),
-          ),
+        body: AppStateView.error(
+          icon: Icons.cloud_off_outlined,
+          message: _error ?? l10n.t('connectionFailed'),
+          retry: _loadDetail,
         ),
       );
     }

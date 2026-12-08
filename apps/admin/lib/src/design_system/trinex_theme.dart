@@ -2,6 +2,20 @@ import 'package:flutter/material.dart';
 
 /// Shared visual foundations for TRINEX-Admin. These tokens are original to
 /// this app and deliberately independent from the legacy website interfaces.
+abstract final class TrinexMetrics {
+  static const compactBreakpoint = 600.0;
+  static const wideBreakpoint = 900.0;
+  static const gridMediumBreakpoint = 620.0;
+  static const gridWideBreakpoint = 1100.0;
+  static const navigationPanelWidth = 270.0;
+  static const maxContentWidth = 1440.0;
+  static const pagePaddingCompact = 14.0;
+  static const pagePaddingRegular = 20.0;
+  static const controlHeight = 48.0;
+  static const cardRadius = 16.0;
+  static const controlRadius = 12.0;
+}
+
 abstract final class TrinexColors {
   static const brand = Color(0xFF3859D9);
   static const brandDeep = Color(0xFF203A9A);
@@ -26,6 +40,7 @@ abstract final class TrinexTheme {
 
     return ThemeData(
       useMaterial3: true,
+      visualDensity: VisualDensity.standard,
       colorScheme: scheme,
       scaffoldBackgroundColor: TrinexColors.canvas,
       dividerColor: TrinexColors.border,
@@ -41,7 +56,7 @@ abstract final class TrinexTheme {
         margin: EdgeInsets.zero,
         clipBehavior: Clip.antiAlias,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(18),
+          borderRadius: BorderRadius.circular(TrinexMetrics.cardRadius),
           side: const BorderSide(color: TrinexColors.border),
         ),
       ),
@@ -50,15 +65,15 @@ abstract final class TrinexTheme {
         fillColor: const Color(0xFFF9FAFC),
         labelStyle: const TextStyle(color: TrinexColors.muted),
         border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(13),
+          borderRadius: BorderRadius.circular(TrinexMetrics.controlRadius),
           borderSide: const BorderSide(color: TrinexColors.border),
         ),
         enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(13),
+          borderRadius: BorderRadius.circular(TrinexMetrics.controlRadius),
           borderSide: const BorderSide(color: TrinexColors.border),
         ),
         focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(13),
+          borderRadius: BorderRadius.circular(TrinexMetrics.controlRadius),
           borderSide: const BorderSide(color: TrinexColors.brand, width: 1.5),
         ),
         contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
@@ -67,16 +82,16 @@ abstract final class TrinexTheme {
         style: FilledButton.styleFrom(
           backgroundColor: TrinexColors.brand,
           foregroundColor: Colors.white,
-          minimumSize: const Size(48, 48),
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(13)),
+          minimumSize: const Size(TrinexMetrics.controlHeight, TrinexMetrics.controlHeight),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(TrinexMetrics.controlRadius)),
         ),
       ),
       outlinedButtonTheme: OutlinedButtonThemeData(
         style: OutlinedButton.styleFrom(
           foregroundColor: TrinexColors.ink,
-          minimumSize: const Size(44, 44),
+          minimumSize: const Size(TrinexMetrics.controlHeight, TrinexMetrics.controlHeight),
           side: const BorderSide(color: TrinexColors.border),
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(TrinexMetrics.controlRadius)),
         ),
       ),
       navigationBarTheme: const NavigationBarThemeData(

@@ -1,5 +1,6 @@
 import '../../core/network/api_client.dart';
 import '../models/notification_item.dart';
+import '../models/student_notification_preferences.dart';
 import 'repository_parser.dart';
 
 class NotificationsRepository {
@@ -11,6 +12,37 @@ class NotificationsRepository {
     return RepositoryParser.maps(json)
         .map(NotificationItem.fromJson)
         .toList(growable: false);
+  }
+
+
+  Future<StudentNotificationPreferences> getPreferences() async {
+    final json = await _client.getJson(
+      '/api/v1/student/notification-preferences',
+      forceRefresh: true,
+    );
+    return StudentNotificationPreferences.fromJson(RepositoryParser.map(json));
+  }
+
+  Future<StudentNotificationPreferences> updatePreference(
+    String key,
+    bool value,
+  ) async {
+    const allowed = {
+      'announcements',
+      'news',
+      'events',
+      'achievements',
+      'academic',
+      'lectureReminders',
+    };
+    if (!allowed.contains(key)) {
+      throw ArgumentError.value(key, 'key', 'Unknown notification preference');
+    }
+    final json = await _client.patchJson(
+      '/api/v1/student/notification-preferences',
+      body: {key: value},
+    );
+    return StudentNotificationPreferences.fromJson(RepositoryParser.map(json));
   }
 
   Future<void> delete(String id) async {

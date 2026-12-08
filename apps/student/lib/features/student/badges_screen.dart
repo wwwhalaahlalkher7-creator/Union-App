@@ -10,6 +10,7 @@ import '../../data/repositories/badges_repository.dart';
 import '../../shared/widgets/app_card.dart';
 import '../../shared/widgets/app_section.dart';
 import '../../shared/widgets/list_skeleton.dart';
+import '../../shared/widgets/app_state_view.dart';
 
 class BadgesScreen extends StatefulWidget {
   const BadgesScreen({super.key});
@@ -49,7 +50,11 @@ class _BadgesScreenState extends State<BadgesScreen> {
     if (_loading && snapshot == null) {
       body = const ListSkeleton(count: 6);
     } else if (_error != null && snapshot == null) {
-      body = _BadgeError(message: _error!, retry: _load);
+      body = AppStateView.error(
+        icon: Icons.emoji_events_outlined,
+        message: _error!,
+        retry: _load,
+      );
     } else {
       final ratio = snapshot!.totalCount == 0 ? 0.0 : (snapshot.earnedCount / snapshot.totalCount).clamp(0.0, 1.0).toDouble();
       body = RefreshIndicator(
@@ -139,10 +144,3 @@ class _BadgeCard extends StatelessWidget {
   String _rule(BadgeItem badge) => '${badge.ruleType}: ${badge.ruleValue}';
 }
 
-class _BadgeError extends StatelessWidget {
-  const _BadgeError({required this.message, required this.retry});
-  final String message;
-  final VoidCallback retry;
-  @override
-  Widget build(BuildContext context) => Center(child: Padding(padding: const EdgeInsets.all(25.76), child: Column(mainAxisSize: MainAxisSize.min, children: [Icon(Icons.emoji_events_outlined, size: 58, color: Theme.of(context).colorScheme.primary), const SizedBox(height: 12), Text(message, textAlign: TextAlign.center), const SizedBox(height: 14), FilledButton.icon(onPressed: retry, icon: const Icon(Icons.refresh_rounded), label: Text(AppLocalizations.of(context).t('retry')))])));
-}

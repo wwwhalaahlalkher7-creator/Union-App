@@ -276,12 +276,13 @@ String einoPlainText(String input, {bool forSpeech = false}) {
 }
 
 class EinoMessage {
-  const EinoMessage(this.user, this.text, {this.isError = false, this.retryPrompt, this.sourceTitle, this.imageBase64, this.imageContentType});
+  const EinoMessage(this.user, this.text, {this.isError = false, this.retryPrompt, this.sourceTitle, this.sourceCitations = const [], this.imageBase64, this.imageContentType});
   final bool user;
   final String text;
   final bool isError;
   final String? retryPrompt;
   final String? sourceTitle;
+  final List<String> sourceCitations;
   final String? imageBase64;
   final String? imageContentType;
 }

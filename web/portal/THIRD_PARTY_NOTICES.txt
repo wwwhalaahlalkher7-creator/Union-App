@@ -1,0 +1,8 @@
+TRINEX public portal icon notice
+
+The small SVG icon sprite in icons.svg is derived from Font Awesome Free icon glyphs.
+Font Awesome by Fonticons, Inc. — https://fontawesome.com
+Icon artwork license: Creative Commons Attribution 4.0 International (CC BY 4.0).
+License: https://creativecommons.org/licenses/by/4.0/
+
+The portal uses system UI fonts and does not bundle font files.

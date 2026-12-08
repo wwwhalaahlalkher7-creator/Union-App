@@ -9,6 +9,7 @@ import '../../data/models/notification_item.dart';
 import '../../data/repositories/notifications_repository.dart';
 import '../../core/di/app_dependencies.dart';
 import '../../shared/widgets/app_card.dart';
+import '../../shared/widgets/app_state_view.dart';
 import '../../shared/widgets/login_required_card.dart';
 import '../../shared/widgets/list_skeleton.dart';
 
@@ -143,7 +144,15 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
           if (snapshot.hasError) {
             final Object e = snapshot.error ?? Exception('Unknown error');
             if (e is ApiException && (e.kind == ApiErrorKind.auth || e.code == 'AUTH_REQUIRED')) return const LoginRequiredCard();
-            return _StateView(icon: Icons.cloud_off_rounded, title: ErrorMessage.from(context, e, fallbackKey: 'connectionFailed'), action: l10n.t('retry'), onAction: _reload);
+            return AppStateView.error(
+              icon: Icons.cloud_off_rounded,
+              message: ErrorMessage.from(
+                context,
+                e,
+                fallbackKey: 'connectionFailed',
+              ),
+              retry: e is ApiException && !e.retryable ? null : _reload,
+            );
           }
 
           final all = snapshot.data ?? const <NotificationItem>[];
@@ -157,14 +166,10 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                 _UnreadSummary(items: all),
                 const SizedBox(height: 14),
                 if (items.isEmpty)
-                  AppCard(
-                    child: Column(
-                      children: [
-                        Icon(Icons.notifications_off_outlined, size: 40, color: Theme.of(context).colorScheme.primary),
-                        const SizedBox(height: 10),
-                        Text(l10n.t('noData'), textAlign: TextAlign.center),
-                      ],
-                    ),
+                  AppStateView.empty(
+                    icon: Icons.notifications_off_outlined,
+                    message: l10n.t('noData'),
+                    compact: true,
                   )
                 else
                   for (final item in items) ...[
@@ -283,27 +288,3 @@ class _NotificationCard extends StatelessWidget {
   }
 }
 
-class _StateView extends StatelessWidget {
-  const _StateView({required this.icon, required this.title, required this.action, required this.onAction});
-  final IconData icon;
-  final String title;
-  final String action;
-  final VoidCallback onAction;
-
-  @override
-  Widget build(BuildContext context) => Center(
-        child: Padding(
-          padding: const EdgeInsets.all(25.76),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(icon, size: 58, color: Theme.of(context).colorScheme.primary),
-              const SizedBox(height: 12),
-              Text(title, textAlign: TextAlign.center),
-              const SizedBox(height: 14),
-              FilledButton.icon(onPressed: onAction, icon: const Icon(Icons.refresh_rounded), label: Text(action)),
-            ],
-          ),
-        ),
-      );
-}

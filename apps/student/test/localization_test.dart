@@ -14,6 +14,14 @@ void main() {
       expect(l10n.t('chatOnlineSpace'), isNotEmpty);
       expect(l10n.t('chatSafetyNotice'), isNotEmpty);
       expect(l10n.t('chatReportTitle'), isNotEmpty);
+      expect(l10n.t('downloadsTitle'), isNotEmpty);
+      expect(l10n.t('batchDownload'), isNotEmpty);
+      expect(l10n.t('downloadWifiOnly'), isNotEmpty);
+      expect(l10n.t('downloadExportPublic'), isNotEmpty);
+      expect(l10n.t('materialUpdateAvailable'), isNotEmpty);
+      expect(l10n.t('batchDownloadSelectInstruction'), isNotEmpty);
+      expect(l10n.t('batchDownloadWifiBlocked'), isNotEmpty);
+      expect(l10n.t('downloadUsingOlderCopy'), isNotEmpty);
     }
   });
 }

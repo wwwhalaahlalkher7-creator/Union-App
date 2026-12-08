@@ -46,6 +46,8 @@ Public content routes `/news`, `/events`, `/announcements`, `/achievements` are 
 - `GET /student/profile`
 - `GET /student/stats`
 - `GET /student/notifications`
+- `GET /student/notification-preferences` — returns the authenticated student's notification category preferences.
+- `PATCH /student/notification-preferences` — updates only supplied boolean preferences; defaults preserve existing notification delivery.
 - `DELETE /student/notifications/:id` — deletes only the authenticated student's own notification target and queued delivery.
 - `POST /student/notifications/read`
 - `POST /student/notifications/device`
@@ -88,14 +90,23 @@ Public content routes `/news`, `/events`, `/announcements`, `/achievements` are 
 - `GET/POST /eino/chats/:id/messages`
 - `DELETE /eino/chats/:id`
 - `POST /eino/long-summary`
-- `POST /eino/file-analysis` (PDF and image files; other file types currently return 415).
+- `POST /eino/file-analysis` (PDF and image files; optional `pageNumber` selects a one-based PDF page for page-scoped analysis; other file types currently return 415).
 - `POST /eino/image` (route is present but returns 503 until an image-generation provider is configured).
 
 The Worker enforces input limits, quota governance and privacy-preserving telemetry before forwarding to Free.ai.
 
 ## Admin
 
-Admin endpoints are under `/admin/*` and require staff authentication plus the relevant permission. They cover content CRUD, students, staff, schedule/material operations, moderation, notifications, audit/auth events, dashboard overview, Eino usage and Drive synchronization.
+Admin endpoints are under `/admin/*` and require staff authentication plus the relevant permission. They cover content CRUD, students, staff, schedule/material operations, moderation, notifications, audit/auth events, dashboard overview, Eino usage and Drive synchronization. `GET /admin/eino/index-queue` returns aggregate PDF-indexing queue and daily OCR usage for staff with `dashboard.read`; `POST /admin/eino/materials/:id/index` queues a manual index/retry for `super_admin` and `academic_manager`.
+
+### Academic bulk imports
+
+- `POST /admin/imports/students/preview`
+- `POST /admin/imports/students/commit`
+- `POST /admin/imports/schedules/preview`
+- `POST /admin/imports/schedules/commit`
+
+All four routes require `academic.write`. The JSON request body contains `{"rows":[...]}` with at most 250 normalized rows. Preview returns per-row `ready`, `duplicate`, `conflict`, or `invalid` status plus safe issue messages. Commit ignores preview claims and repeats all checks against current D1 state; only ready rows are inserted. Existing records are never overwritten or deleted. Inserts and the associated audit-log entry are committed in one D1 batch. Student imports create unregistered student records; they do not set passwords or authentication secrets. Schedule imports validate department/semester/subject alignment and detect overlapping cohort, room, and lecturer bookings.
 
 ## Error contract
 

@@ -24,8 +24,20 @@ export async function groqStt({ baseUrl = 'https://api.groq.com/openai/v1', apiK
 
 export async function groqTts({ baseUrl = 'https://api.groq.com/openai/v1', apiKey, model = GROQ_DEFAULTS.tts, text, voice, signal }) {
   if (!apiKey) throw new Error('GROQ_API_KEY is empty');
-  const response = await fetch(`${String(baseUrl).replace(/\/+$/, '')}/audio/speech`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${apiKey}` }, body: JSON.stringify({ model, input: text, voice: voice || model }), signal });
+  if (String(text || '').length > 200) {
+    const error = new Error('Groq Orpheus accepts at most 200 input characters');
+    error.provider = 'groq'; error.status = 413; error.code = 'TTS_INPUT_TOO_LONG'; throw error;
+  }
+  const arabicVoices = new Set(['abdullah', 'fahad', 'sultan', 'lulwa', 'noura', 'aisha']);
+  const selectedVoice = arabicVoices.has(String(voice || '').toLowerCase()) ? String(voice).toLowerCase() : 'noura';
+  const response = await fetch(`${String(baseUrl).replace(/\/+$/, '')}/audio/speech`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', authorization: `Bearer ${apiKey}` },
+    body: JSON.stringify({ model, input: text, voice: selectedVoice, response_format: 'wav' }),
+    signal,
+  });
   if (!response.ok) throw providerError(response.status, await response.text().catch(() => ''));
-  const blob = await response.arrayBuffer(); let binary = ''; for (const byte of new Uint8Array(blob)) binary += String.fromCharCode(byte);
+  const blob = await response.arrayBuffer();
+  let binary = ''; for (const byte of new Uint8Array(blob)) binary += String.fromCharCode(byte);
   return { audioBase64: btoa(binary), contentType: response.headers.get('content-type') || 'audio/wav', model, raw: null };
 }

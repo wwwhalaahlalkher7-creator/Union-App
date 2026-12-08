@@ -76,13 +76,13 @@ class _AdminShellState extends State<AdminShell> {
 
     return LayoutBuilder(
       builder: (context, constraints) {
-        final isWide = constraints.maxWidth >= 900;
-        final isCompact = constraints.maxWidth < 600;
+        final isWide = constraints.maxWidth >= TrinexMetrics.wideBreakpoint;
+        final isCompact = constraints.maxWidth < TrinexMetrics.compactBreakpoint;
         if (isWide) {
           return Scaffold(
             body: Row(
               children: [
-                SizedBox(width: 270, child: _NavigationRailPanel(
+                SizedBox(width: TrinexMetrics.navigationPanelWidth, child: _NavigationRailPanel(
                   selected: _section,
                   sections: visibleSections,
                   onSelect: (section) => setState(() => _section = section),
@@ -90,7 +90,7 @@ class _AdminShellState extends State<AdminShell> {
                   onSignOut: _signOut,
                 )),
                 const VerticalDivider(width: 1),
-                Expanded(child: _buildPage()),
+                Expanded(child: _pageFrame(_buildPage())),
               ],
             ),
           );
@@ -121,7 +121,7 @@ class _AdminShellState extends State<AdminShell> {
               ),
             ),
           ),
-          body: _buildPage(),
+          body: _pageFrame(_buildPage()),
           bottomNavigationBar: isCompact ? _CompactBottomBar(
             selected: _section,
             sections: _compactSections(visibleSections),
@@ -132,10 +132,26 @@ class _AdminShellState extends State<AdminShell> {
     );
   }
 
+
+  Widget _pageFrame(Widget child) {
+    return Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(
+          maxWidth: TrinexMetrics.maxContentWidth,
+        ),
+        child: child,
+      ),
+    );
+  }
+
   Widget _buildPage() {
     switch (_section) {
       case AdminSection.analytics:
-        return AnalyticsPage(api: widget.api);
+        return AnalyticsPage(
+          api: widget.api,
+          canRetryNotifications: _session!.role == AdminPermissions.superAdmin ||
+              _session!.role == AdminPermissions.moderator,
+        );
       case AdminSection.overview:
         return DashboardPage(
           api: widget.api,
@@ -481,7 +497,7 @@ class _DashboardPageState extends State<DashboardPage> {
             LayoutBuilder(builder: (context, constraints) {
               // Keep the overview quick-action cards in two columns on phones.
               // Wider layouts retain the existing 2/3-column behavior.
-              final columns = constraints.maxWidth >= 1100 ? 3 : 2;
+              final columns = constraints.maxWidth >= TrinexMetrics.gridWideBreakpoint ? 3 : 2;
               final width = (constraints.maxWidth - (columns - 1) * 12) / columns;
               return Wrap(
                 spacing: 12,

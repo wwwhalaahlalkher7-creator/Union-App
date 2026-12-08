@@ -1,28 +1,53 @@
 import 'package:flutter/material.dart';
+
 import '../../core/theme/design_tokens.dart';
 
+/// Centers page content and keeps reading widths comfortable on large screens
+/// while preserving useful horizontal space on compact devices.
 class ResponsiveContent extends StatelessWidget {
-  const ResponsiveContent({required this.child, this.padding, super.key});
+  const ResponsiveContent({
+    required this.child,
+    this.padding,
+    this.maxWidth = DesignTokens.maxContentWidth,
+    super.key,
+  });
 
   final Widget child;
   final EdgeInsetsGeometry? padding;
+  final double maxWidth;
 
   @override
   Widget build(BuildContext context) {
-    return Center(
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: DesignTokens.maxContentWidth),
-        child: Padding(
-          padding: padding ?? const EdgeInsets.symmetric(horizontal: DesignTokens.space16),
-          child: child,
-        ),
-      ),
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final availableWidth = constraints.maxWidth.isFinite
+            ? constraints.maxWidth
+            : maxWidth;
+        final resolvedPadding = padding ?? EdgeInsets.symmetric(
+          horizontal: DesignTokens.pageHorizontalPadding(availableWidth),
+        );
+
+        return Center(
+          child: ConstrainedBox(
+            constraints: BoxConstraints(maxWidth: maxWidth),
+            child: Padding(
+              padding: resolvedPadding,
+              child: child,
+            ),
+          ),
+        );
+      },
     );
   }
 }
 
 class ShimmerBox extends StatefulWidget {
-  const ShimmerBox({required this.width, required this.height, this.radius = 14, super.key});
+  const ShimmerBox({
+    required this.width,
+    required this.height,
+    this.radius = DesignTokens.radius14,
+    super.key,
+  });
 
   final double width;
   final double height;
@@ -32,7 +57,8 @@ class ShimmerBox extends StatefulWidget {
   State<ShimmerBox> createState() => _ShimmerBoxState();
 }
 
-class _ShimmerBoxState extends State<ShimmerBox> with SingleTickerProviderStateMixin {
+class _ShimmerBoxState extends State<ShimmerBox>
+    with SingleTickerProviderStateMixin {
   late final AnimationController _controller;
 
   @override
@@ -57,7 +83,10 @@ class _ShimmerBoxState extends State<ShimmerBox> with SingleTickerProviderStateM
       return Container(
         width: widget.width,
         height: widget.height,
-        decoration: BoxDecoration(color: base, borderRadius: BorderRadius.circular(widget.radius)),
+        decoration: BoxDecoration(
+          color: base,
+          borderRadius: BorderRadius.circular(widget.radius),
+        ),
       );
     }
     return AnimatedBuilder(
@@ -72,7 +101,10 @@ class _ShimmerBoxState extends State<ShimmerBox> with SingleTickerProviderStateM
         child: Container(
           width: widget.width,
           height: widget.height,
-          decoration: BoxDecoration(color: base, borderRadius: BorderRadius.circular(widget.radius)),
+          decoration: BoxDecoration(
+            color: base,
+            borderRadius: BorderRadius.circular(widget.radius),
+          ),
         ),
       ),
     );

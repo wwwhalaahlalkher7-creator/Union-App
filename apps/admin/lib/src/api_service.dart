@@ -290,6 +290,14 @@ class ApiService {
   Future<Map<String, dynamic>> getDashboardOverview() =>
       _request('GET', '/admin/dashboard/overview');
 
+  Future<Map<String, dynamic>> previewAdminImport(
+    String kind, List<Map<String, dynamic>> rows,
+  ) => _request('POST', '/admin/imports/$kind/preview', body: {'rows': rows});
+
+  Future<Map<String, dynamic>> commitAdminImport(
+    String kind, List<Map<String, dynamic>> rows,
+  ) => _request('POST', '/admin/imports/$kind/commit', body: {'rows': rows});
+
   Future<Map<String, dynamic>> getEinoUsage({int hours = 24}) =>
       _request('GET', '/admin/security/eino-usage?hours=${hours.clamp(1, 168)}');
 

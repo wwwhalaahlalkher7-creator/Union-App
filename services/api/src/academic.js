@@ -69,7 +69,7 @@ export async function materials(ctx) {
   const limit = clampInt(ctx.url.searchParams.get('limit'), 50, 1, 100);
   const semester = await effectiveMaterialSemester(ctx, a.session, requestedSemester);
   if (semester.error) return semester.error;
-  const rows = await queryAll(ctx.env, `SELECT m.id, m.subject_id, m.title, m.description, m.mime_type, m.size_bytes, m.pinned, m.sort_order, m.created_at, m.updated_at, s.code AS subject_code, s.name_ar AS subject_name, s.name_en AS subject_name_en, s.semester_id, s.department_id
+  const rows = await queryAll(ctx.env, `SELECT m.id, m.subject_id, m.title, m.description, m.mime_type, m.size_bytes, m.pinned, m.sort_order, m.created_at, m.updated_at, m.drive_modified_at, COALESCE(m.drive_modified_at, m.updated_at, m.created_at) AS modified_at, s.code AS subject_code, s.name_ar AS subject_name, s.name_en AS subject_name_en, s.semester_id, s.department_id
     FROM materials m JOIN subjects s ON s.id = m.subject_id
     WHERE m.active = 1 AND COALESCE(m.content_type, 'material') = 'material' AND s.active = 1 AND s.department_id = ?
       AND (? IS NULL OR s.semester_id = ?)
@@ -91,6 +91,7 @@ export async function exams(ctx) {
   const subjectId = ctx.url.searchParams.get('subjectId');
   const limit = clampInt(ctx.url.searchParams.get('limit'), 100, 1, 500);
   const rows = await queryAll(ctx.env, `SELECT m.id, m.subject_id, m.title, m.description, m.mime_type, m.size_bytes,
+      m.created_at, m.updated_at, m.drive_modified_at, COALESCE(m.drive_modified_at, m.updated_at, m.created_at) AS modified_at,
       s.code AS subject_code, s.name_ar AS subject_name, s.name_en AS subject_name_en, s.semester_id, s.department_id
     FROM materials m JOIN subjects s ON s.id=m.subject_id
     WHERE m.active=1 AND COALESCE(m.content_type,'material')='exam' AND s.active=1 AND s.department_id=?
@@ -147,6 +148,8 @@ export async function materialFile(ctx, id) {
   const upstreamHeaders = new Headers();
   const range = ctx.request.headers.get('Range');
   if (range) upstreamHeaders.set('Range', range);
+  const ifRange = ctx.request.headers.get('If-Range');
+  if (ifRange) upstreamHeaders.set('If-Range', ifRange);
   upstreamHeaders.set('Accept', 'application/pdf');
 
   const upstream = await fetch(upstreamUrl, {
@@ -154,6 +157,17 @@ export async function materialFile(ctx, id) {
     headers: upstreamHeaders,
     redirect: 'follow',
   });
+
+  // Preserve Range Not Satisfiable so the client can discard an obsolete
+  // partial download and restart from byte zero instead of receiving a 502.
+  if (upstream.status === 416) {
+    const rangeHeaders = { ...ctx.cors, 'cache-control': 'no-store' };
+    for (const name of ['content-range', 'etag', 'last-modified', 'accept-ranges']) {
+      const value = upstream.headers.get(name);
+      if (value) rangeHeaders[name] = value;
+    }
+    return new Response(null, { status: 416, headers: rangeHeaders });
+  }
 
   const upstreamContentType = (upstream.headers.get('content-type') || '').toLowerCase();
   const storedMimeType = String(row.mime_type || '').toLowerCase();

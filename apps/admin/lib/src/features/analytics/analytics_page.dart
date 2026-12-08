@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
 
 import '../../api_service.dart';
+import '../../design_system/trinex_theme.dart';
 
 class AnalyticsPage extends StatefulWidget {
-  const AnalyticsPage({super.key, required this.api});
+  const AnalyticsPage({super.key, required this.api, this.canRetryNotifications = false});
   final ApiService api;
+  final bool canRetryNotifications;
 
   @override
   State<AnalyticsPage> createState() => _AnalyticsPageState();
@@ -14,6 +16,7 @@ class _AnalyticsPageState extends State<AnalyticsPage> {
   bool _loading = false;
   String? _error;
   Map<String, dynamic> _data = {};
+  bool _retryingNotifications = false;
 
   @override
   void initState() {
@@ -22,6 +25,9 @@ class _AnalyticsPageState extends State<AnalyticsPage> {
   }
 
   int _number(dynamic value) => value is num ? value.toInt() : int.tryParse('$value') ?? 0;
+
+  double _decimal(dynamic value) =>
+      value is num ? value.toDouble() : double.tryParse('$value') ?? 0;
 
   List<Map<String, dynamic>> _rows(dynamic value) => value is List
       ? value.whereType<Map>().map((row) => Map<String, dynamic>.from(row)).toList()
@@ -38,6 +44,66 @@ class _AnalyticsPageState extends State<AnalyticsPage> {
       if (mounted) setState(() => _loading = false);
     }
   }
+
+  Future<void> _retryFailedNotifications() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('إعادة محاولة الإشعارات الفاشلة؟'),
+        content: const Text(
+          'ستُعاد جدولة الإشعارات الفاشلة للأجهزة النشطة والإعلانات المنشورة فقط. '
+          'ستُستثنى رموز الأجهزة غير المسجلة أو المعطلة.',
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('إلغاء')),
+          FilledButton(onPressed: () => Navigator.pop(dialogContext, true), child: const Text('إعادة المحاولة')),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    setState(() => _retryingNotifications = true);
+    try {
+      final result = await widget.api.post(
+        '/admin/notifications/dispatch/retry-failed',
+        body: const {'limit': 50},
+      );
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text('أُعيدت جدولة ${_number(result['retried'])} إشعاراً.'),
+      ));
+      await _load();
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('تعذرت إعادة المحاولة: $error')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _retryingNotifications = false);
+    }
+  }
+
+  String _dateLabel(dynamic value) {
+    final parsed = value == null ? null : DateTime.tryParse(value.toString());
+    if (parsed == null) return 'غير متاح';
+    final local = parsed.toLocal();
+    String two(int n) => n.toString().padLeft(2, '0');
+    return '${local.year}-${two(local.month)}-${two(local.day)} ${two(local.hour)}:${two(local.minute)}';
+  }
+
+  String _driveStatus(dynamic value) => switch (value?.toString()) {
+    'success' => 'ناجحة',
+    'failed' => 'فاشلة',
+    'running' => 'قيد التنفيذ',
+    _ => 'غير معروفة',
+  };
+
+  String _queueStatus(dynamic value) => switch (value?.toString()) {
+    'pending' => 'قيد الانتظار',
+    'delivered' => 'تم التسليم',
+    'failed' => 'فشل',
+    _ => value?.toString() ?? 'غير معروف',
+  };
 
   @override
   Widget build(BuildContext context) {
@@ -66,6 +132,22 @@ class _AnalyticsPageState extends State<AnalyticsPage> {
     final auditByResource = _rows(_data['auditByResource']);
     final authFailures = _rows(_data['authFailures']);
     final driveSync = _rows(_data['driveSync']);
+    final driveLatest = _data['driveSyncLatest'] is Map
+        ? Map<String, dynamic>.from(_data['driveSyncLatest'] as Map)
+        : <String, dynamic>{};
+    final notifications = _data['notifications'] is Map
+        ? Map<String, dynamic>.from(_data['notifications'] as Map)
+        : <String, dynamic>{};
+    final notificationTargets = notifications['targets30d'] is Map
+        ? Map<String, dynamic>.from(notifications['targets30d'] as Map)
+        : <String, dynamic>{};
+    final pushQueue = _rows(notifications['pushQueue']);
+    final failedPush = _rows(notifications['failedPush']);
+    final retryableFailedPush = _number(notifications['retryableFailed']);
+    final r2Quota = _data['r2Quota'] is Map
+        ? Map<String, dynamic>.from(_data['r2Quota'] as Map)
+        : <String, dynamic>{};
+    final d1Queries = _rows(probe['observedQueries']);
 
     return RefreshIndicator(
       onRefresh: _load,
@@ -79,6 +161,8 @@ class _AnalyticsPageState extends State<AnalyticsPage> {
               const Text('بيانات تشغيلية تفيد التطوير: نمو الجداول، نشاط التدقيق، أحداث الدخول، ومزامنة Drive.'),
               if (_data['generatedAt'] != null)
                 Padding(padding: const EdgeInsets.only(top: 5), child: Text('آخر تحديث: ${_data['generatedAt']}', style: theme.textTheme.bodySmall)),
+              if (_data['requestId'] != null)
+                Padding(padding: const EdgeInsets.only(top: 3), child: SelectableText('معرّف طلب المراقبة: ${_data['requestId']}', style: theme.textTheme.bodySmall)),
             ])),
             IconButton(onPressed: _loading ? null : _load, tooltip: 'تحديث البيانات', icon: const Icon(Icons.refresh)),
           ]),
@@ -89,7 +173,11 @@ class _AnalyticsPageState extends State<AnalyticsPage> {
             Align(alignment: AlignmentDirectional.centerEnd, child: TextButton.icon(onPressed: _load, icon: const Icon(Icons.refresh), label: const Text('إعادة المحاولة'))),
           ]))),
           if (counts.isNotEmpty) LayoutBuilder(builder: (context, constraints) {
-            final columns = constraints.maxWidth >= 1100 ? 4 : constraints.maxWidth >= 620 ? 3 : 2;
+            final columns = constraints.maxWidth >= TrinexMetrics.gridWideBreakpoint
+                ? 4
+                : constraints.maxWidth >= TrinexMetrics.gridMediumBreakpoint
+                    ? 3
+                    : 2;
             final width = (constraints.maxWidth - (columns - 1) * 10) / columns;
             return Wrap(spacing: 10, runSpacing: 10, children: [
               for (final card in cards)
@@ -103,15 +191,83 @@ class _AnalyticsPageState extends State<AnalyticsPage> {
             ]);
           }),
           const SizedBox(height: 16),
-          _SectionCard(title: 'فحص D1 التشخيصي', icon: Icons.storage_outlined, child: Column(children: [
+          _SectionCard(title: 'فحص D1 التشخيصي', icon: Icons.storage_outlined, child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             _MetricLine(label: 'عدد الجداول المكتشفة', value: '${_number(probe['tableCount'])}'),
-            _MetricLine(label: 'زمن استعلام الفحص (ms)', value: '${_number(probe['probeDurationMs'])}'),
-            _MetricLine(label: 'الصفوف المقروءة في استعلام الفحص', value: '${_number(probe['probeRowsRead'])}'),
-            _MetricLine(label: 'الصفوف المكتوبة في استعلام الفحص', value: '${_number(probe['probeRowsWritten'])}'),
+            _MetricLine(label: 'زمن استعلام الفحص (ms)', value: probe['probeDurationMs'] == null ? '—' : '${_number(probe['probeDurationMs'])}'),
+            _MetricLine(label: 'الصفوف المقروءة في استعلام الفحص', value: probe['probeRowsRead'] == null ? '—' : '${_number(probe['probeRowsRead'])}'),
+            _MetricLine(label: 'الصفوف المكتوبة في استعلام الفحص', value: probe['probeRowsWritten'] == null ? '—' : '${_number(probe['probeRowsWritten'])}'),
+            if (d1Queries.isNotEmpty) ...[
+              const Divider(height: 22),
+              Text('أعلى استعلامات العدّ من حيث الصفوف المقروءة', style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w800)),
+              const SizedBox(height: 6),
+              for (final row in d1Queries)
+                _MetricLine(
+                  label: '${row['query'] ?? '—'} · قراءة ${row['rowsRead'] ?? '—'} · كتابة ${row['rowsWritten'] ?? '—'}',
+                  value: row['durationMs'] == null ? '—' : '${row['durationMs']} ms',
+                ),
+            ],
             const SizedBox(height: 8),
             Text('${probe['note'] ?? 'لا تتوفر تفاصيل إضافية.'}', style: theme.textTheme.bodySmall),
           ])),
           const SizedBox(height: 12),
+          _SectionCard(title: 'استهلاك وسعة R2 المدارة من التطبيق', icon: Icons.cloud_queue_outlined, child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            _MetricLine(label: 'التخزين المحجوز', value: '${(_number(r2Quota['storageBytes']) / (1024 * 1024)).toStringAsFixed(1)} MB / ${(_number(r2Quota['storageLimitBytes']) / (1024 * 1024 * 1024)).toStringAsFixed(1)} GB'),
+            LinearProgressIndicator(value: (_decimal(r2Quota['storagePercent']) / 100).clamp(0, 1).toDouble()),
+            const SizedBox(height: 12),
+            _MetricLine(label: 'عمليات الرفع Class A هذا الشهر', value: '${_number(r2Quota['classAUsed'])} / ${_number(r2Quota['classALimit'])}'),
+            LinearProgressIndicator(value: (_decimal(r2Quota['classAPercent']) / 100).clamp(0, 1).toDouble()),
+            const SizedBox(height: 8),
+            Text(r2Quota['configured'] == true ? 'حاوية R2 مربوطة.' : 'حاوية R2 غير مهيأة في هذه البيئة.', style: theme.textTheme.bodySmall),
+            Text('${r2Quota['note'] ?? 'لا تتوفر بيانات حصة التخزين.'}', style: theme.textTheme.bodySmall),
+          ])),
+          const SizedBox(height: 12),
+          _SectionCard(title: 'حالة آخر مزامنة Google Drive', icon: Icons.cloud_sync_outlined, child: driveLatest.isEmpty
+            ? const Text('لا توجد مزامنة مسجلة بعد.')
+            : Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                _MetricLine(label: 'الحالة', value: _driveStatus(driveLatest['status'])),
+                _MetricLine(label: 'بدأت', value: _dateLabel(driveLatest['startedAt'])),
+                _MetricLine(label: 'انتهت', value: _dateLabel(driveLatest['finishedAt'])),
+                _MetricLine(label: 'المدة', value: driveLatest['durationMs'] == null ? 'قيد التنفيذ / غير متاحة' : '${(_number(driveLatest['durationMs']) / 1000).toStringAsFixed(1)} ثانية'),
+                _MetricLine(label: 'المجلدات / الملفات', value: '${_number(driveLatest['foldersSeen'])} / ${_number(driveLatest['filesSeen'])}'),
+                _MetricLine(label: 'مواد أضيفت / عُطلت', value: '${_number(driveLatest['materialsUpserted'])} / ${_number(driveLatest['materialsDeactivated'])}'),
+                if ((driveLatest['errorMessage'] ?? '').toString().isNotEmpty) ...[
+                  const SizedBox(height: 6),
+                  Text('تفاصيل الفشل: ${driveLatest['errorMessage']}', style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.error)),
+                ],
+              ])),
+          const SizedBox(height: 12),
+          _SectionCard(title: 'توصيل الإشعارات — Push', icon: Icons.notifications_active_outlined, child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            for (final row in pushQueue)
+              _MetricLine(label: '${_queueStatus(row['status'])} · مؤجل مستحق ${_number(row['pendingDue'])}', value: '${_number(row['count'])}'),
+            const Divider(height: 22),
+            _MetricLine(label: 'أهداف الإشعار خلال 30 يوماً', value: '${_number(notificationTargets['targets'])}'),
+            _MetricLine(label: 'تم التسليم / تمت القراءة', value: '${_number(notificationTargets['delivered'])} / ${_number(notificationTargets['read'])}'),
+            _MetricLine(label: 'غير مقروءة', value: '${_number(notificationTargets['unread'])}'),
+            if (failedPush.isNotEmpty) ...[
+              const Divider(height: 22),
+              Text('آخر الإشعارات الفاشلة', style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w800)),
+              const SizedBox(height: 6),
+              for (final row in failedPush.take(8))
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  dense: true,
+                  leading: Icon(Icons.error_outline, color: theme.colorScheme.error),
+                  title: Text('${row['announcementTitle'] ?? 'إشعار'}', maxLines: 1, overflow: TextOverflow.ellipsis),
+                  subtitle: Text('${row['lastError'] ?? 'سبب غير محدد'} · محاولات ${_number(row['attempts'])}'),
+                ),
+            ] else
+              const Text('لا توجد عمليات Push فاشلة حالياً.'),
+            if (widget.canRetryNotifications && retryableFailedPush > 0) ...[
+              const SizedBox(height: 8),
+              Align(alignment: AlignmentDirectional.centerEnd, child: FilledButton.tonalIcon(
+                onPressed: _retryingNotifications ? null : _retryFailedNotifications,
+                icon: _retryingNotifications ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.replay),
+                label: Text(_retryingNotifications ? 'جارٍ إعادة الجدولة…' : 'إعادة محاولة القابل للإعادة ($retryableFailedPush)'),
+              )),
+            ],
+            const SizedBox(height: 6),
+            Text('${notifications['note'] ?? ''}', style: theme.textTheme.bodySmall),
+          ])),
           const SizedBox(height: 12),
           _CloudflareWorkerMonitor(api: widget.api),
           const SizedBox(height: 12),

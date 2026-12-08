@@ -54,6 +54,23 @@ class OfflineCache {
     return entry?.value;
   }
 
+  Future<void> removeWhere(bool Function(String key) predicate) async {
+    final prefs = await _prefs;
+    final raw = prefs.getString(_storageKey);
+    if (raw == null) return;
+
+    final cache = _decodeMap(raw);
+    final previousLength = cache.length;
+    cache.removeWhere((key, _) => predicate(key));
+    if (cache.length == previousLength) return;
+
+    if (cache.isEmpty) {
+      await prefs.remove(_storageKey);
+    } else {
+      await prefs.setString(_storageKey, jsonEncode(cache));
+    }
+  }
+
   Future<void> clear() async {
     final prefs = await _prefs;
     await prefs.remove(_storageKey);

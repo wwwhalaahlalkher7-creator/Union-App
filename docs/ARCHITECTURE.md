@@ -66,7 +66,7 @@ src/index.js
 
 ## 5. Website + Native Admin
 
-- `web/portal/` = الموقع العام وStatic Worker.
+- `web/portal/` = مصدر الموقع العام؛ النشر الإنتاجي الحالي إلى InfinityFree عبر FTPS. ملف Static Worker إعداد بديل غير منشور حالياً.
 - `apps/admin/` = تطبيق الإدارة الأصلي المبني بـFlutter (Android وWindows).
 - تطبيق الطلاب وتطبيق الإدارة والموقع العام تتصل جميعها بـTRINEX API.
 - المسار `/admin/` غير منشور على الموقع العام؛ Worker يرجع 404 له، ولا يعتمد تطبيق الإدارة على لوحة ويب.

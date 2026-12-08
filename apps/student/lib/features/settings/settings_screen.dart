@@ -317,6 +317,23 @@ class _SettingsScreenState extends State<SettingsScreen>
                     ),
                     const SizedBox(height: 12),
                     SettingsSection(
+                      title: l10n.t('notificationPreferences'),
+                      icon: Icons.notifications_active_outlined,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Text(l10n.t('notificationPreferencesHelp'), style: TextStyle(color: context.colors.onSurfaceVariant)),
+                          const SizedBox(height: 10),
+                          OutlinedButton.icon(
+                            onPressed: () => context.push('/notification-preferences'),
+                            icon: const Icon(Icons.tune_rounded),
+                            label: Text(l10n.t('manageNotificationPreferences')),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    SettingsSection(
                       title: l10n.t('accountSettings'),
                       icon: Icons.manage_accounts_outlined,
                       child: Column(

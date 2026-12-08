@@ -3,6 +3,7 @@ part of 'materials_screen.dart';
 class _MaterialRow extends StatelessWidget {
   const _MaterialRow({
     required this.material,
+    this.updateAvailable = false,
     required this.progressFuture,
     this.showProgress = true,
     this.downloadTooltip = 'Download sheet',
@@ -15,6 +16,7 @@ class _MaterialRow extends StatelessWidget {
   });
 
   final MaterialItem material;
+  final bool updateAvailable;
   final Future<ProgressSnapshot>? progressFuture;
   final bool showProgress;
   final String downloadTooltip;
@@ -73,6 +75,22 @@ class _MaterialRow extends StatelessWidget {
                               _formatFileSize(material.size!),
                               textAlign: TextAlign.start,
                               style: TextStyle(fontSize: 9, color: cs.onSurfaceVariant),
+                            ),
+                          ],
+                          if (material.modifiedAt != null && material.modifiedAt!.isNotEmpty) ...[
+                            const SizedBox(height: 2),
+                            Text(
+                              l10n.t('materialSourceLastUpdated', {'date': _formatMaterialDate(material.modifiedAt!)}),
+                              textAlign: TextAlign.start,
+                              style: TextStyle(fontSize: 9, color: cs.onSurfaceVariant),
+                            ),
+                          ],
+                          if (updateAvailable) ...[
+                            const SizedBox(height: 3),
+                            Text(
+                              l10n.t('materialUpdateAvailable'),
+                              textAlign: TextAlign.start,
+                              style: TextStyle(fontSize: 9, fontWeight: FontWeight.w800, color: cs.tertiary),
                             ),
                           ],
                         ],
@@ -152,3 +170,13 @@ String _formatFileSize(int bytes) {
   return '${value.toStringAsFixed(decimals)} ${units[index]}';
 }
 
+
+
+String _formatMaterialDate(String value) {
+  final date = DateTime.tryParse(value);
+  if (date == null) return value;
+  final local = date.toLocal();
+  final month = local.month.toString().padLeft(2, '0');
+  final day = local.day.toString().padLeft(2, '0');
+  return '${local.year}/$month/$day';
+}

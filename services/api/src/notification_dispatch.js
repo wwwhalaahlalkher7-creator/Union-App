@@ -92,6 +92,28 @@ export async function dispatchPushNotifications(env, limit = 40) {
     return { skipped: 'FCM service-account secret is missing required fields', processed: 0 };
   }
 
+  // Honor the latest per-student preferences at dispatch time. Items already
+  // opted out are closed as skipped (not failed/retried); re-enabling a category
+  // applies to future notifications and does not replay old pushes.
+  const preferenceEnabled = `CASE
+    WHEN lower(trim(COALESCE(a.type, ''))) IN ('news') THEN COALESCE(np.news, 1)
+    WHEN lower(trim(COALESCE(a.type, ''))) IN ('event', 'events', 'activity', 'activities') THEN COALESCE(np.events, 1)
+    WHEN lower(trim(COALESCE(a.type, ''))) IN ('achievement', 'achievements') THEN COALESCE(np.achievements, 1)
+    WHEN lower(trim(COALESCE(a.type, ''))) IN ('academic', 'academic_update', 'material', 'materials', 'schedule') THEN COALESCE(np.academic, 1)
+    ELSE COALESCE(np.announcements, 1)
+  END`;
+  await env.DB.prepare(`
+    UPDATE notification_dispatch_queue
+       SET status='skipped', last_error='STUDENT_OPTED_OUT'
+     WHERE channel='push' AND status='pending'
+       AND notification_target_id IN (
+         SELECT nt.id FROM notification_targets nt
+         JOIN announcements a ON a.id=nt.announcement_id
+         LEFT JOIN student_notification_preferences np ON np.student_id=nt.student_id
+         WHERE ${preferenceEnabled}=0
+       )
+  `).run();
+
   const rowsResult = await env.DB.prepare(`
     SELECT q.id AS queue_id, q.notification_target_id, q.device_id, q.attempts,
            nd.token, a.id AS announcement_id, a.title, a.body, a.type
@@ -99,10 +121,12 @@ export async function dispatchPushNotifications(env, limit = 40) {
       JOIN notification_targets nt ON nt.id=q.notification_target_id
       JOIN announcements a ON a.id=nt.announcement_id
       JOIN notification_devices nd ON nd.id=q.device_id AND nd.active=1
+      LEFT JOIN student_notification_preferences np ON np.student_id=nt.student_id
      WHERE q.channel='push' AND q.status='pending' AND q.scheduled_at<=CURRENT_TIMESTAMP
        AND a.status='published'
        AND (a.publish_at IS NULL OR a.publish_at<=CURRENT_TIMESTAMP)
        AND (a.expires_at IS NULL OR a.expires_at>CURRENT_TIMESTAMP)
+       AND ${preferenceEnabled}=1
      ORDER BY q.scheduled_at ASC, q.created_at ASC
      LIMIT ?
   `).bind(Math.max(1, Math.min(100, Number(limit) || 40))).all();

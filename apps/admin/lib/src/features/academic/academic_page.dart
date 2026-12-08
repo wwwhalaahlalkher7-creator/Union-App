@@ -3,6 +3,7 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 
 import '../../api_service.dart';
+import '../imports/admin_import_dialog.dart';
 
 class AcademicPage extends StatefulWidget {
   const AcademicPage({super.key, required this.api, required this.initialTab, this.onOpenExams});
@@ -51,6 +52,23 @@ class _AcademicPageState extends State<AcademicPage> with SingleTickerProviderSt
   Future<List<Map<String, dynamic>>> _fetch(String path) async {
     final result = await widget.api.get(path);
     return _rows(result['data'] ?? result);
+  }
+
+  Future<List<Map<String, dynamic>>> _fetchAllAdminRows(String path) async {
+    const pageSize = 100;
+    final rows = <Map<String, dynamic>>[];
+    var offset = 0;
+    while (true) {
+      final response = await widget.api.get('$path?limit=$pageSize&offset=$offset');
+      final page = _rows(response['data'] ?? response);
+      if (page.isEmpty) break;
+      rows.addAll(page);
+      final meta = response['meta'];
+      final total = meta is Map ? int.tryParse(meta['total']?.toString() ?? '') : null;
+      offset += page.length;
+      if (page.length < pageSize || (total != null && offset >= total)) break;
+    }
+    return rows;
   }
 
   Future<void> _loadAll() async {
@@ -153,6 +171,39 @@ class _AcademicPageState extends State<AcademicPage> with SingleTickerProviderSt
       if (mounted) _message(failed.isEmpty ? 'تم حذف $deleted سجلًا.' : 'حُذف $deleted سجلًا، وفشل ${failed.length}. راجع السجلات الفاشلة.', error: failed.isNotEmpty);
     } finally {
       if (mounted) setState(() { _loading = false; _selectedIds.clear(); });
+    }
+  }
+
+  Future<void> _importSchedules() async {
+    if (_departments.isEmpty || _semesters.isEmpty) {
+      _message('تعذر الاستيراد لأن قوائم الأقسام أو الفصول غير متاحة.', error: true);
+      return;
+    }
+    setState(() => _loading = true);
+    try {
+      // The list page is intentionally paged for responsiveness; imports need
+      // the complete subject lookup catalogue to resolve every code or name.
+      final importSubjects = (await _fetchAllAdminRows('/admin/subjects'))
+          .where((subject) => subject['active'] == 1 || subject['active'] == true)
+          .toList(growable: false);
+      if (!mounted) return;
+      if (importSubjects.isEmpty) {
+        _message('لا توجد مواد نشطة يمكن ربط الجدول بها.', error: true);
+        return;
+      }
+      final completed = await AdminImportDialog.show(
+        context,
+        api: widget.api,
+        kind: 'schedules',
+        departments: _departments,
+        semesters: _semesters,
+        subjects: importSubjects,
+      );
+      if (completed && mounted) await _loadAll();
+    } catch (error) {
+      if (mounted) _message('تعذر تحميل قوائم المواد للاستيراد: $error', error: true);
+    } finally {
+      if (mounted) setState(() => _loading = false);
     }
   }
 
@@ -332,6 +383,7 @@ class _AcademicPageState extends State<AcademicPage> with SingleTickerProviderSt
         Wrap(alignment: WrapAlignment.center, spacing: 10, runSpacing: 8, children: [
           if (_tabs.index == 0) OutlinedButton.icon(onPressed: _syncing ? null : _syncDrive, icon: const Icon(Icons.cloud_sync_outlined), label: Text(_syncing ? 'جارٍ المزامنة…' : 'مزامنة الملفات')),
           if (_tabs.index == 0) OutlinedButton.icon(onPressed: _syncing ? null : _createDriveFolder, icon: const Icon(Icons.create_new_folder_outlined), label: const Text('مجلد مادة جديد')),
+          if (_tabs.index == 1) OutlinedButton.icon(onPressed: _loading ? null : _importSchedules, icon: const Icon(Icons.upload_file_outlined), label: const Text('استيراد جدول CSV / XLSX')),
           FilledButton.icon(onPressed: () => _edit(), icon: const Icon(Icons.add), label: Text(_tabs.index == 0 ? 'إضافة مادة' : 'إضافة موعد')),
         ]),
         const SizedBox(height: 12),

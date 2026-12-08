@@ -23,14 +23,15 @@ function json(body, status = 200, headers = {}) {
 
 globalThis.fetch = async (url, options = {}) => {
   const target = String(url);
-  calls.push({ url: target, method: options.method || 'GET' });
+  calls.push({ url: target, method: options.method || 'GET', body: options.body || null });
   const provider = target.includes('mistral.test') ? 'mistral' : target.includes('groq.test') ? 'groq' : 'free.ai';
   if (provider === failProvider) return json({ error: 'forced test failure' }, failStatus);
 
   if (target.includes('/chat/completions')) return json({ choices: [{ message: { content: `ok-${provider}` } }], model: 'mock-model' });
   if (target.includes('/v1/ocr')) return json({ pages: [{ markdown: 'ocr-ok' }], model: 'mock-ocr' });
   if (target.includes('/audio/transcriptions')) return json({ text: `stt-${provider}`, model: 'mock-stt' });
-  if (target.includes('/audio/speech')) return new Response(new Uint8Array([1, 2, 3]), { status: 200, headers: { 'content-type': 'audio/mpeg' } });
+  if (target.includes('/audio/speech') && provider === 'mistral') return json({ audio_data: 'AQID', model: 'mock-tts-v3' });
+  if (target.includes('/audio/speech') && provider === 'groq') return new Response(new Uint8Array([1, 2, 3]), { status: 200, headers: { 'content-type': 'audio/wav' } });
   if (target.includes('/image/describe/')) return json({ description: `vision-${provider}` });
   if (target.includes('/ocr/')) return json({ text: `ocr-${provider}` });
   if (target.includes('/stt/')) return json({ text: `stt-${provider}` });
@@ -61,7 +62,26 @@ await fallback('text', () => routeText(env, { messages: [{ role: 'user', content
 await fallback('vision', () => routeVision(env, { imageDataUrl: 'data:image/png;base64,AA==', prompt: 'analyze' }), 'mistral', 'groq');
 await fallback('ocr', () => routeOcr(env, { file: new Uint8Array([1]), filename: 'a.png', contentType: 'image/png' }), 'mistral', 'free.ai');
 await fallback('stt', () => routeStt(env, { file: new Uint8Array([1]), filename: 'a.mp3', contentType: 'audio/mpeg', language: 'ar' }), 'groq', 'mistral');
-await fallback('tts', () => routeTts(env, { text: 'مرحبا', voice: 'test' }), 'groq', 'mistral');
+await primary('tts', () => routeTts(env, { text: 'مرحبا' }), 'mistral');
+calls = [];
+const ttsPrimary = await routeTts(env, { text: 'مرحبا' });
+assert.equal(ttsPrimary.audioBase64, 'AQID', 'Mistral TTS JSON audio_data should be mapped to audioBase64');
+assert.equal(ttsPrimary.contentType, 'audio/wav');
+const mistralTtsRequest = calls.find((call) => String(call.url).includes('mistral.test') && String(call.url).includes('/audio/speech'));
+assert.ok(mistralTtsRequest, 'Mistral TTS request should be made');
+assert.equal(JSON.parse(mistralTtsRequest.body).model, 'voxtral-mini-tts-3-0');
+assert.equal(JSON.parse(mistralTtsRequest.body).voice_id, 'voice_479', 'Arabic Maryam voice should be the default');
+assert.equal(JSON.parse(mistralTtsRequest.body).response_format, 'wav');
+await fallback('tts', () => routeTts(env, { text: 'مرحبا', voice: 'voice_479' }), 'mistral', 'groq');
+const groqRequest = calls.find((call) => String(call.url).includes('groq.test') && String(call.url).includes('/audio/speech'));
+assert.ok(groqRequest, 'Groq TTS fallback request should exist');
+assert.equal(JSON.parse(groqRequest.body).voice, 'noura', 'Mistral voice IDs should not be passed to Orpheus');
+assert.equal(JSON.parse(groqRequest.body).response_format, 'wav');
+calls = []; failProvider = 'mistral'; failStatus = 503;
+const longFallback = await routeTts(env, { text: 'x'.repeat(220) });
+assert.equal(longFallback.provider, 'free.ai', 'Groq must be skipped for requests over its 200-character input limit');
+assert.ok(!calls.some((call) => String(call.url).includes('groq.test') && String(call.url).includes('/audio/speech')));
+console.log('PASS TTS fallback: long text skips Orpheus');
 
 calls = [];
 failProvider = 'mistral';

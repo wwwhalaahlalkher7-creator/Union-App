@@ -1,0 +1,27 @@
+{
+  "id": "/index.html",
+  "name": "TRINEX – رابطة كلية الهندسة والعمارة",
+  "short_name": "TRINEX",
+  "description": "المنصة الإعلامية والأكاديمية لرابطة كلية الهندسة والعمارة – جامعة شندي.",
+  "lang": "ar",
+  "dir": "rtl",
+  "start_url": "/index.html",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#070a12",
+  "theme_color": "#ff9100",
+  "icons": [
+    {
+      "src": "/pwa-icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/pwa-icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

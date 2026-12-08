@@ -1,5 +1,9 @@
+import 'dart:io';
+
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import '../../core/di/app_dependencies.dart';
+import '../../core/localization/app_localizations.dart';
 import '../../data/repositories/downloaded_materials_store.dart';
 import '../../shared/widgets/app_card.dart';
 import 'materials_screen.dart';
@@ -15,6 +19,8 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
   final DownloadedMaterialsStore _store = DownloadedMaterialsStore();
   List<DownloadedMaterial> _items = const [];
   bool _loading = true;
+  bool _wifiOnly = false;
+  bool _exportPublic = false;
 
   @override
   void initState() {
@@ -23,23 +29,63 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
   }
 
   Future<void> _load() async {
-    setState(() => _loading = true);
+    if (mounted) setState(() => _loading = true);
     final profile = await AppDependencies.instance.authStorage.profile;
     final ownerKey = (profile?['studentId'] ?? profile?['studentNumber'] ?? 'guest').toString();
-    final items = await _store.list(ownerKey: ownerKey);
+    final values = await Future.wait([
+      _store.list(ownerKey: ownerKey),
+      DownloadPreferences.wifiOnly,
+      DownloadPreferences.exportToPublicDownloads,
+    ]);
     if (!mounted) return;
     setState(() {
-      _items = items;
+      _items = values[0] as List<DownloadedMaterial>;
+      _wifiOnly = values[1] as bool;
+      _exportPublic = values[2] as bool;
       _loading = false;
     });
   }
 
+  Future<void> _setWifiOnly(bool value) async {
+    await DownloadPreferences.setWifiOnly(value);
+    if (!mounted) return;
+    setState(() => _wifiOnly = value);
+  }
+
+  Future<void> _setExportPublic(bool value) async {
+    await DownloadPreferences.setExportToPublicDownloads(value);
+    if (!mounted) return;
+    setState(() => _exportPublic = value);
+  }
+
+  String _formatDate(String value, AppLocalizations l10n) {
+    final date = DateTime.tryParse(value);
+    if (date == null) return l10n.t('downloadUnknownValue');
+    final local = date.toLocal();
+    final month = local.month.toString().padLeft(2, '0');
+    final day = local.day.toString().padLeft(2, '0');
+    return '${local.year}/$month/$day';
+  }
+
+  String _formatBytes(int? bytes, AppLocalizations l10n) {
+    if (bytes == null || bytes <= 0) return l10n.t('downloadUnknownValue');
+    const units = ['B', 'KB', 'MB', 'GB'];
+    var value = bytes.toDouble();
+    var unit = 0;
+    while (value >= 1024 && unit < units.length - 1) {
+      value /= 1024;
+      unit++;
+    }
+    return '${value.toStringAsFixed(unit == 0 ? 0 : 1)} ${units[unit]}';
+  }
+
   Future<void> _open(DownloadedMaterial item) async {
+    final l10n = AppLocalizations.of(context);
     final file = item.file;
     if (!await _store.isValidPdfFile(file)) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('الملف غير موجود على الجهاز. أعد تنزيله من صفحة المواد.')),
+          SnackBar(content: Text(l10n.t('downloadFileMissing'))),
         );
       }
       await _load();
@@ -61,17 +107,53 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    final l10n = AppLocalizations.of(context);
+    final canCheckWifi = !kIsWeb && Platform.isAndroid;
     return RefreshIndicator(
       onRefresh: _load,
       child: ListView(
         padding: const EdgeInsets.fromLTRB(14, 18, 14, 30),
         children: [
-          Text('التنزيلات', textAlign: TextAlign.end,
-            style: Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w900)),
+          Text(l10n.t('downloadsTitle'), textAlign: TextAlign.end,
+              style: Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w900)),
           const SizedBox(height: 5),
-          Text('ملفاتك المحفوظة للقراءة دون اتصال. يحتفظ التطبيق بنسخة واحدة لتوفير مساحة الجهاز.',
-            textAlign: TextAlign.end,
-            style: Theme.of(context).textTheme.bodySmall?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant)),
+          Text(l10n.t('downloadsIntro'),
+              textAlign: TextAlign.end,
+              style: Theme.of(context).textTheme.bodySmall?.copyWith(color: colors.onSurfaceVariant)),
+          const SizedBox(height: 12),
+          AppCard(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+            child: Column(
+              children: [
+                SwitchListTile.adaptive(
+                  contentPadding: EdgeInsets.zero,
+                  value: _wifiOnly,
+                  onChanged: _loading || !canCheckWifi ? null : _setWifiOnly,
+                  title: Text(l10n.t('downloadWifiOnly'), textAlign: TextAlign.end,
+                      style: const TextStyle(fontWeight: FontWeight.w800)),
+                  subtitle: Text(
+                    canCheckWifi
+                        ? l10n.t('downloadWifiOnlySubtitle')
+                        : l10n.t('downloadWifiUnavailable'),
+                    textAlign: TextAlign.end,
+                  ),
+                ),
+                const Divider(height: 1),
+                SwitchListTile.adaptive(
+                  contentPadding: EdgeInsets.zero,
+                  value: _exportPublic,
+                  onChanged: _loading ? null : _setExportPublic,
+                  title: Text(l10n.t('downloadExportPublic'), textAlign: TextAlign.end,
+                      style: const TextStyle(fontWeight: FontWeight.w800)),
+                  subtitle: Text(
+                    l10n.t('downloadExportPublicSubtitle'),
+                    textAlign: TextAlign.end,
+                  ),
+                ),
+              ],
+            ),
+          ),
           const SizedBox(height: 14),
           if (_loading)
             const Padding(padding: EdgeInsets.all(28), child: Center(child: CircularProgressIndicator()))
@@ -79,11 +161,11 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
             AppCard(child: Column(mainAxisSize: MainAxisSize.min, children: [
               const Icon(Icons.download_for_offline_outlined, size: 36),
               const SizedBox(height: 8),
-              const Text('لا توجد ملفات منزلة حتى الآن.', textAlign: TextAlign.center),
+              Text(l10n.t('downloadsEmpty'), textAlign: TextAlign.center),
               const SizedBox(height: 4),
-              Text('افتح صفحة المواد واضغط زر التنزيل بجوار الشيت الذي تحتاجه.',
-                textAlign: TextAlign.center,
-                style: Theme.of(context).textTheme.bodySmall?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant)),
+              Text(l10n.t('downloadsEmptyHint'),
+                  textAlign: TextAlign.center,
+                  style: Theme.of(context).textTheme.bodySmall?.copyWith(color: colors.onSurfaceVariant)),
             ]))
           else
             for (final item in _items)
@@ -96,10 +178,19 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
                     const SizedBox(width: 10),
                     Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                       Text(item.title, maxLines: 2, overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(fontWeight: FontWeight.w800)),
-                      const SizedBox(height: 3),
-                      Text('محفوظ للقراءة دون اتصال',
-                        style: Theme.of(context).textTheme.bodySmall?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant)),
+                          style: const TextStyle(fontWeight: FontWeight.w800)),
+                      const SizedBox(height: 4),
+                      Text(
+                        '${_formatBytes(item.fileSizeBytes, l10n)} • ${l10n.t('downloadedAt', {'date': _formatDate(item.downloadedAt, l10n)})}',
+                        style: Theme.of(context).textTheme.bodySmall?.copyWith(color: colors.onSurfaceVariant),
+                      ),
+                      if (item.sourceModifiedAt != null && item.sourceModifiedAt!.isNotEmpty) ...[
+                        const SizedBox(height: 2),
+                        Text(
+                          l10n.t('downloadSourceUpdated', {'date': _formatDate(item.sourceModifiedAt!, l10n)}),
+                          style: Theme.of(context).textTheme.bodySmall?.copyWith(color: colors.onSurfaceVariant),
+                        ),
+                      ],
                     ])),
                     const SizedBox(width: 8),
                     const Icon(Icons.open_in_new_rounded),

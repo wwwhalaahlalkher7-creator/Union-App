@@ -21,6 +21,8 @@
     "check:eino-orb-motion": "python3 ci/eino_orb_motion_check.py",
     "check:eino-upload-queue": "node ci/eino_upload_queue_integration_test.mjs",
     "check:eino-pdf-pipeline": "node ci/eino_pdf_pipeline_integration_test.mjs",
-    "check:eino-drive-d1-sync": "node ci/eino_drive_d1_sync_integration_test.mjs"
+    "check:eino-pdf-indexing": "node ci/eino_pdf_indexing_check.mjs",
+    "check:eino-drive-d1-sync": "node ci/eino_drive_d1_sync_integration_test.mjs",
+    "check:portal-pwa": "python3 ci/portal_pwa_check.py"
   }
 }

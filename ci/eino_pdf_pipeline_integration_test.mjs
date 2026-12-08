@@ -24,10 +24,12 @@ function statement(sql) {
           title: 'Circuits.pdf',
           drive_file_id: 'file-1',
           mime_type: 'application/pdf',
+          driveModifiedAt: null,
           departmentId: 'dept-1',
           semesterId: 'semester-1',
         };
       }
+      if (/SELECT drive_modified_at AS driveModifiedAt FROM materials/i.test(this.sql)) return { driveModifiedAt: null };
       return null;
     },
     async all() {
@@ -80,7 +82,7 @@ globalThis.fetch = async (input, init = {}) => {
     captured.ocrBody = JSON.parse(init.body);
     return new Response(JSON.stringify({
       model: 'mistral-ocr-latest',
-      pages: [{ markdown: sampleText }],
+      pages: [{ index: 0, markdown: sampleText }],
     }), { status: 200, headers: { 'content-type': 'application/json' } });
   }
   throw new Error(`Unexpected network request in test: ${url}`);
@@ -99,6 +101,7 @@ try {
   const inserts = captured.batches[0].filter((s) => /INSERT INTO eino_material_chunks/i.test(s.sql));
   assert.ok(inserts.length > 0, 'OCR text should be split and persisted into searchable chunks');
   assert.ok(inserts.some((s) => s.bindings.includes('dept-1')));
+  assert.ok(inserts.some((s) => s.bindings.at(-1) === 1), 'Mistral page index 0 should persist as PDF page 1');
   assert.equal(queueStatus, 'done', 'successful index must finish the queue item');
   console.log(`Eino PDF pipeline integration test passed: Drive download -> OCR -> ${inserts.length} searchable chunk(s) -> queue done.`);
 } finally {

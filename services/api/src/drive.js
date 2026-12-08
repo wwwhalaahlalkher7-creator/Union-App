@@ -6,10 +6,12 @@ import {
   EINO_MAX_MESSAGE, EINO_MAX_CONTEXT, EINO_WINDOW_SECONDS, EINO_WINDOW_LIMIT,
   EINO_STUDENT_DAILY_LIMIT_DEFAULT, EINO_GUEST_DAILY_LIMIT_DEFAULT, EINO_GLOBAL_DAILY_LIMIT_DEFAULT,
   R2_MAX_OBJECT_BYTES, R2_MAX_STORAGE_BYTES, R2_MAX_CLASS_A_MONTHLY, R2_MAX_UPLOAD_FILES_PER_REQUEST, R2_ALLOWED_TYPES,
+  logEvent,
 } from './core.js';
 import { staffAuth } from './auth.js';
 import { materials, subjects } from './academic.js';
 import { writeAudit } from './admin.js';
+import { enqueueEinoMaterialIndex, einoPdfIndexLimits } from './eino_index_queue.js';
 export async function adminDriveAuth(ctx) {
   const a = await staffAuth(ctx);
   if (a.response) return a.response;
@@ -139,6 +141,7 @@ export async function deleteDriveFoldersViaAppsScript(ctx, folderIds) {
 export async function adminDriveSync(ctx) {
   const a = await adminDriveAuth(ctx); if (a.response) return a.response;
   const syncId = crypto.randomUUID();
+  const syncStartedAt = Date.now();
   const configuredUrl = String(ctx.env.GOOGLE_APPS_SCRIPT_DRIVE_URL || '').trim();
   if (!configuredUrl) return error('DRIVE_NOT_CONFIGURED', 'رابط Google Apps Script غير مهيأ.', 503, ctx.requestId, ctx.cors);
   await ctx.env.DB.prepare('INSERT INTO drive_sync_runs (id, root_folder_id, status, triggered_by) VALUES (?, ?, ?, ?)')
@@ -264,10 +267,7 @@ export async function adminDriveSync(ctx) {
           .bind(materialId, subjectId, file.name, file.description || null, file.id, link, 'application/pdf', Number(file.size || 0), file.materialFolderId || file.semesterId, file.modified || null, file.previewLink || link, file.pinned ? 1 : 0).run();
         const needsIndex = !existingChunks || Number(existingChunks.count || 0) === 0 || !previous || previous.subject_id !== subjectId || String(previous.drive_modified_at || '') !== String(file.modified || '');
         if (needsIndex) {
-          await ctx.env.DB.prepare(`INSERT INTO eino_material_index_queue (material_id,source_modified_at,status,attempts,last_error,queued_at,updated_at,finished_at)
-            VALUES (?,?, 'queued',0,NULL,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP,NULL)
-            ON CONFLICT(material_id) DO UPDATE SET source_modified_at=excluded.source_modified_at,status='queued',attempts=0,last_error=NULL,queued_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP,finished_at=NULL`)
-            .bind(materialId, file.modified || null).run();
+          await enqueueEinoMaterialIndex(ctx.env, materialId, file.modified || null);
         }
         upserted++;
       }
@@ -303,11 +303,12 @@ export async function adminDriveSync(ctx) {
       .bind(syncId).run();
     await ctx.env.DB.prepare("UPDATE drive_sync_runs SET status='success', finished_at=CURRENT_TIMESTAMP, folders_seen=?, files_seen=?, materials_upserted=?, materials_deactivated=? WHERE id=?")
       .bind(foldersSeen, filesSeen, upserted, deactivated, syncId).run();
+    logEvent('info', 'drive_sync_completed', { requestId: ctx.requestId, component: 'drive', operation: 'reconcile', syncId, status: 'success', foldersSeen, filesSeen, materialsUpserted: upserted, materialsDeactivated: deactivated, durationMs: Date.now() - syncStartedAt });
     return ok(ctx, { syncId, source: 'google-apps-script', generatedAt: index.generatedAt || null, foldersSeen, filesSeen, materialsUpserted: upserted, materialsDeactivated: deactivated });
   } catch (e) {
     await ctx.env.DB.prepare("UPDATE drive_sync_runs SET status='failed', finished_at=CURRENT_TIMESTAMP, error_message=? WHERE id=?")
       .bind(String(e?.message || e).slice(0,1000), syncId).run();
-    console.error(`[${ctx.requestId}] drive sync`, e);
+    logEvent('error', 'drive_sync_failed', { requestId: ctx.requestId, component: 'drive', operation: 'reconcile', syncId, status: 'failed', errorName: e?.name || 'Error', durationMs: Date.now() - syncStartedAt });
     return error('DRIVE_SYNC_FAILED', 'تعذّر مزامنة المواد من Google Drive عبر Apps Script.', 502, ctx.requestId, ctx.cors, e?.message || 'unknown');
   }
 }
@@ -417,6 +418,9 @@ export async function adminDriveUploadPdf(ctx) {
     const folder = await queryOne(ctx.env, "SELECT * FROM drive_folder_index WHERE subject_id=? AND folder_type='subject' AND active=1", subjectId);
     const parentFolderId = driveFolderIdFromIndex(folder, 'apps-script-subject-');
     if (!parentFolderId) return error('DRIVE_FOLDER_NOT_INDEXED', 'لم يُعثر على معرّف مجلد Drive؛ نفّذ المزامنة أولاً.', 409, ctx.requestId, ctx.cors);
+    const queueLimit = einoPdfIndexLimits(ctx.env).queueMax;
+    const queueDepth = await queryOne(ctx.env, "SELECT COUNT(*) AS count FROM eino_material_index_queue WHERE status IN ('queued','processing')");
+    if (Number(queueDepth?.count || 0) >= queueLimit) return error('EINO_INDEX_QUEUE_FULL', 'قائمة فهرسة الملفات ممتلئة؛ أفرغ بعض المهام قبل رفع ملفات إضافية.', 429, ctx.requestId, ctx.cors);
     uploaded = await callAppsScriptDriveAction(ctx, 'uploadPdf', { parentFolderId, name, base64 });
     const materialId = `drive-material-${uploaded.id}`;
     await ctx.env.DB.batch([
@@ -427,9 +431,9 @@ export async function adminDriveUploadPdf(ctx) {
       // Queue the new file immediately: do not wait for an administrator to run
       // a separate Drive sync before Eino can learn from this newly published PDF.
       ctx.env.DB.prepare(`INSERT INTO eino_material_index_queue
-        (material_id,source_modified_at,status,attempts,last_error,queued_at,updated_at,finished_at)
-        VALUES (?,?,'queued',0,NULL,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP,NULL)
-        ON CONFLICT(material_id) DO UPDATE SET source_modified_at=excluded.source_modified_at,status='queued',attempts=0,last_error=NULL,queued_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP,finished_at=NULL`)
+        (material_id,source_modified_at,status,attempts,last_error,queued_at,updated_at,finished_at,priority)
+        VALUES (?,?,'queued',0,NULL,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP,NULL,0)
+        ON CONFLICT(material_id) DO UPDATE SET source_modified_at=excluded.source_modified_at,status='queued',attempts=0,last_error=NULL,queued_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP,finished_at=NULL,priority=MAX(eino_material_index_queue.priority,0)`)
         .bind(materialId, uploaded.modified || null),
       // Keep the audit row atomic with publication and indexing queue creation.
       // Returning an error after a successful upload would invite duplicate retries.

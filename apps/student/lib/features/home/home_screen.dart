@@ -15,6 +15,8 @@ import '../../core/di/app_dependencies.dart';
 import '../../shared/widgets/app_card.dart';
 import '../../shared/widgets/eino_navigation_scope.dart';
 import '../../shared/widgets/list_skeleton.dart';
+import '../../shared/widgets/app_state_view.dart';
+import '../../shared/widgets/responsive_content.dart';
 import '../../features/eino/eino_face.dart';
 import '../onboarding/guided_tour_overlay.dart';
 
@@ -70,13 +72,15 @@ class _HomeScreenState extends State<HomeScreen> {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
 
-    return RefreshIndicator(
-      onRefresh: () async {
-        final future = _load();
-        setState(() => _future = future);
-        await future;
-      },
-      child: FutureBuilder<_HomeData>(
+    return ResponsiveContent(
+      padding: EdgeInsets.zero,
+      child: RefreshIndicator(
+        onRefresh: () async {
+          final future = _load();
+          setState(() => _future = future);
+          await future;
+        },
+        child: FutureBuilder<_HomeData>(
         future: _future,
         builder: (context, snapshot) {
           if (snapshot.connectionState == ConnectionState.waiting) {
@@ -85,9 +89,14 @@ class _HomeScreenState extends State<HomeScreen> {
 
           if (snapshot.hasError) {
             final Object e = snapshot.error ?? Exception('Unknown error');
-            return _StateMessage(
+            return AppStateView.error(
+              icon: e is ApiException && e.kind == ApiErrorKind.server
+                  ? Icons.cloud_off_outlined
+                  : Icons.wifi_off_outlined,
               message: ErrorMessage.from(context, e, fallbackKey: 'connectionFailed'),
-              retry: e is ApiException && !e.retryable ? null : () => setState(() => _future = _load()),
+              retry: e is ApiException && !e.retryable
+                  ? null
+                  : () => setState(() => _future = _load()),
             );
           }
 
@@ -275,6 +284,7 @@ class _HomeScreenState extends State<HomeScreen> {
           );
         },
       ),
+      ),
     );
   }
 }
@@ -400,48 +410,6 @@ class _NewsTile extends StatelessWidget {
             ),
           ),
         ],
-      ),
-    );
-  }
-}
-
-class _StateMessage extends StatelessWidget {
-  const _StateMessage({
-    required this.message,
-    required this.retry,
-  });
-
-  final String message;
-  final VoidCallback? retry;
-
-  @override
-  Widget build(BuildContext context) {
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(24),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(
-              Icons.cloud_off_outlined,
-              size: 50,
-              color: context.colors.primary,
-            ),
-            const SizedBox(height: 12),
-            Text(
-              message,
-              textAlign: TextAlign.center,
-            ),
-            if (retry != null) ...[
-              const SizedBox(height: 12),
-              FilledButton.icon(
-                onPressed: retry,
-                icon: const Icon(Icons.refresh_rounded),
-                label: Text(AppLocalizations.of(context).t('retry')),
-              ),
-            ],
-          ],
-        ),
       ),
     );
   }

@@ -32,3 +32,28 @@ Never commit:
 - Access or refresh tokens
 
 See `docs/CONFIGURATION.md` for operational configuration guidance.
+
+## Password hash compatibility
+
+Student and staff passwords use PBKDF2-HMAC-SHA256 with a unique random salt.
+New records store a versioned algorithm identifier (`pbkdf2-sha256-<iterations>`)
+so verification always uses the exact work factor with which the record was created.
+The historical `pbkdf2-sha256` identifier remains mapped to 15,000 iterations, and
+legacy student SHA-256 records remain verifiable only to allow an upgrade after a
+successful login. Upgrades are conditional on the previously verified hash so a
+concurrent password reset is not overwritten.
+
+The current new-record work factor is 20,000 iterations as a conservative
+transitional value for the existing Cloudflare Workers Free runtime budget. It is
+not the OWASP PBKDF2-HMAC-SHA256 recommendation. Cloudflare Workers also rejects
+PBKDF2 derivations above 100,000 iterations, and the Free plan allows 10 ms of CPU
+per request. A third-party real-Worker measurement reported 20,000 rounds at a
+4 ms median / 7 ms worst case, while higher settings had occasional overruns; this
+is a sizing reference, not a measurement of TRINEX's own account. Increasing the
+work factor further requires checking CPU time and authentication latency in the
+deployed Worker first.
+
+References:
+- Cloudflare Workers limits: https://developers.cloudflare.com/workers/platform/limits/
+- Cloudflare workerd PBKDF2 iteration discussion: https://github.com/cloudflare/workerd/issues/1346
+- Independent real-Worker CPU measurements (Dec 4, 2026): https://devops-daily.com/posts/cloudflare-workers-free-plan-limits-measured

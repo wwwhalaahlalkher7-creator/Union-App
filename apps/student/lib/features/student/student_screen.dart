@@ -9,6 +9,7 @@ import '../../data/models/student_profile.dart';
 import '../../core/di/app_dependencies.dart';
 import '../../shared/widgets/app_card.dart';
 import '../../shared/widgets/login_required_card.dart';
+import '../../shared/widgets/app_state_view.dart';
 
 class StudentScreen extends StatefulWidget {
   const StudentScreen({super.key});
@@ -55,9 +56,7 @@ class _StudentScreenState extends State<StudentScreen> {
         future: _future,
         builder: (context, snapshot) {
           if (snapshot.connectionState == ConnectionState.waiting) {
-            return const Center(
-              child: CircularProgressIndicator(),
-            );
+            return const AppStateView.loading();
           }
 
           if (snapshot.hasError) {
@@ -65,20 +64,14 @@ class _StudentScreenState extends State<StudentScreen> {
             if (e is ApiException && (e.kind == ApiErrorKind.auth || e.code == 'AUTH_REQUIRED')) {
               return const LoginRequiredCard();
             }
-            return Center(
-              child: Padding(
-                padding: const EdgeInsets.all(24),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(ErrorMessage.from(context, e, fallbackKey: 'connectionFailed'), textAlign: TextAlign.center),
-                    if (e is! ApiException || e.retryable) ...[
-                      const SizedBox(height: 12),
-                      FilledButton.icon(onPressed: _reload, icon: const Icon(Icons.refresh_rounded), label: Text(AppLocalizations.of(context).t('retry'))),
-                    ],
-                  ],
-                ),
+            return AppStateView.error(
+              icon: Icons.cloud_off_outlined,
+              message: ErrorMessage.from(
+                context,
+                e,
+                fallbackKey: 'connectionFailed',
               ),
+              retry: e is! ApiException || e.retryable ? _reload : null,
             );
           }
 

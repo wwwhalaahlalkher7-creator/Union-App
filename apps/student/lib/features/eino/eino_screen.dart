@@ -22,9 +22,11 @@ class EinoScreen extends StatefulWidget {
     super.key,
     this.source = 'home',
     this.animatedEntrance = false,
+    this.initialPrompt,
   });
   final String source;
   final bool animatedEntrance;
+  final String? initialPrompt;
 
   @override
   State<EinoScreen> createState() => _EinoScreenState();
@@ -114,6 +116,9 @@ class _EinoScreenState extends State<EinoScreen> {
   void initState() {
     super.initState();
     EinoMotionSession.markChatOpened();
+    if (widget.initialPrompt?.trim().isNotEmpty == true) {
+      _controller.text = widget.initialPrompt!.trim();
+    }
     _init();
   }
 
@@ -175,6 +180,7 @@ class _EinoScreenState extends State<EinoScreen> {
       case 'xp': return l10n.t('sourceXp');
       case 'badges': return l10n.t('sourceBadges');
       case 'student': return l10n.t('sourceStudent');
+      case 'subject': return l10n.t('subjectPageTitle');
       default: return l10n.t('sourceHome');
     }
   }
@@ -260,7 +266,17 @@ class _EinoScreenState extends State<EinoScreen> {
         final response = await _repository.chat(prompt: prompt, context: contextPayload, conversationId: _conversationId);
         _conversationId ??= response.conversationId;
         if (mounted) {
-          setState(() => _messages.add(EinoMessage(false, response.message, sourceTitle: response.sources.isNotEmpty ? response.sources.first.title : null)));
+          setState(() => _messages.add(EinoMessage(
+            false,
+            response.message,
+            sourceTitle: response.sources.isNotEmpty ? response.sources.first.title : null,
+            sourceCitations: response.sources.map((source) {
+              final title = source.title?.trim().isNotEmpty == true ? source.title!.trim() : 'ملف أكاديمي';
+              final subject = source.subjectName?.trim().isNotEmpty == true ? ' • ${source.subjectName!.trim()}' : '';
+              final page = source.pageNumber != null ? ' • الصفحة ${source.pageNumber}' : ' • رقم الصفحة غير متاح';
+              return '$title$subject$page';
+            }).toList(growable: false),
+          )));
           await _loadHistory();
         }
       } catch (onlineError) {
@@ -902,25 +918,30 @@ class _EinoScreenState extends State<EinoScreen> {
                         ),
                     ],
                   ),
-                  if (m.sourceTitle != null && m.sourceTitle!.trim().isNotEmpty)
+                  if (m.sourceCitations.isNotEmpty || (m.sourceTitle != null && m.sourceTitle!.trim().isNotEmpty))
                     Padding(
                       padding: const EdgeInsetsDirectional.only(start: 40, top: 6, bottom: 2),
-                      child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(Icons.public_outlined, size: 15, color: cs.primary),
+                      child: Wrap(
+                        spacing: 6,
+                        runSpacing: 4,
+                        children: (m.sourceCitations.isNotEmpty
+                            ? m.sourceCitations.take(4).toList(growable: false)
+                            : <String>['المصدر: ${m.sourceTitle}']).map((citation) => Container(
+                          constraints: const BoxConstraints(maxWidth: 300),
+                          padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
+                          decoration: BoxDecoration(
+                            color: cs.primaryContainer.withValues(alpha: 0.45),
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          child: Row(mainAxisSize: MainAxisSize.min, children: [
+                            Icon(Icons.menu_book_outlined, size: 14, color: cs.primary),
                             const SizedBox(width: 5),
-                            Flexible(
-                              child: Text(
-                                'المصدر: ${m.sourceTitle}',
-                                maxLines: 2,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(fontSize: 12.5, color: cs.primary, fontWeight: FontWeight.w700),
-                              ),
-                            ),
-                          ],
-                        ),
+                            Flexible(child: Text(citation, maxLines: 2, overflow: TextOverflow.ellipsis,
+                              style: TextStyle(fontSize: 11.5, color: cs.primary, fontWeight: FontWeight.w700))),
+                          ]),
+                        )).toList(growable: false),
                       ),
+                    ),
                   const SizedBox(height: 5),
                 ],
               ),

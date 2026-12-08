@@ -3,6 +3,9 @@ package com.leoassociation.app
 import android.content.ContentValues
 import android.os.Build
 import android.os.Environment
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
+import java.io.FileInputStream
 import android.provider.MediaStore
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
@@ -10,12 +13,34 @@ import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterActivity() {
     private val downloadsChannel = "app.trinex/downloads"
+    private val systemChannel = "app.trinex/system"
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, systemChannel)
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "getTimeZoneId" -> result.success(java.util.TimeZone.getDefault().id)
+                    else -> result.notImplemented()
+                }
+            }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, downloadsChannel)
             .setMethodCallHandler { call, result ->
                 when (call.method) {
+                    "isWifiConnected" -> {
+                        try {
+                            val manager = getSystemService(CONNECTIVITY_SERVICE) as ConnectivityManager
+                            val network = manager.activeNetwork
+                            val capabilities = network?.let(manager::getNetworkCapabilities)
+                            val connected = capabilities != null &&
+                                capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+                                capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) &&
+                                capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)
+                            result.success(connected)
+                        } catch (_: Exception) {
+                            result.success(false)
+                        }
+                    }
                     "deletePublicPdf" -> {
                         val filename = call.argument<String>("filename")?.trim()
                         if (filename.isNullOrEmpty() || Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
@@ -43,6 +68,80 @@ class MainActivity : FlutterActivity() {
                             result.success(deleted)
                         } catch (error: Exception) {
                             result.error("DOWNLOAD_CLEANUP_FAILED", error.message ?: "تعذر حذف النسخة المكررة.", null)
+                        }
+                    }
+                    "savePdfFromFile" -> {
+                        val filename = call.argument<String>("filename")?.trim()
+                        val sourcePath = call.argument<String>("sourcePath")?.trim()
+                        if (filename.isNullOrEmpty() || sourcePath.isNullOrEmpty()) {
+                            result.error("INVALID_FILE", "اسم الملف أو مساره غير صالح.", null)
+                            return@setMethodCallHandler
+                        }
+                        val source = java.io.File(sourcePath)
+                        if (!source.isFile || source.length() < 12) {
+                            result.error("INVALID_FILE", "الملف المصدر غير موجود أو غير مكتمل.", null)
+                            return@setMethodCallHandler
+                        }
+                        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+                            result.success(false)
+                            return@setMethodCallHandler
+                        }
+                        try {
+                            val resolver = applicationContext.contentResolver
+                            val collection = MediaStore.Downloads.EXTERNAL_CONTENT_URI
+                            val relativePath = Environment.DIRECTORY_DOWNLOADS + "/TRINEX/"
+                            // Write under a temporary pending name first. Keep the previous
+                            // public copy intact unless the new file is fully copied and published.
+                            val temporaryName = "$filename.pending-${System.currentTimeMillis()}"
+                            val values = ContentValues().apply {
+                                put(MediaStore.MediaColumns.DISPLAY_NAME, temporaryName)
+                                put(MediaStore.MediaColumns.MIME_TYPE, "application/pdf")
+                                put(MediaStore.MediaColumns.RELATIVE_PATH, relativePath)
+                                put(MediaStore.MediaColumns.IS_PENDING, 1)
+                            }
+                            val uri = resolver.insert(collection, values)
+                                ?: throw IllegalStateException("تعذر إنشاء الملف في التنزيلات.")
+                            try {
+                                FileInputStream(source).use { input ->
+                                    resolver.openOutputStream(uri, "w")?.use { output -> input.copyTo(output) }
+                                        ?: throw IllegalStateException("تعذر فتح ملف التنزيلات.")
+                                }
+                                val ready = ContentValues().apply {
+                                    put(MediaStore.MediaColumns.DISPLAY_NAME, filename)
+                                    put(MediaStore.MediaColumns.IS_PENDING, 0)
+                                }
+                                if (resolver.update(uri, ready, null, null) <= 0) {
+                                    throw IllegalStateException("تعذر اعتماد الملف في مجلد التنزيلات.")
+                                }
+
+                            } catch (error: Exception) {
+                                resolver.delete(uri, null, null)
+                                throw error
+                            }
+
+                            // Remove older copies only after the new one is safely published.
+                            // Cleanup is best-effort: it must not delete or invalidate the new copy.
+                            try {
+                                val selection = "${MediaStore.MediaColumns.RELATIVE_PATH}=? AND ${MediaStore.MediaColumns.DISPLAY_NAME}=?"
+                                resolver.query(
+                                    collection,
+                                    arrayOf(MediaStore.MediaColumns._ID),
+                                    selection,
+                                    arrayOf(relativePath, filename),
+                                    null
+                                )?.use { cursor ->
+                                    while (cursor.moveToNext()) {
+                                        val id = cursor.getLong(0)
+                                        val oldUri = android.content.ContentUris.withAppendedId(collection, id)
+                                        if (oldUri != uri) resolver.delete(oldUri, null, null)
+                                    }
+                                }
+                            } catch (_: Exception) {
+                                // The successfully published file remains available.
+                            }
+                            result.success(true)
+                        } catch (error: Exception) {
+                            result.error("DOWNLOAD_SAVE_FAILED", error.message ?: "تعذر الحفظ في التنزيلات.", null)
                         }
                     }
                     "savePdf" -> {

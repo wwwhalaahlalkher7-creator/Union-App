@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../core/errors/error_message.dart';
 import '../../core/localization/app_localizations.dart';
+import '../../shared/widgets/app_state_view.dart';
 import '../../data/models/content_item.dart';
 import '../../core/di/app_dependencies.dart';
 import '../../shared/widgets/action_feedback.dart';
@@ -198,5 +199,34 @@ class _Meta extends StatelessWidget {
       );
 }
 
-class MediaState extends StatelessWidget { const MediaState({required this.icon,required this.message,this.retry,this.compact=false, super.key}); final IconData icon;final String message;final VoidCallback? retry;final bool compact;@override Widget build(BuildContext context)=>Center(child:Padding(padding:EdgeInsets.all(compact?26:40),child:Column(mainAxisSize:MainAxisSize.min,children:[Icon(icon,size:48,color:Theme.of(context).colorScheme.onSurfaceVariant),const SizedBox(height:10),Text(message,textAlign:TextAlign.center,style:const TextStyle(fontSize:12)),if(retry!=null)...[const SizedBox(height:12),FilledButton.icon(onPressed:retry,icon:const Icon(Icons.refresh_rounded,size:17),label:Text(AppLocalizations.of(context).t('retry')))]])));
+class MediaState extends StatelessWidget {
+  const MediaState({
+    required this.icon,
+    required this.message,
+    this.retry,
+    this.compact = false,
+    super.key,
+  });
+
+  final IconData icon;
+  final String message;
+  final VoidCallback? retry;
+  final bool compact;
+
+  @override
+  Widget build(BuildContext context) {
+    if (retry != null) {
+      return AppStateView.error(
+        icon: icon,
+        message: message,
+        retry: retry,
+        compact: compact,
+      );
+    }
+    return AppStateView.empty(
+      icon: icon,
+      message: message,
+      compact: compact,
+    );
+  }
 }

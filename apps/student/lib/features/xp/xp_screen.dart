@@ -13,6 +13,7 @@ import '../../shared/widgets/app_card.dart';
 import '../../shared/widgets/login_required_card.dart';
 import '../../shared/widgets/app_section.dart';
 import '../../shared/widgets/list_skeleton.dart';
+import '../../shared/widgets/app_state_view.dart';
 
 class XpScreen extends StatefulWidget {
   const XpScreen({super.key});
@@ -98,7 +99,13 @@ class _XpScreenState extends State<XpScreen> {
     if (_loading && snapshot == null) {
       body = const ListSkeleton(count: 5);
     } else if (_error != null && snapshot == null) {
-      body = (_lastErrorIsAuth) ? const LoginRequiredCard() : _XpError(message: _error!, retry: _load);
+      body = _lastErrorIsAuth
+          ? const LoginRequiredCard()
+          : AppStateView.error(
+              icon: Icons.bolt_outlined,
+              message: _error!,
+              retry: _load,
+            );
     } else {
       // Both guarded branches above require a null snapshot, so reaching this
       // branch means a snapshot is available. Keep the promotion explicit for
@@ -586,34 +593,3 @@ class _NextMilestone extends StatelessWidget {
   }
 }
 
-class _XpError extends StatelessWidget {
-  const _XpError({required this.message, required this.retry});
-
-  final String message;
-  final VoidCallback retry;
-
-  @override
-  Widget build(BuildContext context) => Center(
-        child: Padding(
-          padding: const EdgeInsets.all(DesignTokens.space24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(
-                Icons.bolt_outlined,
-                size: 52,
-                color: Theme.of(context).colorScheme.primary,
-              ),
-              const SizedBox(height: 12),
-              Text(message, textAlign: TextAlign.center),
-              const SizedBox(height: 16),
-              FilledButton.icon(
-                onPressed: retry,
-                icon: const Icon(Icons.refresh_rounded),
-                label: Text(AppLocalizations.of(context).t('retry')),
-              ),
-            ],
-          ),
-        ),
-      );
-}

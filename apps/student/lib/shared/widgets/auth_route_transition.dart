@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../../core/theme/design_tokens.dart';
+
 /// A split-panel wipe for login/register routes. The auth forms remain separate,
 /// keeping validation, session handling and registration side effects untouched.
 class AuthRouteTransition extends StatelessWidget {
@@ -20,7 +22,7 @@ class AuthRouteTransition extends StatelessWidget {
     // Split-panel wipes need room to breathe. On phones they can cover the
     // form, feel overly theatrical, and compete with the keyboard/scrolling.
     // Use a short directional fade/slide on compact layouts instead.
-    if (width < 600 || size.height < 520) {
+    if (width < DesignTokens.compactWidth || size.height < 520) {
       final isRtl = Directionality.of(context) == TextDirection.rtl;
       final slideDirection = isRtl ? -1.0 : 1.0;
       final curved = CurvedAnimation(

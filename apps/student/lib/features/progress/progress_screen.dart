@@ -9,6 +9,7 @@ import '../../shared/widgets/app_card.dart';
 import '../../shared/widgets/login_required_card.dart';
 import '../../shared/widgets/app_section.dart';
 import '../../shared/widgets/list_skeleton.dart';
+import '../../shared/widgets/app_state_view.dart';
 
 class ProgressScreen extends StatefulWidget {
   const ProgressScreen({super.key});
@@ -58,7 +59,13 @@ class _ProgressScreenState extends State<ProgressScreen> {
     if (_loading && snapshot == null) {
       body = const ListSkeleton(count: 6);
     } else if (_error != null && snapshot == null) {
-      body = (_lastErrorIsAuth) ? const LoginRequiredCard() : _ErrorView(message: _error!, retry: _load);
+      body = _lastErrorIsAuth
+          ? const LoginRequiredCard()
+          : AppStateView.error(
+              icon: Icons.cloud_off_outlined,
+              message: _error!,
+              retry: _load,
+            );
     } else {
       body = RefreshIndicator(
         onRefresh: _load,
@@ -141,10 +148,3 @@ class _ProgressTile extends StatelessWidget {
   }
 }
 
-class _ErrorView extends StatelessWidget {
-  const _ErrorView({required this.message, required this.retry});
-  final String message;
-  final VoidCallback retry;
-  @override
-  Widget build(BuildContext context) => Center(child: Padding(padding: const EdgeInsets.all(22.08), child: Column(mainAxisSize: MainAxisSize.min, children: [Icon(Icons.cloud_off_outlined, size: 56, color: Theme.of(context).colorScheme.primary), const SizedBox(height: 12), Text(message, textAlign: TextAlign.center), const SizedBox(height: 14), FilledButton.icon(onPressed: retry, icon: const Icon(Icons.refresh_rounded), label: Text(AppLocalizations.of(context).t('retry')))])));
-}

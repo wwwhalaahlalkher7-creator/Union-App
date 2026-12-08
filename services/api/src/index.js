@@ -1,4 +1,4 @@
-import { databaseErrorResponse, error } from './core.js';
+import { databaseErrorResponse, error, logEvent } from './core.js';
 export { TrinexScheduler } from './scheduler.js';
 import { publicVersion, appUpdate, health, publicContentDetail, publicStudentProfile, publicList, publicMaterials, publicSettings, publicMarketItems } from './public.js';
 import { mediaGet, adminMediaUpload } from './media.js';
@@ -10,7 +10,7 @@ import {
 } from './auth.js';
 import {
   studentMe, updateStudentSemester, studentStats, studentNotifications, studentNotificationRead, studentNotificationDelete,
-  registerNotificationDevice, unregisterNotificationDevice,
+  studentNotificationPreferencesGet, studentNotificationPreferencesUpdate, registerNotificationDevice, unregisterNotificationDevice,
 } from './student.js';
 import {
   semesters, departments, subjects, materials, exams, materialFile, materialById, schedule,
@@ -21,10 +21,11 @@ import {
 } from './interactions.js';
 import {
   adminNotifications, adminNotificationSend,
-  adminAuthEvents, adminDashboardOverview, adminAnalyticsOverview, adminCloudflareWorkerMetrics,
+  adminAuthEvents, adminDashboardOverview, adminAnalyticsOverview, adminCloudflareWorkerMetrics, adminRetryFailedNotificationPushes,
   adminModerationInbox, adminModerationFeedbackUpdate, adminModerationChatReportUpdate, adminSetStudentModerator,
-  submitStudentFeedback, submitStudentChatReport, adminEinoUsage, adminRoute,
+  submitStudentFeedback, submitStudentChatReport, adminEinoUsage, adminEinoIndexQueue, adminRoute,
 } from './admin.js';
+import { adminImportPreview, adminImportCommit } from './admin_imports.js';
 import { adminDriveSync, adminDriveSyncStatus, adminDriveCreateFolder, adminDriveRenameItem, adminDriveUploadPdf, adminExams } from './drive.js';
 import { dispatchPushNotifications } from './notification_dispatch.js';
 import {
@@ -40,19 +41,19 @@ export default {
     if (controller?.cron === '0 * * * *' && env.SCHEDULER) {
       const scheduler = env.SCHEDULER.get(env.SCHEDULER.idFromName('main'));
       ctx.waitUntil(scheduler.fetch('https://scheduler/reschedule', { method: 'POST' })
-        .catch((e) => console.error('Hourly scheduler recovery failed', e)));
+        .catch((e) => logEvent('error', 'scheduler_hourly_recovery_failed', { component: 'scheduler', errorName: e?.name || 'Error' })));
     }
     try {
       const result = await dispatchPushNotifications(env, 40);
-      console.log(JSON.stringify({ event: 'push_dispatch', ...result }));
+      logEvent('info', 'push_dispatch_completed', { component: 'notifications', processed: result.processed, delivered: result.delivered, retried: result.retried, disabled: result.disabled, skipped: Boolean(result.skipped) });
     } catch (error) {
-      console.error(JSON.stringify({ event: 'push_dispatch_error', message: String(error?.message || 'unknown') }));
+      logEvent('error', 'push_dispatch_failed', { component: 'notifications', errorName: error?.name || 'Error' });
     }
     try {
-      const indexing = await processPendingEinoMaterialIndexes(env, 2);
-      console.log(JSON.stringify({ event: 'eino_pdf_index_queue', ...indexing }));
+      const indexing = await processPendingEinoMaterialIndexes(env, 1);
+      logEvent('info', 'eino_pdf_index_queue_completed', { component: 'eino', processed: indexing.processed, delivered: Array.isArray(indexing.results) ? indexing.results.filter((item) => item.status === 'done').length : 0, retried: Array.isArray(indexing.results) ? indexing.results.filter((item) => item.status === 'retry').length : 0 });
     } catch (error) {
-      console.error(JSON.stringify({ event: 'eino_pdf_index_queue_error', message: String(error?.message || 'unknown') }));
+      logEvent('error', 'eino_pdf_index_queue_failed', { component: 'eino', errorName: error?.name || 'Error' });
     }
   },
   async fetch(request, env, executionCtx) {
@@ -64,7 +65,8 @@ export default {
     const cors = {
       ...(origin ? { 'access-control-allow-origin': origin, 'vary': 'Origin' } : {}),
       'access-control-allow-methods': 'GET,POST,PATCH,DELETE,OPTIONS',
-      'access-control-allow-headers': 'Content-Type, Authorization, X-Request-Id',
+      'access-control-allow-headers': 'Content-Type, Authorization, X-Request-Id, Range, If-Range',
+      'access-control-expose-headers': 'Accept-Ranges, Content-Range, ETag, Last-Modified',
       'access-control-max-age': '86400',
     };
 
@@ -136,6 +138,8 @@ export default {
       if (path === '/student/semester' && request.method === 'POST') return updateStudentSemester(ctx);
       if (path === '/student/stats' && request.method === 'GET') return studentStats(ctx);
       if (path === '/student/notifications' && request.method === 'GET') return studentNotifications(ctx);
+      if (path === '/student/notification-preferences' && request.method === 'GET') return studentNotificationPreferencesGet(ctx);
+      if (path === '/student/notification-preferences' && request.method === 'PATCH') return studentNotificationPreferencesUpdate(ctx);
       if (path === '/student/notifications/read' && request.method === 'POST') return studentNotificationRead(ctx);
       if (/^\/student\/notifications\/(?!device$)[^/]+$/.test(path) && request.method === 'DELETE') return studentNotificationDelete(ctx, decodeURIComponent(path.split('/')[3]));
       if (path === '/student/notifications/device' && request.method === 'POST') return registerNotificationDevice(ctx);
@@ -169,6 +173,13 @@ export default {
       if ((/^\/comment-replies\/[^/]+$/.test(path) || /^\/replies\/[^/]+$/.test(path)) && request.method === 'DELETE') return deleteReply(ctx, path.split('/')[2]);
 
       if (/^\/admin\/eino\/materials\/[^/]+\/index$/.test(path) && request.method === 'POST') return adminIndexMaterialPdf(ctx, path.split('/')[4]);
+      const importRoute = /^\/admin\/imports\/(students|schedules)\/(preview|commit)$/.exec(path);
+      if (importRoute && request.method === 'POST') {
+        return importRoute[2] === 'preview'
+          ? adminImportPreview(ctx, importRoute[1])
+          : adminImportCommit(ctx, importRoute[1]);
+      }
+      if (path === '/admin/eino/index-queue' && request.method === 'GET') return adminEinoIndexQueue(ctx);
       if (path === '/admin/exams' && (request.method === 'GET' || request.method === 'POST')) return adminExams(ctx);
       if (path === '/admin/drive/sync' && request.method === 'POST') return adminDriveSync(ctx);
       if (path === '/admin/drive/folders' && request.method === 'POST') return adminDriveCreateFolder(ctx);
@@ -186,6 +197,7 @@ export default {
       if (path === '/admin/dashboard/overview' && request.method === 'GET') return adminDashboardOverview(ctx);
       if (path === '/admin/analytics/overview' && request.method === 'GET') return adminAnalyticsOverview(ctx);
       if (path === '/admin/analytics/cloudflare-worker' && request.method === 'GET') return adminCloudflareWorkerMetrics(ctx);
+      if (path === '/admin/notifications/dispatch/retry-failed' && request.method === 'POST') return adminRetryFailedNotificationPushes(ctx);
       if (path === '/admin/security/eino-usage' && request.method === 'GET') return adminEinoUsage(ctx);
       if (path.startsWith('/admin/')) return adminRoute(ctx);
 
@@ -210,7 +222,7 @@ export default {
 
       return error('NOT_FOUND', 'المسار غير موجود.', 404, requestId, cors);
     } catch (e) {
-      console.error(`[${requestId}]`, e);
+      logEvent('error', 'api_request_failed', { requestId, component: 'api', errorName: e?.name || 'Error', errorCode: e?.code || 'UNHANDLED_EXCEPTION' });
       return databaseErrorResponse(e, requestId, cors);
     }
     })();
@@ -224,7 +236,7 @@ export default {
     if (schedulerRelevantWrite && env.SCHEDULER && executionCtx?.waitUntil) {
       const scheduler = env.SCHEDULER.get(env.SCHEDULER.idFromName('main'));
       executionCtx.waitUntil(scheduler.fetch('https://scheduler/reschedule', { method: 'POST' })
-        .catch((e) => console.error('Scheduler reschedule after admin write failed', e)));
+        .catch((e) => logEvent('error', 'scheduler_reschedule_failed', { requestId: response.headers.get('x-request-id'), component: 'scheduler', errorName: e?.name || 'Error' })));
     }
     return response;
   },

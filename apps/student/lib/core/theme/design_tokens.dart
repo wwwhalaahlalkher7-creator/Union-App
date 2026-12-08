@@ -2,8 +2,9 @@ import 'package:flutter/material.dart';
 
 /// Single source of truth for the visual language.
 ///
-/// Keep these values semantic and stable so screens do not invent their own
-/// spacing/radius values. This also makes future visual refreshes predictable.
+/// Keep values semantic and stable so screens do not invent their own
+/// spacing, radius, or breakpoint values. This makes future visual updates
+/// predictable and keeps small-screen layouts consistent.
 class DesignTokens {
   DesignTokens._();
 
@@ -26,13 +27,27 @@ class DesignTokens {
   static const double radius20 = 20;
   static const double radius24 = 24;
 
-  static const double controlHeight = 48;
-  static const double iconButtonSize = 48;
+  // Layout breakpoints are based on available width, not device type.
+  static const double compactWidth = 600;
+  static const double mediumWidth = 900;
+  static const double wideWidth = 1100;
+
   static const double maxContentWidth = 920;
+  static const double shellMaxWidth = 1040;
+  static const double minTouchTarget = 48;
+  static const double controlHeight = minTouchTarget;
+  static const double iconButtonSize = minTouchTarget;
 
   static const Duration fast = Duration(milliseconds: 140);
   static const Duration normal = Duration(milliseconds: 220);
   static const Duration emphasized = Duration(milliseconds: 360);
+
+  static double pageHorizontalPadding(double availableWidth) {
+    if (availableWidth >= wideWidth) return space24;
+    if (availableWidth >= mediumWidth) return space20;
+    if (availableWidth >= compactWidth) return space16;
+    return space12;
+  }
 }
 
 class AppAccentColor {
@@ -159,6 +174,7 @@ class AppColors {
   static const lightMuted = Color(0xFF64748B);
 
   static const success = Color(0xFF16A67A);
+  static const warning = Color(0xFFB7791F);
   static const danger = Color(0xFFE55363);
   static const info = Color(0xFF3B82F6);
 }

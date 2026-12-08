@@ -1,4 +1,5 @@
 import { DurableObject } from 'cloudflare:workers';
+import { logEvent } from './core.js';
 import { dispatchPushNotifications } from './notification_dispatch.js';
 
 const RESCHEDULE_PATH = '/reschedule';
@@ -28,7 +29,7 @@ export class TrinexScheduler extends DurableObject {
       await this.scheduleNextAlarm();
       return Response.json({ ok: true });
     } catch (error) {
-      console.error('Unable to schedule next publication alarm', error);
+      logEvent('error', 'scheduler_reschedule_failed', { component: 'scheduler', errorName: error?.name || 'Error' });
       return Response.json({ ok: false }, { status: 500 });
     }
   }
@@ -42,10 +43,10 @@ export class TrinexScheduler extends DurableObject {
 
       await this.materializeDueAnnouncements();
       const dispatch = await dispatchPushNotifications(this.env, 40);
-      console.log(JSON.stringify({ event: 'scheduler_alarm', pushDispatch: dispatch }));
+      logEvent('info', 'scheduler_alarm_completed', { component: 'scheduler', processed: dispatch.processed, delivered: dispatch.delivered, retried: dispatch.retried, disabled: dispatch.disabled });
       await this.scheduleNextAlarm();
     } catch (error) {
-      console.error('Scheduled publication or notification processing failed', error);
+      logEvent('error', 'scheduler_alarm_failed', { component: 'scheduler', errorName: error?.name || 'Error' });
       // Preserve the alarm after transient D1/FCM failures; never silently stop.
       await this.ctx.storage.setAlarm(Date.now() + RETRY_DELAY_MS);
     }

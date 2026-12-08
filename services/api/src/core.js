@@ -11,9 +11,14 @@ export const AUTH_LOCK_SECONDS = 15 * 60;
 export const AUTH_IP_WINDOW_SECONDS = 5 * 60;
 export const AUTH_IP_LOGIN_LIMIT = 10;
 export const AUTH_IP_REFRESH_LIMIT = 30;
-// Cloudflare Workers CPU-safe work factor for WebCrypto PBKDF2.
-// Keep this value aligned between bootstrap and staff login.
-export const PBKDF2_ITERATIONS = 15000;
+// Password-hash work factors are versioned in the stored algorithm field.
+// The unversioned 'pbkdf2-sha256' value is preserved as the historical 15,000-round format.
+// 20,000 is a conservative transitional increase for Workers Free (10 ms CPU/request);
+// raise it only after measuring production Worker CPU time and login latency.
+export const PBKDF2_LEGACY_ITERATIONS = 15000;
+export const PBKDF2_ITERATIONS = 20000;
+export const PBKDF2_MAX_ITERATIONS = 100000;
+export const PBKDF2_ALGORITHM = `pbkdf2-sha256-${PBKDF2_ITERATIONS}`;
 export const XP_DAILY_CAP = 500;
 export const XP_LEVEL_BASE = 100;
 export const EINO_MAX_MESSAGE = 4000;
@@ -23,6 +28,18 @@ export const EINO_WINDOW_LIMIT = 20;
 export const EINO_STUDENT_DAILY_LIMIT_DEFAULT = 100;
 export const EINO_GUEST_DAILY_LIMIT_DEFAULT = 20;
 export const EINO_GLOBAL_DAILY_LIMIT_DEFAULT = 2000;
+
+// Capability budgets are weighted work units, not a monetary billing meter.
+// Text is measured in roughly 4k-character context units, media uses file/image
+// size units, and TTS is measured in exact input characters. All limits are
+// configurable through Wrangler vars; defaults are deliberately conservative.
+export const EINO_CAPABILITY_BUDGET_DEFAULTS = Object.freeze({
+  text: Object.freeze({ student: 250, guest: 60, global: 4000, unit: '4k_context_chars' }),
+  vision: Object.freeze({ student: 20, guest: 5, global: 200, unit: 'MiB_image' }),
+  ocr: Object.freeze({ student: 20, guest: 5, global: 100, unit: 'MiB_file' }),
+  stt: Object.freeze({ student: 60, guest: 10, global: 300, unit: 'MiB_audio' }),
+  tts: Object.freeze({ student: 2000, guest: 200, global: 10000, unit: 'characters' }),
+});
 
 // R2 safety budget: deliberately below Cloudflare's free-tier ceiling.
 // The Worker itself is also on the Free plan, so routing media reads through
@@ -37,6 +54,34 @@ export const R2_ALLOWED_TYPES = Object.freeze({
   'image/png': 'png',
   'image/webp': 'webp',
 });
+
+const STRUCTURED_LOG_FIELDS = new Set([
+  'requestId', 'component', 'operation', 'syncId', 'errorName', 'errorCode',
+  'httpStatus', 'processed', 'delivered', 'retried', 'disabled', 'skipped',
+  'foldersSeen', 'filesSeen', 'materialsUpserted', 'materialsDeactivated',
+  'durationMs', 'status', 'count', 'reasonCode',
+]);
+
+/** Emit privacy-conscious JSON logs with a consistent request correlation field.
+ * Values are allow-listed and clipped; request bodies, tokens, student identifiers,
+ * provider payloads and exception messages are intentionally never copied here.
+ */
+export function logEvent(level, event, fields = {}) {
+  const safe = {};
+  for (const [key, value] of Object.entries(fields || {})) {
+    if (!STRUCTURED_LOG_FIELDS.has(key) || value == null) continue;
+    if (typeof value === 'number' || typeof value === 'boolean') safe[key] = value;
+    else safe[key] = String(value).replace(/[\u0000-\u001f\u007f]/g, '').slice(0, 160);
+  }
+  const payload = JSON.stringify({
+    timestamp: new Date().toISOString(),
+    level: ['debug', 'info', 'warn', 'error'].includes(level) ? level : 'info',
+    event: String(event || 'system_event').slice(0, 100),
+    ...safe,
+  });
+  const logger = level === 'error' ? console.error : level === 'warn' ? console.warn : console.log;
+  logger(payload);
+}
 
 export function headers(ctx, extra = {}) {
   return {

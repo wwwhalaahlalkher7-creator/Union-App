@@ -1,16 +1,17 @@
 import {
   headers, json, ok, databaseErrorResponse, error, parseJson, clampInt, queryAll, queryOne, rowMap,
-  parseJsonValue, currentQuotaMonth, bearer, sha256, token, pbkdf2Hash, timingSafeEqualHex, makeId, sqlValue, positiveInt,
+  parseJsonValue, currentQuotaMonth, bearer, timingSafeEqualHex, makeId, sqlValue, positiveInt,
   PUBLIC_MAX, AUTH_ACCESS_TTL, AUTH_REFRESH_TTL, AUTH_MAX_FAILED, AUTH_LOCK_SECONDS, AUTH_IP_WINDOW_SECONDS,
-  AUTH_IP_LOGIN_LIMIT, AUTH_IP_REFRESH_LIMIT, PBKDF2_ITERATIONS, XP_DAILY_CAP, XP_LEVEL_BASE,
+  AUTH_IP_LOGIN_LIMIT, AUTH_IP_REFRESH_LIMIT, XP_DAILY_CAP, XP_LEVEL_BASE,
   EINO_MAX_MESSAGE, EINO_MAX_CONTEXT, EINO_WINDOW_SECONDS, EINO_WINDOW_LIMIT,
-  EINO_STUDENT_DAILY_LIMIT_DEFAULT, EINO_GUEST_DAILY_LIMIT_DEFAULT, EINO_GLOBAL_DAILY_LIMIT_DEFAULT,
+  EINO_STUDENT_DAILY_LIMIT_DEFAULT, EINO_GUEST_DAILY_LIMIT_DEFAULT, EINO_GLOBAL_DAILY_LIMIT_DEFAULT, EINO_CAPABILITY_BUDGET_DEFAULTS,
   R2_MAX_OBJECT_BYTES, R2_MAX_STORAGE_BYTES, R2_MAX_CLASS_A_MONTHLY, R2_MAX_UPLOAD_FILES_PER_REQUEST, R2_ALLOWED_TYPES,
-  normalizeEmail, isValidEmail,
+  normalizeEmail, isValidEmail, logEvent,
 } from './core.js';
-import { recordAuthEvent, staffAuth, studentAuth } from './auth.js';
+import { createPasswordHash, recordAuthEvent, staffAuth, studentAuth } from './auth.js';
 import { deleteOwnedMediaUrls, extractMediaUrlsFromRow, markOwnedMediaAttached } from './media.js';
 import { deleteDriveFilesViaAppsScript } from './drive.js';
+import { einoPdfIndexLimits, getEinoPdfIndexDailyUsage, utcDayKey } from './eino_index_queue.js';
 
 const ADMIN_ROLE_PERMISSIONS = Object.freeze({
   super_admin: ['*'],
@@ -165,9 +166,9 @@ export async function adminModerationChatReportUpdate(ctx, id) {
 export async function adminAnalyticsOverview(ctx) {
   const a = await adminRouteAuthOnly(ctx, 'dashboard.read');
   if (a.response) return a.response;
-  // These are application/database observability signals, not Cloudflare account billing
-  // metrics. Worker CPU/request quotas require Cloudflare's account Analytics API or an
-  // Analytics Engine binding and must not be inferred from application queries.
+
+  // Preserve the existing headline counters while capturing D1 metadata from the
+  // same reads, so diagnostics do not issue a second round of expensive scans.
   const tableCounts = [
     ['students', 'SELECT COUNT(*) AS count FROM students'],
     ['activeStudents', 'SELECT COUNT(*) AS count FROM students WHERE active=1'],
@@ -182,11 +183,23 @@ export async function adminAnalyticsOverview(ctx) {
     ['feedbackReports', 'SELECT COUNT(*) AS count FROM feedback_reports'],
     ['chatReports', 'SELECT COUNT(*) AS count FROM chat_reports'],
   ];
-  const countValues = await Promise.all(tableCounts.map(async ([key, sql]) => {
-    const row = await queryOne(ctx.env, sql);
-    return [key, Number(row?.count || 0)];
+  const countResults = await Promise.all(tableCounts.map(async ([key, sql]) => {
+    const result = await ctx.env.DB.prepare(sql).all();
+    const row = result.results?.[0] || {};
+    const meta = result.meta || {};
+    return {
+      key,
+      count: Number(row.count || 0),
+      diagnostic: {
+        query: key,
+        durationMs: meta.duration == null ? null : Number(meta.duration),
+        rowsRead: meta.rows_read == null ? null : Number(meta.rows_read),
+        rowsWritten: meta.rows_written == null ? null : Number(meta.rows_written),
+      },
+    };
   }));
-  const [auditDaily, auditByResource, authFailures, driveSync] = await Promise.all([
+  const [auditDaily, auditByResource, authFailures, driveSync, latestDriveSync,
+    notificationQueue, notificationTargets, failedPush, retryableFailedPush, mediaQuota, probe] = await Promise.all([
     queryAll(ctx.env, `SELECT substr(created_at,1,10) AS day, COUNT(*) AS count FROM audit_logs
       WHERE created_at >= datetime('now','-6 days') GROUP BY substr(created_at,1,10) ORDER BY day`),
     queryAll(ctx.env, `SELECT resource_type AS resource, action, COUNT(*) AS count FROM audit_logs
@@ -195,24 +208,140 @@ export async function adminAnalyticsOverview(ctx) {
       WHERE created_at >= datetime('now','-7 days') GROUP BY event_type ORDER BY count DESC`),
     queryAll(ctx.env, `SELECT status, COUNT(*) AS count FROM drive_sync_runs
       WHERE started_at >= datetime('now','-30 days') GROUP BY status ORDER BY count DESC`),
+    queryOne(ctx.env, `SELECT id, status, started_at AS startedAt, finished_at AS finishedAt,
+        folders_seen AS foldersSeen, files_seen AS filesSeen,
+        materials_upserted AS materialsUpserted, materials_deactivated AS materialsDeactivated,
+        CASE WHEN error_message IS NULL THEN NULL ELSE 'تعذرت المزامنة؛ راجع صفحة حالة Drive والسجلات.' END AS errorMessage
+      FROM drive_sync_runs ORDER BY started_at DESC LIMIT 1`),
+    queryAll(ctx.env, `SELECT status, COUNT(*) AS count,
+        SUM(CASE WHEN status='pending' AND scheduled_at<=CURRENT_TIMESTAMP THEN 1 ELSE 0 END) AS pendingDue,
+        MAX(attempts) AS maxAttempts
+      FROM notification_dispatch_queue WHERE channel='push' GROUP BY status ORDER BY status`),
+    queryOne(ctx.env, `SELECT COUNT(*) AS targets,
+        SUM(CASE WHEN delivered_at IS NOT NULL THEN 1 ELSE 0 END) AS delivered,
+        SUM(CASE WHEN read_at IS NOT NULL THEN 1 ELSE 0 END) AS read,
+        SUM(CASE WHEN read_at IS NULL THEN 1 ELSE 0 END) AS unread
+      FROM notification_targets nt JOIN announcements a ON a.id=nt.announcement_id
+      WHERE a.created_at >= datetime('now','-30 days')`),
+    queryAll(ctx.env, `SELECT q.id, q.attempts, q.last_error AS lastError,
+        q.scheduled_at AS scheduledAt, a.title AS announcementTitle
+      FROM notification_dispatch_queue q
+      JOIN notification_targets nt ON nt.id=q.notification_target_id
+      JOIN announcements a ON a.id=nt.announcement_id
+      WHERE q.channel='push' AND q.status='failed'
+      ORDER BY q.created_at DESC LIMIT 20`),
+    queryOne(ctx.env, `SELECT COUNT(*) AS count
+      FROM notification_dispatch_queue q
+      JOIN notification_targets nt ON nt.id=q.notification_target_id
+      JOIN announcements a ON a.id=nt.announcement_id
+      JOIN notification_devices nd ON nd.id=q.device_id AND nd.active=1
+      WHERE q.channel='push' AND q.status='failed'
+        AND COALESCE(q.last_error,'') NOT LIKE 'FCM_DEVICE_TOKEN_INVALID%'
+        AND a.status='published'
+        AND (a.publish_at IS NULL OR datetime(a.publish_at)<=CURRENT_TIMESTAMP)
+        AND (a.expires_at IS NULL OR datetime(a.expires_at)>CURRENT_TIMESTAMP)`),
+    queryOne(ctx.env, `SELECT storage_bytes AS storageBytes, class_a_used AS classAUsed, quota_month AS quotaMonth
+      FROM media_quota WHERE id=1`),
+    ctx.env.DB.prepare('SELECT COUNT(*) AS count FROM sqlite_master WHERE type = ?').bind('table').all(),
   ]);
-  const probe = await ctx.env.DB.prepare('SELECT COUNT(*) AS count FROM sqlite_master WHERE type = ?').bind('table').all();
+
   const meta = probe.meta || {};
+  const generatedAt = new Date().toISOString();
+  const currentMonth = currentQuotaMonth();
+  const storedClassA = String(mediaQuota?.quotaMonth || '') === currentMonth
+    ? Number(mediaQuota?.classAUsed || 0) : 0;
+  const storageBytes = Number(mediaQuota?.storageBytes || 0);
+  const d1Queries = countResults.map((item) => item.diagnostic)
+    .sort((left, right) => (Number(right.rowsRead || 0) - Number(left.rowsRead || 0))
+      || (Number(right.durationMs || 0) - Number(left.durationMs || 0)))
+    .slice(0, 8);
+  const driveDurationMs = latestDriveSync?.startedAt && latestDriveSync?.finishedAt
+    ? Math.max(0, Date.parse(`${latestDriveSync.finishedAt}Z`) - Date.parse(`${latestDriveSync.startedAt}Z`))
+    : null;
+
   return ok(ctx, {
-    generatedAt: new Date().toISOString(),
-    counts: Object.fromEntries(countValues),
+    generatedAt,
+    requestId: ctx.requestId,
+    counts: Object.fromEntries(countResults.map(({ key, count }) => [key, count])),
     auditDaily,
     auditByResource,
     authFailures,
     driveSync,
+    driveSyncLatest: latestDriveSync ? { ...latestDriveSync, durationMs: Number.isFinite(driveDurationMs) ? driveDurationMs : null } : null,
+    notifications: {
+      pushQueue: notificationQueue,
+      targets30d: {
+        targets: Number(notificationTargets?.targets || 0),
+        delivered: Number(notificationTargets?.delivered || 0),
+        read: Number(notificationTargets?.read || 0),
+        unread: Number(notificationTargets?.unread || 0),
+      },
+      failedPush,
+      retryableFailed: Number(retryableFailedPush?.count || 0),
+      note: 'إحصاءات قناة Push فقط. صفوف in_app في جدول الطابور تمثل إنشاء إشعار داخل التطبيق ولا تُعامل كعملية إرسال FCM.',
+    },
+    r2Quota: {
+      configured: Boolean(ctx.env.MEDIA_BUCKET),
+      tracked: Boolean(mediaQuota),
+      storageBytes,
+      storageLimitBytes: R2_MAX_STORAGE_BYTES,
+      storagePercent: Math.min(100, Math.round(storageBytes / R2_MAX_STORAGE_BYTES * 10000) / 100),
+      classAUsed: storedClassA,
+      classALimit: R2_MAX_CLASS_A_MONTHLY,
+      classAPercent: Math.min(100, Math.round(storedClassA / R2_MAX_CLASS_A_MONTHLY * 10000) / 100),
+      quotaMonth: currentMonth,
+      source: 'media_quota application-managed counters',
+      note: 'هذه أرقام الرفع والتخزين التي يديرها التطبيق للوسائط فقط، وليست كشف استهلاك أو فاتورة R2 الكاملة على مستوى حساب Cloudflare.',
+    },
     databaseProbe: {
       tableCount: Number(probe.results?.[0]?.count || 0),
-      probeDurationMs: Number(meta.duration || 0),
-      probeRowsRead: Number(meta.rows_read || 0),
-      probeRowsWritten: Number(meta.rows_written || 0),
-      note: 'قياس الاستعلام التشخيصي فقط؛ ليس إجمالي استهلاك Cloudflare أو D1 على مستوى الحساب.',
+      probeDurationMs: meta.duration == null ? null : Number(meta.duration),
+      probeRowsRead: meta.rows_read == null ? null : Number(meta.rows_read),
+      probeRowsWritten: meta.rows_written == null ? null : Number(meta.rows_written),
+      observedQueries: d1Queries,
+      note: 'مقاييس D1 مأخوذة من استعلامات العدّ التشخيصية التي نُفذت ضمن هذه الصفحة؛ ليست إجمالي استهلاك D1 على مستوى الحساب.',
+    },
+    integrations: {
+      cloudflareAnalyticsConfigured: Boolean(String(ctx.env.CF_ANALYTICS_ACCOUNT_ID || '').trim() && String(ctx.env.CF_ANALYTICS_API_TOKEN || '').trim()),
+      r2BucketConfigured: Boolean(ctx.env.MEDIA_BUCKET),
     },
   });
+}
+
+export async function adminRetryFailedNotificationPushes(ctx) {
+  const a = await requireAdminPermission(ctx, 'notifications.write');
+  if (a.response) return a.response;
+  const body = await parseJson(ctx.request) || {};
+  const limit = clampInt(body.limit, 50, 1, 100);
+  // Invalid/unregistered tokens were already disabled by dispatchPushNotifications.
+  // Only retry failed pushes for active devices and announcements that are still
+  // published and inside their validity window.
+  const result = await ctx.env.DB.prepare(`UPDATE notification_dispatch_queue
+    SET status='pending', attempts=0, last_error=NULL, scheduled_at=CURRENT_TIMESTAMP
+    WHERE id IN (
+      SELECT q.id FROM notification_dispatch_queue q
+      JOIN notification_targets nt ON nt.id=q.notification_target_id
+      JOIN announcements a ON a.id=nt.announcement_id
+      JOIN notification_devices nd ON nd.id=q.device_id AND nd.active=1
+      WHERE q.channel='push' AND q.status='failed'
+        AND COALESCE(q.last_error,'') NOT LIKE 'FCM_DEVICE_TOKEN_INVALID%'
+        AND a.status='published'
+        AND (a.publish_at IS NULL OR datetime(a.publish_at)<=CURRENT_TIMESTAMP)
+        AND (a.expires_at IS NULL OR datetime(a.expires_at)>CURRENT_TIMESTAMP)
+      ORDER BY q.created_at ASC LIMIT ?
+    )`).bind(limit).run();
+  const retried = Number(result.meta?.changes || 0);
+  await writeAudit(ctx, a.session.staff_user_id, 'retry_failed', 'notification_dispatch_queue', 'push-batch', {
+    retried,
+    invalidDeviceTokensExcluded: true,
+  });
+  logEvent('info', 'notification_failed_push_retry_requested', {
+    requestId: ctx.requestId,
+    component: 'notifications',
+    operation: 'retry_failed_pushes',
+    count: retried,
+  });
+  return ok(ctx, { retried, limit, invalidDeviceTokensExcluded: true });
 }
 
 export async function adminCloudflareWorkerMetrics(ctx) {
@@ -814,8 +943,8 @@ export async function adminStaff(ctx, id, actorId) {
     if(!ADMIN_ROLE_IDS.has(role)) return error('STAFF_ROLE_INVALID','دور الإدارة غير صالح.',400,ctx.requestId,ctx.cors);
     const duplicate = await queryOne(ctx.env, 'SELECT id FROM staff_users WHERE lower(user_id)=? LIMIT 1', userId.toLowerCase());
     if (duplicate) return error('STAFF_USER_ID_TAKEN','اسم المستخدم مستخدم بالفعل.',409,ctx.requestId,ctx.cors);
-    const salt=token(16), hash=await pbkdf2Hash(password,salt), sid=crypto.randomUUID();
-    await ctx.env.DB.prepare('INSERT INTO staff_users(id,user_id,email,display_name,role_id,password_hash,password_salt,password_algo) VALUES(?,?,?,?,?,?,?,?)').bind(sid,userId,email,name,role,hash,salt,'pbkdf2-sha256').run();
+    const passwordHash=await createPasswordHash(password), sid=crypto.randomUUID();
+    await ctx.env.DB.prepare('INSERT INTO staff_users(id,user_id,email,display_name,role_id,password_hash,password_salt,password_algo) VALUES(?,?,?,?,?,?,?,?)').bind(sid,userId,email,name,role,passwordHash.hash,passwordHash.salt,passwordHash.algo).run();
     await writeAudit(ctx,actorId,'create','staff_users',sid,{userId,email,role}); return ok(ctx,{id:sid,user_id:userId,email,display_name:name,role_id:role},null,201);
   }
   if(!id) return error('ADMIN_ID_REQUIRED','معرّف المستخدم مطلوب.',400,ctx.requestId,ctx.cors);
@@ -839,9 +968,9 @@ export async function adminStaff(ctx, id, actorId) {
       const nextPassword=String(body.password);
       if(nextPassword.length<8 || nextPassword.length>256)return error('STAFF_PASSWORD_INVALID','كلمة المرور يجب أن تكون بين 8 و256 حرفًا.',400,ctx.requestId,ctx.cors);
       if(id===actorId)return error('STAFF_USE_CHANGE_PASSWORD','استخدم تغيير كلمة المرور من حسابك بدل تعديلها إداريًا.',400,ctx.requestId,ctx.cors);
-      const salt=token(16);
+      const passwordHash=await createPasswordHash(nextPassword);
       sets.push('password_hash=?','password_salt=?','password_algo=?','failed_login_attempts=?','locked_until=?');
-      vals.push(await pbkdf2Hash(nextPassword,salt),salt,'pbkdf2-sha256',0,null);
+      vals.push(passwordHash.hash,passwordHash.salt,passwordHash.algo,0,null);
       passwordChanged = true;
     }
     if(!sets.length)return error('ADMIN_NO_FIELDS','لم يتم إرسال أي تغييرات.',400,ctx.requestId,ctx.cors);
@@ -973,6 +1102,39 @@ export async function adminRouteAuthOnly(ctx, permissionName) {
   return requireAdminPermission(ctx, permissionName);
 }
 
+
+export async function adminEinoIndexQueue(ctx) {
+  const a = await requireAdminPermission(ctx, 'dashboard.read');
+  if (a.response) return a.response;
+  const limits = einoPdfIndexLimits(ctx.env);
+  const [statusRows, recent, dailyUsage] = await Promise.all([
+    queryAll(ctx.env, `SELECT status, COUNT(*) AS count FROM eino_material_index_queue GROUP BY status`),
+    queryAll(ctx.env, `SELECT q.material_id AS materialId, m.title, q.status, q.attempts, q.priority,
+        q.source_modified_at AS sourceModifiedAt, q.pages_indexed AS pagesIndexed,
+        q.pages_estimated AS pagesEstimated, q.characters_indexed AS charactersIndexed, q.last_error AS lastError,
+        q.queued_at AS queuedAt, q.updated_at AS updatedAt, q.last_started_at AS lastStartedAt
+      FROM eino_material_index_queue q LEFT JOIN materials m ON m.id=q.material_id
+      ORDER BY CASE q.status WHEN 'processing' THEN 0 WHEN 'queued' THEN 1 WHEN 'failed' THEN 2 ELSE 3 END,
+        q.priority DESC, q.updated_at DESC LIMIT 60`),
+    getEinoPdfIndexDailyUsage(ctx.env, utcDayKey()),
+  ]);
+  const counts = Object.fromEntries(statusRows.map((row) => [String(row.status), Number(row.count || 0)]));
+  return ok(ctx, {
+    counts,
+    queueDepth: Number(counts.queued || 0) + Number(counts.processing || 0),
+    queueLimit: limits.queueMax,
+    dailyUsage,
+    dailyLimits: { pages: limits.dailyPages, documents: limits.dailyDocuments, batchSize: limits.batchSize },
+    canManageIndexing: ['super_admin', 'academic_manager'].includes(a.session.staff_role_id),
+    recent: recent.map((row) => ({
+      ...row,
+      attempts: Number(row.attempts || 0), priority: Number(row.priority || 0),
+      pagesIndexed: Number(row.pagesIndexed || 0), pagesEstimated: Number(row.pagesEstimated || 0) === 1, charactersIndexed: Number(row.charactersIndexed || 0),
+      lastError: String(row.lastError || '').slice(0, 220),
+    })),
+  });
+}
+
 export async function adminEinoUsage(ctx) {
   const a = await requireAdminPermission(ctx, 'dashboard.read');
   if (a.response) return a.response;
@@ -1008,6 +1170,20 @@ export async function adminEinoUsage(ctx) {
      WHERE bucket_started_at >= ?
      ORDER BY bucket_started_at DESC, event_count DESC
      LIMIT 100`, since);
+  const today = new Date();
+  const dayStarted = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate())).toISOString();
+  const capabilityUsageRows = await queryAll(ctx.env, `
+    SELECT scope_key AS scopeKey, request_count AS unitsUsed
+      FROM eino_quota_usage
+     WHERE bucket_type='capability_day' AND bucket_started_at=? AND scope_key LIKE 'global:%'`, dayStarted);
+  const capabilityUsage = new Map(capabilityUsageRows.map((row) => [String(row.scopeKey).slice('global:'.length), Number(row.unitsUsed || 0)]));
+  const capabilityBudgets = Object.entries(EINO_CAPABILITY_BUDGET_DEFAULTS).map(([capability, defaults]) => {
+    const prefix = `EINO_${capability.toUpperCase()}_DAILY_`;
+    const configuredLimit = Number.parseInt(String(ctx.env[`${prefix}GLOBAL_UNITS`] ?? ''), 10);
+    const limit = Number.isSafeInteger(configuredLimit) && configuredLimit >= 0 ? configuredLimit : defaults.global;
+    const used = capabilityUsage.get(capability) || 0;
+    return { capability, unit: defaults.unit, used, limit, remaining: Math.max(0, limit - used), dayStarted };
+  });
   return ok(ctx, {
     hours,
     since,
@@ -1027,6 +1203,7 @@ export async function adminEinoUsage(ctx) {
       eventCount: Number(r.eventCount || 0),
       averageLatencyMs: r.eventCount ? Math.round(Number(r.totalLatencyMs || 0) / Number(r.eventCount)) : 0,
     })),
+    capabilityBudgets,
     detailBuckets: detailBuckets.map(r => ({
       ...r,
       eventCount: Number(r.eventCount || 0),

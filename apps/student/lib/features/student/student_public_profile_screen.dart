@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../../core/di/app_dependencies.dart';
 import '../../core/localization/app_localizations.dart';
 import '../../shared/widgets/app_card.dart';
+import '../../shared/widgets/app_state_view.dart';
 
 /// Public profile exposes only fields explicitly allowed by the API.
 /// Email, student number, and account/authentication details are never rendered.
@@ -39,16 +40,14 @@ class _StudentPublicProfileScreenState extends State<StudentPublicProfileScreen>
         future: _future,
         builder: (context, snapshot) {
           if (snapshot.connectionState == ConnectionState.waiting) {
-            return const Center(child: CircularProgressIndicator());
+            return const AppStateView.loading();
           }
           if (snapshot.hasError || !snapshot.hasData) {
-            return Center(child: Padding(padding: const EdgeInsets.all(24), child: Column(mainAxisSize: MainAxisSize.min, children: [
-              Icon(Icons.person_search_outlined, size: 42, color: scheme.onSurfaceVariant),
-              const SizedBox(height: 12),
-              Text(l10n.t('studentProfileUnavailable'), textAlign: TextAlign.center),
-              const SizedBox(height: 12),
-              FilledButton.icon(onPressed: _retry, icon: const Icon(Icons.refresh_rounded), label: Text(l10n.t('retry'))),
-            ])));
+            return AppStateView.error(
+              icon: Icons.person_search_outlined,
+              message: l10n.t('studentProfileUnavailable'),
+              retry: _retry,
+            );
           }
           final profile = snapshot.data!;
           final name = (profile['fullName'] ?? profile['full_name'] ?? widget.name).toString().trim();

@@ -9,6 +9,7 @@ import '../../data/models/xp_snapshot.dart';
 import '../../data/repositories/badges_repository.dart';
 import '../../data/repositories/xp_repository.dart';
 import '../../shared/widgets/app_card.dart';
+import '../../shared/widgets/app_state_view.dart';
 
 class SystemScreen extends StatefulWidget {
   const SystemScreen({super.key});
@@ -67,17 +68,17 @@ class _SystemScreenState extends State<SystemScreen> {
         future: _future,
         builder: (context, snapshot) {
           if (snapshot.connectionState == ConnectionState.waiting) {
-            return const Center(
-              child: CircularProgressIndicator(),
-            );
+            return const AppStateView.loading();
           }
 
           if (snapshot.hasError) {
-            return _Msg(
-              message: snapshot.error is ApiException
-                  ? (snapshot.error as ApiException).message
+            final error = snapshot.error;
+            return AppStateView.error(
+              icon: Icons.cloud_off_outlined,
+              message: error is ApiException
+                  ? error.message
                   : AppLocalizations.of(context).t('connectionFailed'),
-              retry: _reload,
+              retry: error is ApiException && !error.retryable ? null : _reload,
             );
           }
 
@@ -253,35 +254,3 @@ class _Badge extends StatelessWidget {
   }
 }
 
-class _Msg extends StatelessWidget {
-  const _Msg({
-    required this.message,
-    required this.retry,
-  });
-
-  final String message;
-  final VoidCallback retry;
-
-  @override
-  Widget build(BuildContext context) {
-    return Center(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Text(
-            message,
-            textAlign: TextAlign.center,
-          ),
-          const SizedBox(height: 10),
-          FilledButton.icon(
-            onPressed: retry,
-            icon: const Icon(Icons.refresh_rounded),
-            label: Text(
-              AppLocalizations.of(context).t('retry'),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}

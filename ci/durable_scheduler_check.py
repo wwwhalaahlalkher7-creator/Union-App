@@ -19,7 +19,7 @@ checks = {
     'Durable Object binding retains stable class name': bool(class_binding and class_binding.get('class_name') == 'TrinexScheduler'),
     'existing DO migration tag and SQLite class are retained': bool(legacy_migration and 'TrinexScheduler' in legacy_migration.get('new_sqlite_classes', [])),
     'scheduler alarm materializes announcements and dispatches push': 'materializeDueAnnouncements' in scheduler and 'dispatchPushNotifications(this.env, 40)' in scheduler,
-    'scheduler re-arms after relevant admin writes': 'Scheduler reschedule after admin write failed' in index,
+    'scheduler re-arms after relevant admin writes': 'scheduler_reschedule_failed' in index and "waitUntil(scheduler.fetch('https://scheduler/reschedule'" in index,
     'hourly recovery cron is configured': '0 * * * *' in wrangler.get('triggers', {}).get('crons', []),
     'announcement fan-out idempotency migration exists': 'CREATE TABLE IF NOT EXISTS notification_schedule_runs' in migration,
 }

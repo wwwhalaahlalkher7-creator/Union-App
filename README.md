@@ -18,7 +18,7 @@ TRINEX/
 ├── services/
 │   └── api/           # Cloudflare Worker + D1 migrations
 ├── web/
-│   └── portal/        # Public website + static asset Worker
+│   └── portal/        # Public website source + optional static asset Worker
 ├── ci/                # Existing cross-project integrity/security checks
 ├── docs/              # Platform and release documentation
 ├── .github/workflows/ # Central CI/CD workflows

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../../api_service.dart';
+import '../../design_system/trinex_theme.dart';
 
 /// Unified moderation inbox for student feedback and public chat reports.
 /// Each record keeps its original API/status contract; only presentation is shared.
@@ -476,7 +477,7 @@ class _FeedbackReportsPageState extends State<FeedbackReportsPage> {
       onRefresh: _load,
       child: ListView(
         physics: const AlwaysScrollableScrollPhysics(),
-        padding: EdgeInsets.all(width < 600 ? 14 : 24),
+        padding: EdgeInsets.all(width < TrinexMetrics.compactBreakpoint ? 14 : 24),
         children: [
           Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -507,11 +508,11 @@ class _FeedbackReportsPageState extends State<FeedbackReportsPage> {
           ],
           Card(
             child: Padding(
-              padding: EdgeInsets.all(width < 600 ? 12 : 18),
+              padding: EdgeInsets.all(width < TrinexMetrics.compactBreakpoint ? 12 : 18),
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Wrap(spacing: 10, runSpacing: 10, crossAxisAlignment: WrapCrossAlignment.center, children: [
                   SizedBox(
-                    width: width < 600 ? double.infinity : 330,
+                    width: width < TrinexMetrics.compactBreakpoint ? double.infinity : 330,
                     child: TextField(
                       controller: _searchController,
                       onChanged: (value) => setState(() => _query = value),
@@ -530,7 +531,7 @@ class _FeedbackReportsPageState extends State<FeedbackReportsPage> {
                     ),
                   ),
                   SizedBox(
-                    width: width < 600 ? double.infinity : 190,
+                    width: width < TrinexMetrics.compactBreakpoint ? double.infinity : 190,
                     child: DropdownButtonFormField<String>(
                       initialValue: _type,
                       isExpanded: true,

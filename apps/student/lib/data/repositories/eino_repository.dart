@@ -91,7 +91,7 @@ class EinoRepository {
     attachmentName: attachmentName,
   );
 
-  Future<String> fileAnalysis({required List<int> bytes, required String filename, required String contentType, String? conversationId, String? prompt}) async {
+  Future<String> fileAnalysis({required List<int> bytes, required String filename, required String contentType, String? conversationId, String? prompt, int? pageNumber}) async {
     final json = await _client.postMultipartBytes(
       '/api/v1/eino/file-analysis',
       bytes: bytes,
@@ -101,6 +101,7 @@ class EinoRepository {
       fields: {
         if (conversationId != null && conversationId.trim().isNotEmpty) 'conversationId': conversationId,
         if (prompt != null && prompt.trim().isNotEmpty) 'prompt': prompt.trim(),
+        if (pageNumber != null) 'pageNumber': '$pageNumber',
       },
     );
     return _textFrom(json, 'No valid file analysis result was received from Eino.');
@@ -219,16 +220,20 @@ class EinoChatResponse {
 }
 
 class EinoSource {
-  const EinoSource({this.title, this.url, this.materialId, this.subjectId});
+  const EinoSource({this.title, this.subjectName, this.url, this.materialId, this.subjectId, this.pageNumber});
   final String? title;
+  final String? subjectName;
   final String? url;
   final String? materialId;
   final String? subjectId;
+  final int? pageNumber;
   factory EinoSource.fromJson(Map<String, dynamic> json) => EinoSource(
     title: json['title']?.toString(),
+    subjectName: json['subjectName']?.toString(),
     url: json['url']?.toString(),
     materialId: json['materialId']?.toString(),
     subjectId: json['subjectId']?.toString(),
+    pageNumber: json['pageNumber'] is num ? (json['pageNumber'] as num).toInt() : int.tryParse(json['pageNumber']?.toString() ?? ''),
   );
 }
 

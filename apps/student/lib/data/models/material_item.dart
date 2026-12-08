@@ -11,6 +11,7 @@ class MaterialItem {
     this.url,
     this.mimeType,
     this.size,
+    this.modifiedAt,
     this.pinned = false,
   });
 
@@ -25,6 +26,7 @@ class MaterialItem {
   final String? url;
   final String? mimeType;
   final int? size;
+  final String? modifiedAt;
   final bool pinned;
 
   factory MaterialItem.fromJson(Map<String, dynamic> json) {
@@ -43,6 +45,7 @@ class MaterialItem {
       url: (json['file_url'] ?? json['fileUrl'] ?? json['url'])?.toString(),
       mimeType: (json['mime_type'] ?? json['mimeType'] ?? 'application/pdf')?.toString(),
       size: int.tryParse((json['size_bytes'] ?? json['size'] ?? '').toString()),
+      modifiedAt: (json['modified_at'] ?? json['modifiedAt'] ?? json['updated_at'] ?? json['updatedAt'])?.toString(),
       pinned: json['pinned'] == true || json['pinned'] == 1,
     );
   }
