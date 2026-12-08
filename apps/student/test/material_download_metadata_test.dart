@@ -21,7 +21,7 @@ void main() {
     });
 
     test('download record preserves source and local file metadata', () {
-      final original = DownloadedMaterial(
+      const original = DownloadedMaterial(
         materialId: 'material-1',
         title: 'Chapter 1',
         filePath: '/documents/TRINEX/student/material-1.pdf',

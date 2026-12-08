@@ -1,5 +1,5 @@
 import 'package:latext/latext.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 class EinoAnimatedEntry extends StatefulWidget {
   const EinoAnimatedEntry({required this.child, super.key});

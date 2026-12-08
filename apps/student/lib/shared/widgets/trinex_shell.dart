@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
 import 'package:sensors_plus/sensors_plus.dart';
 
@@ -165,9 +165,15 @@ class _TrinexShellState extends State<TrinexShell>
       Size? overlaySize;
       try {
         overlay = Overlay.of(context, rootOverlay: true);
+        // A source BuildContext may have been disposed while the wake
+        // animation was awaiting its first frame. Only use it while mounted.
+        final mountedSourceContext =
+            sourceContext != null && sourceContext.mounted
+                ? sourceContext
+                : null;
         sourceRect = _measureSourceRect(
           overlay,
-          sourceContext: sourceContext,
+          sourceContext: mountedSourceContext,
         );
         overlaySize = _rootOverlaySize(overlay);
       } catch (_) {

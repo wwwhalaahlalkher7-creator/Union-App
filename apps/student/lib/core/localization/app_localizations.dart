@@ -1,7 +1,4 @@
-import 'package:flutter/material.dart';
-import 'package:flutter_localizations/flutter_localizations.dart';
-
-
+import 'package:material_ui/material_ui.dart';
 
 class AppLocalizations {
   const AppLocalizations(this.locale);
@@ -16,9 +13,7 @@ class AppLocalizations {
 
   static const List<LocalizationsDelegate<dynamic>> localizationsDelegates = [
     _AppLocalizationsDelegate(),
-    GlobalMaterialLocalizations.delegate,
-    GlobalWidgetsLocalizations.delegate,
-    GlobalCupertinoLocalizations.delegate,
+    ...GlobalMaterialLocalizations.delegates,
   ];
 
   static AppLocalizations of(BuildContext context) =>

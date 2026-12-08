@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
 
 import '../core/app_version.dart';
@@ -257,10 +257,16 @@ class _TrinexAppState extends State<TrinexApp> {
       supportedLocales: AppLocalizations.supportedLocales,
       localizationsDelegates: AppLocalizations.localizationsDelegates,
       routerConfig: _router,
-      builder: (context, child) => MediaQuery(
-        data: MediaQuery.of(context).copyWith(textScaler: TextScaler.noScaling),
-        child: OfflineBanner(child: child ?? const SizedBox.shrink()),
-      ),
+      builder: (context, child) {
+        final appContent = MediaQuery(
+          data: MediaQuery.of(context).copyWith(textScaler: TextScaler.noScaling),
+          child: OfflineBanner(child: child ?? const SizedBox.shrink()),
+        );
+        // Keep third-party widgets that still use Flutter's legacy Material
+        // library compatible while the dependency ecosystem completes migration.
+        // ignore: deprecated_member_use
+        return MaterialUiCompatibilityBridge(child: appContent);
+      },
     );
   }
 }
