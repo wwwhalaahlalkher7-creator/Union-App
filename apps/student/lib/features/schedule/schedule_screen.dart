@@ -12,6 +12,7 @@ import '../../core/notifications/push_notification_service.dart';
 import '../../shared/widgets/login_required_card.dart';
 import '../../shared/widgets/app_state_view.dart';
 import '../../shared/widgets/list_skeleton.dart';
+import '../../shared/widgets/responsive_content.dart';
 
 class ScheduleScreen extends StatefulWidget {
   const ScheduleScreen({super.key});

@@ -129,7 +129,7 @@ class _NotificationPreferencesScreenState extends State<NotificationPreferencesS
         future: _future,
         builder: (context, snapshot) {
           if (snapshot.connectionState == ConnectionState.waiting) {
-            return const ListView(
+            return ListView(
               padding: EdgeInsets.all(16),
               children: [
                 SettingsGroupSkeleton(rows: 5),

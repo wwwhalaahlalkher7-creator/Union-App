@@ -41,7 +41,7 @@ class _StudentPublicProfileScreenState extends State<StudentPublicProfileScreen>
         future: _future,
         builder: (context, snapshot) {
           if (snapshot.connectionState == ConnectionState.waiting) {
-            return const ListView(
+            return ListView(
               padding: EdgeInsets.all(16),
               children: [
                 ProfileHeaderSkeleton(),

@@ -38,6 +38,9 @@ updates:
       time: "06:30"
       timezone: "Africa/Khartoum"
     open-pull-requests-limit: 5
+    ignore:
+      - dependency-name: "file_picker"
+        update-types: ["version-update:semver-major"]
     groups:
       student-pub-minor-patch:
         update-types:
@@ -52,6 +55,9 @@ updates:
       time: "06:45"
       timezone: "Africa/Khartoum"
     open-pull-requests-limit: 5
+    ignore:
+      - dependency-name: "file_picker"
+        update-types: ["version-update:semver-major"]
     groups:
       admin-pub-minor-patch:
         update-types:

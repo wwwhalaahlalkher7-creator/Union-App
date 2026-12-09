@@ -31,9 +31,9 @@ void main() {
 
   testWidgets('admin list skeleton is safe in a scrollable page', (tester) async {
     await tester.pumpWidget(
-      const MaterialApp(
+      MaterialApp(
         home: Scaffold(
-          body: ListView(children: [AdminListSkeleton(count: 3)]),
+          body: ListView(children: const [AdminListSkeleton(count: 3)]),
         ),
       ),
     );

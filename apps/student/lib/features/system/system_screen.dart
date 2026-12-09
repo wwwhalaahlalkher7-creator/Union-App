@@ -69,7 +69,7 @@ class _SystemScreenState extends State<SystemScreen> {
         future: _future,
         builder: (context, snapshot) {
           if (snapshot.connectionState == ConnectionState.waiting) {
-            return const ListView(
+            return ListView(
               padding: EdgeInsets.all(14),
               children: [
                 SettingsGroupSkeleton(rows: 3),

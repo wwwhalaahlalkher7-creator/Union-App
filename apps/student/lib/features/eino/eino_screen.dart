@@ -12,6 +12,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../core/localization/app_localizations.dart';
 import '../../core/errors/error_message.dart';
+import '../../core/errors/app_error.dart';
 import '../../data/repositories/eino_repository.dart';
 import '../../core/di/app_dependencies.dart';
 import 'eino_orb.dart' show EinoMotionSession;
@@ -366,8 +367,9 @@ class _EinoScreenState extends State<EinoScreen> {
         );
       }
 
-      if (!mounted || finalResponse == null) return;
-      final assistantMessage = _assistantMessageFromResponse(finalResponse);
+      final response = finalResponse;
+      if (!mounted || response == null) return;
+      final assistantMessage = _assistantMessageFromResponse(response);
       setState(() {
         if (streamedAssistantIndex == null) {
           _messages.add(assistantMessage);
@@ -376,7 +378,7 @@ class _EinoScreenState extends State<EinoScreen> {
         }
         _streamHasContent = false;
       });
-      await _persistTextTurn(prompt, finalResponse.message);
+      await _persistTextTurn(prompt, response.message);
     } catch (onlineError) {
       if (mounted) {
         // Remove an incomplete streamed bubble; the retry should use the
@@ -603,7 +605,7 @@ class _EinoScreenState extends State<EinoScreen> {
                     maxLines: 7,
                     autofocus: true,
                     textDirection: TextDirection.rtl,
-                    decoration: const InputDecoration(
+                    decoration: InputDecoration(
                       hintText: l10n.t('einoVisionPromptHint'),
                       border: OutlineInputBorder(),
                     ),
@@ -745,7 +747,7 @@ class _EinoScreenState extends State<EinoScreen> {
           androidEncoderSettings: AndroidEncoderSettings(
             androidEncoder: AndroidEncoder.aacLc,
           ),
-          iosEncoderSetting: IosEncoderSetting(
+          iosEncoderSettings: IosEncoderSetting(
             iosEncoder: IosEncoder.kAudioFormatMPEG4AAC,
           ),
         ),

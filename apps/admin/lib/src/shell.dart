@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter/rendering.dart' show ScrollDirection;
 import 'api_service.dart';
 import 'session_store.dart';
 import 'admin_permissions.dart';

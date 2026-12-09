@@ -14,7 +14,7 @@ class MoreScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
-    const services = <_MoreItem>[
+    final services = <_MoreItem>[
       _MoreItem('notifications', Icons.notifications_none_rounded, '/notifications', guidedTourNotificationsKey),
       _MoreItem('generalChat', Icons.forum_outlined, '/general-chat'),
       _MoreItem('downloads', Icons.download_for_offline_outlined, '/downloads', guidedTourDownloadsKey),

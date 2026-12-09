@@ -38,7 +38,7 @@ void main() {
 
   testWidgets('content skeleton keeps its card structure and remains renderable', (tester) async {
     await tester.pumpWidget(
-      const MaterialApp(
+      MaterialApp(
         home: Scaffold(
           body: ListView(
             children: [ContentCardSkeleton(count: 2)],
