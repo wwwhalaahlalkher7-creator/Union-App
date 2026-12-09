@@ -1,4 +1,3 @@
-import 'package:flutter/widgets.dart';
 import 'package:flutter/rendering.dart' show ScrollDirection;
 
 /// Hides the compact administration navigation only when the user is moving

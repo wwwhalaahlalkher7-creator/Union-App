@@ -39,6 +39,11 @@ updates:
       timezone: "Africa/Khartoum"
     open-pull-requests-limit: 5
     ignore:
+      # Flutter SDK packages are not hosted Pub packages and have no independent
+      # release stream. Exclude them from Dependabot's grouped Pub updates.
+      - dependency-name: "flutter"
+      - dependency-name: "flutter_localizations"
+      - dependency-name: "flutter_test"
       - dependency-name: "file_picker"
         update-types: ["version-update:semver-major"]
     groups:
@@ -56,6 +61,11 @@ updates:
       timezone: "Africa/Khartoum"
     open-pull-requests-limit: 5
     ignore:
+      # Flutter SDK packages are not hosted Pub packages and have no independent
+      # release stream. Exclude them from Dependabot's grouped Pub updates.
+      - dependency-name: "flutter"
+      - dependency-name: "flutter_localizations"
+      - dependency-name: "flutter_test"
       - dependency-name: "file_picker"
         update-types: ["version-update:semver-major"]
     groups:

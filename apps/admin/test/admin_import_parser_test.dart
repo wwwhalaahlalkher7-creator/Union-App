@@ -56,6 +56,18 @@ void main() {
       expect(backgroundRows, equals(directRows));
     });
 
+    test('auto-detects semicolon CSV, preserves leading zeros, and retains source row numbers', () {
+      const csv = '\uFEFFstudent_number;full_name;department\n\n0000123;Leading Zero Student;CIV';
+      final rows = AdminImportParser.parse(
+        bytes: Uint8List.fromList(utf8.encode(csv)),
+        filename: 'students.csv',
+        kind: 'students',
+      );
+      expect(rows, hasLength(1));
+      expect(rows.single['student_number'], '0000123');
+      expect(rows.single['rowNumber'], 3);
+    });
+
     test('parses CSV files with Windows CRLF line endings', () {
       const csv = 'student_number,full_name,department\r\n'
           '2026005,CRLF Student,CIV\r\n';
