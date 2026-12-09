@@ -12,7 +12,18 @@ typedef NativeJpegCompressor = Future<Uint8List> Function(
 /// Pure-Dart JPEG compression used on Windows and as the Android fallback.
 /// This top-level function remains isolate-safe for Flutter's compute().
 Uint8List? compressContentImageBytes(Uint8List input) {
-  final decoded = img.decodeImage(input);
+  img.Image? decoded;
+  try {
+    decoded = img.decodeImage(input);
+  } on FormatException {
+    return null;
+  } on ArgumentError {
+    // Some image decoders (including GIF) throw RangeError for truncated
+    // input instead of returning null. Treat that as an invalid image.
+    return null;
+  } on StateError {
+    return null;
+  }
   if (decoded == null) return null;
 
   var image = decoded;

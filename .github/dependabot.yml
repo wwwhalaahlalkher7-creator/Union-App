@@ -45,12 +45,11 @@ updates:
       - dependency-name: "flutter_localizations"
       - dependency-name: "flutter_test"
       - dependency-name: "file_picker"
+        versions: [">= 9.0.0"]
+      - dependency-name: "flutter_secure_storage"
         update-types: ["version-update:semver-major"]
-    groups:
-      student-pub-minor-patch:
-        update-types:
-          - "minor"
-          - "patch"
+    # Keep Pub updates individual. Grouped Pub updates currently hit an
+    # upstream Dependabot requirements_changed? nil crash for this repository.
 
   - package-ecosystem: pub
     directory: "/apps/admin"
@@ -67,12 +66,11 @@ updates:
       - dependency-name: "flutter_localizations"
       - dependency-name: "flutter_test"
       - dependency-name: "file_picker"
+        versions: [">= 9.0.0"]
+      - dependency-name: "flutter_secure_storage"
         update-types: ["version-update:semver-major"]
-    groups:
-      admin-pub-minor-patch:
-        update-types:
-          - "minor"
-          - "patch"
+    # Keep Pub updates individual. Grouped Pub updates currently hit an
+    # upstream Dependabot requirements_changed? nil crash for this repository.
 
   - package-ecosystem: gradle
     directory: "/apps/student/android"

@@ -127,7 +127,20 @@ jobs:
             fi
           fi
 
-          changed="$(git diff --name-only "$base" "$HEAD_SHA")"
+          # Force-pushes and merged histories can leave the event's base SHA
+          # unavailable in the checkout even with fetch-depth: 0. In that case
+          # prefer a full Flutter validation over failing the gate itself.
+          if [[ -z "$base" ]] || ! git cat-file -e "$base^{commit}" 2>/dev/null; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+            echo "Flutter CI: base commit is unavailable -> run full validation"
+            exit 0
+          fi
+
+          if ! changed="$(git diff --name-only "$base" "$HEAD_SHA" 2>/dev/null)"; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+            echo "Flutter CI: diff could not be computed -> run full validation"
+            exit 0
+          fi
           echo "Changed files:"
           printf '%s\n' "$changed"
 

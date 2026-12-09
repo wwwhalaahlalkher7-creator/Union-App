@@ -26,6 +26,17 @@ void main() {
     expect(compressContentImageBytes(Uint8List.fromList([1, 2, 3, 4])), isNull);
   });
 
+  test('Dart fallback safely rejects truncated image signatures', () {
+    // The image package previously threw RangeError while probing this
+    // truncated GIF instead of returning null.
+    expect(
+      compressContentImageBytes(
+        Uint8List.fromList([0x47, 0x49, 0x46, 0x38, 0x39, 0x61]),
+      ),
+      isNull,
+    );
+  });
+
   test('Dart fallback keeps the longest image edge at or below 2400px', () {
     final source = img.Image(width: 2401, height: 4);
     final output = compressContentImageBytes(Uint8List.fromList(img.encodePng(source)));
