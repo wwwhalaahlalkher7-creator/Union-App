@@ -17,6 +17,9 @@ dependencies:
   csv: ^6.0.0
   excel: ^4.0.6
   image: ^4.3.0
+  cached_network_image: ^4.1.1
+  flutter_cache_manager: ^3.4.1
+  flutter_image_compress: ^2.5.1
   pdfx: ^2.8.0
   flutter_secure_storage: ^9.2.4
 

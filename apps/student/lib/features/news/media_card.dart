@@ -6,8 +6,11 @@ import '../../shared/widgets/app_state_view.dart';
 import '../../data/models/content_item.dart';
 import '../../core/di/app_dependencies.dart';
 import '../../shared/widgets/action_feedback.dart';
+import '../../shared/widgets/app_feedback.dart';
 import '../../shared/widgets/app_card.dart';
+import '../../shared/widgets/app_network_image.dart';
 import 'content_detail_screen.dart';
+import 'media_hero.dart';
 
 class MediaCard extends StatefulWidget {
   const MediaCard({super.key, required this.item, required this.type, required this.label, required this.onDetails});
@@ -30,12 +33,12 @@ class _MediaCardState extends State<MediaCard> {
     }
   }
 
-  Future<void> _like() async {
-    if (_busy) return;
+  Future<void> _like({bool likeOnly = false}) async {
+    if (_busy || (likeOnly && _liked)) return;
     setState(() => _busy = true);
     try {
       final repo = AppDependencies.instance.interactions;
-      if (_liked) {
+      if (_liked && !likeOnly) {
         await repo.unreact(widget.type, widget.item.id);
         if (mounted) {
           setState(() { _liked = false; _likeCount = _likeCount > 0 ? _likeCount - 1 : 0; });
@@ -49,7 +52,7 @@ class _MediaCardState extends State<MediaCard> {
         }
       }
     } catch (e) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(ErrorMessage.from(context, e, fallbackKey: 'likeFailed'))));
+      if (mounted) AppFeedback.show(context, message: ErrorMessage.from(context, e, fallbackKey: 'likeFailed'), type: AppFeedbackType.error);
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -59,8 +62,32 @@ class _MediaCardState extends State<MediaCard> {
     final eventStatus = widget.type == 'activity' ? _eventStatus(widget.item.eventAt, widget.item.endAt, Theme.of(context).colorScheme) : null;
     return AppCard(padding: EdgeInsets.zero, child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       Stack(children: [
-        _MediaImage(url: image, label: widget.label, icon: widget.type == 'news' ? Icons.article_rounded : (widget.type == 'achievement' ? Icons.emoji_events_rounded : Icons.groups_rounded)),
-        PositionedDirectional(top: 10, start: 10, child: Container(padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4), decoration: BoxDecoration(color: cs.primaryContainer, borderRadius: BorderRadius.circular(8)), child: Text((widget.type == 'achievement' && widget.item.badge?.trim().isNotEmpty == true) ? widget.item.badge! : (widget.item.category?.trim().isNotEmpty == true ? widget.item.category! : widget.label), style: TextStyle(color: cs.onPrimaryContainer, fontSize: 9, fontWeight: FontWeight.w800)))),
+        Tooltip(
+          message: AppLocalizations.of(context).t('mediaImageTapHint'),
+          child: Semantics(
+            button: true,
+            hint: AppLocalizations.of(context).t('mediaImageTapHint'),
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: widget.onDetails,
+              onDoubleTap: () => _like(likeOnly: true),
+              child: _MediaImage(
+                url: image,
+                label: widget.label,
+                icon: widget.type == 'news'
+                    ? Icons.article_rounded
+                    : (widget.type == 'achievement'
+                        ? Icons.emoji_events_rounded
+                        : Icons.groups_rounded),
+                heroTag: image?.trim().isNotEmpty == true &&
+                        !MediaQuery.of(context).disableAnimations
+                    ? contentMediaHeroTag(widget.type, widget.item.id)
+                    : null,
+              ),
+            ),
+          ),
+        ),
+        PositionedDirectional(top: 10, start: 10, child: IgnorePointer(child: Container(padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4), decoration: BoxDecoration(color: cs.primaryContainer, borderRadius: BorderRadius.circular(8)), child: Text((widget.type == 'achievement' && widget.item.badge?.trim().isNotEmpty == true) ? widget.item.badge! : (widget.item.category?.trim().isNotEmpty == true ? widget.item.category! : widget.label), style: TextStyle(color: cs.onPrimaryContainer, fontSize: 9, fontWeight: FontWeight.w800))))),
       ]),
       Padding(padding: const EdgeInsets.fromLTRB(13, 11, 13, 9), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         GestureDetector(
@@ -142,24 +169,32 @@ String _date(DateTime? d) {
   return '${sudan.year.toString().padLeft(4, '0')}-${sudan.month.toString().padLeft(2, '0')}-${sudan.day.toString().padLeft(2, '0')}';
 }
 class _MediaImage extends StatelessWidget {
-  const _MediaImage({this.url, required this.label, required this.icon});
+  const _MediaImage({
+    this.url,
+    required this.label,
+    required this.icon,
+    this.heroTag,
+  });
   final String? url;
   final String label;
   final IconData icon;
+  final String? heroTag;
 
   @override
   Widget build(BuildContext context) {
-    final width = MediaQuery.sizeOf(context).width.clamp(320.0, 900.0);
     if (url?.trim().isNotEmpty == true) {
-      return AspectRatio(
-        aspectRatio: 16 / 7,
-        child: Image.network(
+      final image = Material(
+        color: Colors.transparent,
+        child: AppNetworkImage(
           url!,
           fit: BoxFit.cover,
-          cacheWidth: (width * MediaQuery.devicePixelRatioOf(context)).round(),
-          filterQuality: FilterQuality.low,
-          errorBuilder: (_, _, _) => _fallback(context),
+          placeholderBuilder: (_) => _fallback(context),
+          errorBuilder: (_) => _fallback(context),
         ),
+      );
+      return AspectRatio(
+        aspectRatio: 16 / 7,
+        child: heroTag == null ? image : Hero(tag: heroTag!, child: image),
       );
     }
     return AspectRatio(aspectRatio: 16 / 7, child: _fallback(context));

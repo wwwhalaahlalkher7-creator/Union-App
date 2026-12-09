@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart' show compute;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:excel/excel.dart' as xlsx;
 import 'package:trinex_admin/src/features/imports/admin_import_parser.dart';
@@ -27,6 +28,32 @@ void main() {
       expect(rows.single['department_id'], 'dep-civil');
       expect(rows.single['current_semester_id'], 'sem-1');
       expect(rows.single['rowNumber'], 2);
+    });
+
+    test('background isolate parser matches the canonical parser output', () async {
+      const csv = 'student_number,full_name,department\n2026010,Isolate Student,CIV';
+      final request = AdminImportParseRequest(
+        bytes: Uint8List.fromList(utf8.encode(csv)),
+        filename: 'students.csv',
+        kind: 'students',
+        departments: const [
+          {'id': 'dep-civil', 'code': 'CIV'},
+        ],
+      );
+      final backgroundRows = await compute<AdminImportParseRequest, List<Map<String, dynamic>>>(
+        parseAdminImportInBackground,
+        request,
+        debugLabel: 'admin-import-test-parse',
+      );
+      final directRows = AdminImportParser.parse(
+        bytes: request.bytes,
+        filename: request.filename,
+        kind: request.kind,
+        departments: request.departments,
+        semesters: request.semesters,
+        subjects: request.subjects,
+      );
+      expect(backgroundRows, equals(directRows));
     });
 
     test('parses CSV files with Windows CRLF line endings', () {

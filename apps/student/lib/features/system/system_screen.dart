@@ -10,6 +10,7 @@ import '../../data/repositories/badges_repository.dart';
 import '../../data/repositories/xp_repository.dart';
 import '../../shared/widgets/app_card.dart';
 import '../../shared/widgets/app_state_view.dart';
+import '../../shared/widgets/list_skeleton.dart';
 
 class SystemScreen extends StatefulWidget {
   const SystemScreen({super.key});
@@ -68,7 +69,14 @@ class _SystemScreenState extends State<SystemScreen> {
         future: _future,
         builder: (context, snapshot) {
           if (snapshot.connectionState == ConnectionState.waiting) {
-            return const AppStateView.loading();
+            return const ListView(
+              padding: EdgeInsets.all(14),
+              children: [
+                SettingsGroupSkeleton(rows: 3),
+                SizedBox(height: 12),
+                ContentCardSkeleton(withImage: false),
+              ],
+            );
           }
 
           if (snapshot.hasError) {

@@ -7,7 +7,10 @@ import '../../data/models/comment_item.dart';
 import '../../data/models/content_item.dart';
 import '../../core/di/app_dependencies.dart';
 import '../../shared/widgets/action_feedback.dart';
+import '../../shared/widgets/app_feedback.dart';
 import '../../shared/widgets/app_state_view.dart';
+import '../../shared/widgets/app_network_image.dart';
+import 'media_hero.dart';
 
 part 'content_detail_widgets.dart';
 part 'content_comments_sheet.dart';
@@ -79,9 +82,7 @@ class _ContentDetailScreenState extends State<ContentDetailScreen> {
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(ErrorMessage.from(context, e, fallbackKey: 'likeFailed'))),
-        );
+        AppFeedback.show(context, message: ErrorMessage.from(context, e, fallbackKey: 'likeFailed'), type: AppFeedbackType.error);
       }
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -119,87 +120,113 @@ class _ContentDetailScreenState extends State<ContentDetailScreen> {
     final mediaTab = widget.type == 'achievement' ? 1 : (widget.type == 'activity' ? 2 : 0);
 
     return Scaffold(
-      appBar: AppBar(
-        title: Text(
-          widget.type == 'achievement' && item.badge?.trim().isNotEmpty == true
-              ? item.badge!
-              : label,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-        ),
-        leading: IconButton(
-          onPressed: () {
-            // Return to the already-open MediaScreen instead of replacing it.
-            // This preserves the exact tab (news/achievements/activities) the
-            // student came from. The fallback keeps direct/deep links safe.
-            if (context.canPop()) {
-              context.pop();
-            } else {
-              context.go('/media?tab=$mediaTab');
-            }
-          },
-          icon: const Icon(Icons.arrow_back_rounded),
-        ),
-      ),
-      body: ListView(
-        padding: const EdgeInsetsDirectional.fromSTEB(12, 8, 12, 28),
-        children: [
-          if (images.isNotEmpty)
-            _Gallery(images: images)
-          else
-            _Fallback(label: label, icon: widget.type == 'news' ? Icons.article_rounded : widget.type == 'achievement' ? Icons.emoji_events_rounded : Icons.groups_rounded),
-          Padding(
-            padding: const EdgeInsets.all(14),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Text(item.title, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w900, height: 1.35)),
-                const SizedBox(height: 7),
-                if (widget.type == 'activity') ...[
-                  if (item.eventAt != null) Text('${l10n.t('eventStart')}: ${_date(item.eventAt)}', style: TextStyle(fontSize: 10, color: cs.onSurfaceVariant)),
-                  const SizedBox(height: 4),
-                  Text('${l10n.t('eventEnd')}: ${item.endAt != null ? _date(item.endAt) : l10n.t('eventEndNotSet')}', style: TextStyle(fontSize: 10, color: cs.onSurfaceVariant)),
-                ] else
-                  Text(_date(item.eventAt ?? item.createdAt), style: TextStyle(fontSize: 9.5, color: cs.onSurfaceVariant)),
-                if (item.location?.trim().isNotEmpty == true) ...[
-                  const SizedBox(height: 5),
-                  Text(item.location!, style: TextStyle(fontSize: 10.5, color: cs.onSurfaceVariant)),
-                ],
-                if (item.body?.trim().isNotEmpty == true) ...[
-                  const SizedBox(height: 14),
-                  Text(item.body!, style: const TextStyle(fontSize: 13, height: 1.75)),
-                ],
-                if (widget.type == 'achievement' && item.highlights.isNotEmpty) ...[
-                  const SizedBox(height: 18),
-                  Text(item.highlightsTitle?.trim().isNotEmpty == true ? item.highlightsTitle! : l10n.t('highlights'), style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w900)),
-                  const SizedBox(height: 8),
-                  ...item.highlights.map((highlight) => Padding(
-                    padding: const EdgeInsetsDirectional.only(bottom: 7),
-                    child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                      Icon(Icons.check_circle_rounded, size: 17, color: cs.primary),
-                      const SizedBox(width: 7),
-                      Expanded(child: Text(highlight, style: const TextStyle(fontSize: 12, height: 1.55))),
-                    ]),
-                  )),
-                ],
-                const SizedBox(height: 12),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: [
-                    FilledButton.icon(
-                      onPressed: _busy ? null : _like,
-                      icon: Icon(_liked ? Icons.thumb_up_rounded : Icons.thumb_up_alt_outlined, size: 16),
-                      label: Text('${_liked ? l10n.t('liked') : l10n.t('like')} $_likeCount'),
-                    ),
-                    OutlinedButton.icon(
-                      onPressed: () => _openComments(context, item),
-                      icon: const Icon(Icons.chat_bubble_outline_rounded, size: 16),
-                      label: Text('${l10n.t('comments')} $_commentCount'),
-                    ),
+      body: CustomScrollView(
+        slivers: [
+          SliverAppBar(
+            pinned: true,
+            expandedHeight: 224,
+            backgroundColor: cs.surface,
+            foregroundColor: cs.onSurface,
+            title: Text(
+              widget.type == 'achievement' && item.badge?.trim().isNotEmpty == true
+                  ? item.badge!
+                  : label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+            leading: IconButton(
+              onPressed: () {
+                // Return to the already-open MediaScreen instead of replacing it.
+                // This preserves the exact tab (news/achievements/activities) the
+                // student came from. The fallback keeps direct/deep links safe.
+                if (context.canPop()) {
+                  context.pop();
+                } else {
+                  context.go('/media?tab=$mediaTab');
+                }
+              },
+              icon: const Icon(Icons.arrow_back_rounded),
+            ),
+            flexibleSpace: FlexibleSpaceBar(
+              collapseMode: CollapseMode.parallax,
+              background: _DetailHeroCover(
+                imageUrl: images.isEmpty ? null : images.first,
+                type: widget.type,
+                contentId: item.id,
+                label: label,
+                icon: widget.type == 'news'
+                    ? Icons.article_rounded
+                    : widget.type == 'achievement'
+                        ? Icons.emoji_events_rounded
+                        : Icons.groups_rounded,
+              ),
+            ),
+          ),
+          if (images.length > 1)
+            SliverToBoxAdapter(
+              child: _Gallery(images: images.skip(1).toList()),
+            ),
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: const EdgeInsets.all(14),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    item.title,
+                    style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w900, height: 1.35),
+                  ),
+                  const SizedBox(height: 7),
+                  if (widget.type == 'activity') ...[
+                    if (item.eventAt != null)
+                      Text('${l10n.t('eventStart')}: ${_date(item.eventAt)}', style: TextStyle(fontSize: 10, color: cs.onSurfaceVariant)),
+                    const SizedBox(height: 4),
+                    Text('${l10n.t('eventEnd')}: ${item.endAt != null ? _date(item.endAt) : l10n.t('eventEndNotSet')}', style: TextStyle(fontSize: 10, color: cs.onSurfaceVariant)),
+                  ] else
+                    Text(_date(item.eventAt ?? item.createdAt), style: TextStyle(fontSize: 9.5, color: cs.onSurfaceVariant)),
+                  if (item.location?.trim().isNotEmpty == true) ...[
+                    const SizedBox(height: 5),
+                    Text(item.location!, style: TextStyle(fontSize: 10.5, color: cs.onSurfaceVariant)),
                   ],
-                ),
-              ],
+                  if (item.body?.trim().isNotEmpty == true) ...[
+                    const SizedBox(height: 14),
+                    Text(item.body!, style: const TextStyle(fontSize: 13, height: 1.75)),
+                  ],
+                  if (widget.type == 'achievement' && item.highlights.isNotEmpty) ...[
+                    const SizedBox(height: 18),
+                    Text(item.highlightsTitle?.trim().isNotEmpty == true ? item.highlightsTitle! : l10n.t('highlights'), style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w900)),
+                    const SizedBox(height: 8),
+                    ...item.highlights.map((highlight) => Padding(
+                      padding: const EdgeInsetsDirectional.only(bottom: 7),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Icon(Icons.check_circle_rounded, size: 17, color: cs.primary),
+                          const SizedBox(width: 7),
+                          Expanded(child: Text(highlight, style: const TextStyle(fontSize: 12, height: 1.55))),
+                        ],
+                      ),
+                    )),
+                  ],
+                  const SizedBox(height: 12),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      FilledButton.icon(
+                        onPressed: _busy ? null : _like,
+                        icon: Icon(_liked ? Icons.thumb_up_rounded : Icons.thumb_up_alt_outlined, size: 16),
+                        label: Text('${_liked ? l10n.t('liked') : l10n.t('like')} $_likeCount'),
+                      ),
+                      OutlinedButton.icon(
+                        onPressed: () => _openComments(context, item),
+                        icon: const Icon(Icons.chat_bubble_outline_rounded, size: 16),
+                        label: Text('${l10n.t('comments')} $_commentCount'),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
             ),
           ),
         ],

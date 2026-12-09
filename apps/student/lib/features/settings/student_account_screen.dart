@@ -7,6 +7,7 @@ import '../../data/repositories/student_repository.dart';
 import '../../core/di/app_dependencies.dart';
 import '../../shared/utils/academic_labels.dart';
 import '../../shared/widgets/action_feedback.dart';
+import '../../shared/widgets/app_feedback.dart';
 
 class StudentAccountScreen extends StatefulWidget {
   const StudentAccountScreen({super.key});
@@ -82,9 +83,7 @@ class _StudentAccountScreenState extends State<StudentAccountScreen> {
       ActionFeedback.show(context, type: ActionFeedbackType.success);
       return;
     }
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content:Text(text),backgroundColor:Theme.of(context).colorScheme.error),
-    );
+    AppFeedback.show(context, message: text, type: AppFeedbackType.error);
   }
   InputDecoration _dec(String label,IconData icon)=>InputDecoration(labelText:label,prefixIcon:Icon(icon),border:OutlineInputBorder(borderRadius:BorderRadius.circular(12)));
 

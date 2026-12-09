@@ -2,12 +2,13 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:audio_waveforms/audio_waveforms.dart';
 import 'package:audioplayers/audioplayers.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:record/record.dart';
+import 'package:go_router/go_router.dart';
 
 import '../../core/localization/app_localizations.dart';
 import '../../core/errors/error_message.dart';
@@ -16,6 +17,7 @@ import '../../core/di/app_dependencies.dart';
 import 'eino_orb.dart' show EinoMotionSession;
 import 'eino_face.dart';
 import 'eino_widgets.dart';
+import 'eino_vision_optimizer.dart';
 
 class EinoScreen extends StatefulWidget {
   const EinoScreen({
@@ -35,11 +37,14 @@ class EinoScreen extends StatefulWidget {
 class _EinoScreenState extends State<EinoScreen> {
   final _controller = TextEditingController();
   final _scroll = ScrollController();
-  final _recorder = AudioRecorder();
+  final _recorder = RecorderController();
   final _player = AudioPlayer();
   late EinoRepository _repository;
   bool _ready = false;
   bool _sending = false;
+  bool _streamHasContent = false;
+  StreamSubscription<EinoChatStreamEvent>? _chatStreamSubscription;
+  Completer<void>? _chatStreamCompleter;
   bool _recording = false;
   bool _uploading = false;
   bool _readerActive = false;
@@ -53,6 +58,7 @@ class _EinoScreenState extends State<EinoScreen> {
   final List<EinoMessage> _messages = [];
   final List<EinoConversation> _history = [];
   String? _conversationId;
+  final Set<String> _executedActionKeys = <String>{};
 
   EinoMessage? get _latestAssistantMessage {
     for (final message in _messages.reversed) {
@@ -162,6 +168,12 @@ class _EinoScreenState extends State<EinoScreen> {
 
   @override
   void dispose() {
+    final activeSubscription = _chatStreamSubscription;
+    _chatStreamSubscription = null;
+    if (activeSubscription != null) unawaited(activeSubscription.cancel());
+    final activeCompleter = _chatStreamCompleter;
+    _chatStreamCompleter = null;
+    if (activeCompleter != null && !activeCompleter.isCompleted) activeCompleter.complete();
     EinoMotionSession.markChatClosed();
     _successMoodTimer?.cancel();
     _errorMoodTimer?.cancel();
@@ -256,49 +268,140 @@ class _EinoScreenState extends State<EinoScreen> {
     await _requestAnswer(prompt);
   }
 
+  EinoMessage _assistantMessageFromResponse(EinoChatResponse response) {
+    return EinoMessage(
+      false,
+      response.message,
+      sourceTitle: response.sources.isNotEmpty ? response.sources.first.title : null,
+      sourceCitations: response.sources.map((source) {
+        final title = source.title?.trim().isNotEmpty == true ? source.title!.trim() : 'ملف أكاديمي';
+        final subject = source.subjectName?.trim().isNotEmpty == true ? ' • ${source.subjectName!.trim()}' : '';
+        final page = source.pageNumber != null ? ' • الصفحة ${source.pageNumber}' : ' • رقم الصفحة غير متاح';
+        return '$title$subject$page';
+      }).toList(growable: false),
+      actions: response.actions,
+    );
+  }
+
+  Future<void> _persistTextTurn(String prompt, String answer) async {
+    if (_conversationId == null || !await AppDependencies.instance.authStorage.isLoggedIn) return;
+    try {
+      await _repository.appendConversationMessage(conversationId: _conversationId!, user: true, content: prompt);
+      await _repository.appendConversationMessage(conversationId: _conversationId!, user: false, content: answer);
+    } catch (_) {
+      // Persistence must not discard a response already shown to the student.
+    }
+    await _loadHistory();
+  }
+
   Future<void> _requestAnswer(String prompt) async {
+    var streamedText = '';
+    var lastStreamScroll = DateTime.fromMillisecondsSinceEpoch(0);
+    int? streamedAssistantIndex;
+    EinoChatResponse? finalResponse;
+    if (mounted) setState(() => _streamHasContent = false);
     try {
       final l10n = AppLocalizations.of(context);
       final history = _messages.length > 10 ? _messages.sublist(_messages.length - 10) : List<EinoMessage>.from(_messages);
-      final historyText = history.where((m) => !m.isError && m.text != prompt).map((m) => '${m.user ? 'المستخدم' : 'إينو'}: ${m.text}').join('\n');
-      final contextPayload = ['صفحة المستخدم الحالية: ${_sourceLabel(l10n)}.', if (_conversationId == null && historyText.isNotEmpty) 'سياق المحادثة السابق:\n$historyText'].join('\n');
+      var historyText = history.where((m) => !m.isError && m.text != prompt).map((m) => '${m.user ? 'المستخدم' : 'إينو'}: ${m.text}').join('\n');
+      // Keep the app context safely below the Worker limit even when earlier
+      // turns contain long code blocks or detailed explanations.
+      if (historyText.length > 4200) historyText = historyText.substring(historyText.length - 4200);
+      final contextPayload = [
+        'صفحة المستخدم الحالية: ${_sourceLabel(l10n)}.',
+        'وقت الجهاز المحلي: ${DateTime.now().toIso8601String()}.',
+        if (historyText.isNotEmpty) 'سياق المحادثة السابق:\n$historyText',
+      ].join('\n');
+
       try {
-        final response = await _repository.chat(prompt: prompt, context: contextPayload, conversationId: _conversationId);
-        _conversationId ??= response.conversationId;
-        if (mounted) {
-          setState(() => _messages.add(EinoMessage(
-            false,
-            response.message,
-            sourceTitle: response.sources.isNotEmpty ? response.sources.first.title : null,
-            sourceCitations: response.sources.map((source) {
-              final title = source.title?.trim().isNotEmpty == true ? source.title!.trim() : 'ملف أكاديمي';
-              final subject = source.subjectName?.trim().isNotEmpty == true ? ' • ${source.subjectName!.trim()}' : '';
-              final page = source.pageNumber != null ? ' • الصفحة ${source.pageNumber}' : ' • رقم الصفحة غير متاح';
-              return '$title$subject$page';
-            }).toList(growable: false),
-          )));
-          await _loadHistory();
+        final streamCompleted = Completer<void>();
+        _chatStreamCompleter = streamCompleted;
+        _chatStreamSubscription = _repository.chatStream(
+          prompt: prompt,
+          context: contextPayload,
+          conversationId: _conversationId,
+        ).listen((event) {
+          if (event.type == 'delta' && event.text.isNotEmpty) {
+            streamedText += event.text;
+            if (mounted) {
+              setState(() {
+                _streamHasContent = true;
+                if (streamedAssistantIndex == null) {
+                  streamedAssistantIndex = _messages.length;
+                  _messages.add(EinoMessage(false, streamedText));
+                } else {
+                  _messages[streamedAssistantIndex!] = EinoMessage(false, streamedText);
+                }
+              });
+              final now = DateTime.now();
+              if (now.difference(lastStreamScroll) >= const Duration(milliseconds: 140)) {
+                lastStreamScroll = now;
+                _scrollToBottom();
+              }
+            }
+          } else if (event.type == 'done') {
+            finalResponse = event.response;
+          }
+        }, onError: (Object error, StackTrace stackTrace) {
+          if (!streamCompleted.isCompleted) streamCompleted.completeError(error, stackTrace);
+        }, onDone: () {
+          if (!streamCompleted.isCompleted) streamCompleted.complete();
+        }, cancelOnError: true);
+        await streamCompleted.future;
+        _chatStreamSubscription = null;
+        _chatStreamCompleter = null;
+        if (finalResponse == null) {
+          throw const ApiException('لم تكتمل إجابة Eino.', retryable: true);
         }
-      } catch (onlineError) {
-        if (mounted) {
-          setState(() => _messages.add(EinoMessage(
+      } catch (streamError) {
+        // Older deployed Workers do not yet expose the SSE route. Keep the
+        // established JSON endpoint as a compatibility path only for 404;
+        // never issue a second generation after a partial streamed answer.
+        final isMissingStreamRoute = streamError is ApiException && streamError.statusCode == 404 && streamedText.isEmpty;
+        if (!isMissingStreamRoute) rethrow;
+        finalResponse = await _repository.chat(
+          prompt: prompt,
+          context: contextPayload,
+          conversationId: _conversationId,
+        );
+      }
+
+      if (!mounted || finalResponse == null) return;
+      final assistantMessage = _assistantMessageFromResponse(finalResponse);
+      setState(() {
+        if (streamedAssistantIndex == null) {
+          _messages.add(assistantMessage);
+        } else if (streamedAssistantIndex! < _messages.length) {
+          _messages[streamedAssistantIndex!] = assistantMessage;
+        }
+        _streamHasContent = false;
+      });
+      await _persistTextTurn(prompt, finalResponse.message);
+    } catch (onlineError) {
+      if (mounted) {
+        // Remove an incomplete streamed bubble; the retry should use the
+        // previous complete conversation context, not a truncated assistant turn.
+        if (streamedAssistantIndex != null && streamedAssistantIndex! < _messages.length) {
+          _messages.removeAt(streamedAssistantIndex!);
+        }
+        setState(() {
+          _streamHasContent = false;
+          _messages.add(EinoMessage(
             false,
             ErrorMessage.from(context, onlineError, fallbackKey: 'einoGenericError'),
             isError: true,
             retryPrompt: prompt,
-          )));
-          _showErrorMoodBriefly();
-        }
-      }
-    } catch (e) {
-      if (mounted) {
-        setState(() => _messages.add(EinoMessage(false, ErrorMessage.from(context, e, fallbackKey: 'einoGenericError'), isError: true, retryPrompt: prompt)));
+          ));
+        });
         _showErrorMoodBriefly();
       }
     } finally {
       if (mounted) {
         final latestAssistant = _latestAssistantMessage;
-        setState(() => _sending = false);
+        setState(() {
+          _sending = false;
+          _streamHasContent = false;
+        });
         if (latestAssistant != null && !latestAssistant.isError) {
           _showSuccessMoodBriefly();
         }
@@ -355,19 +458,26 @@ class _EinoScreenState extends State<EinoScreen> {
         await _loadHistory();
       }
       if (choice == 'image') {
-        final prompt = await _askImagePrompt();
-        if (!mounted || prompt == null) return;
-        final mime = _mime(name);
-        final dataUrl = 'data:$mime;base64,${base64Encode(bytes)}';
+        final request = await _askImagePrompt();
+        if (!mounted || request == null) return;
+        final optimized = await EinoVisionOptimizer.optimize(
+          original: bytes,
+          contentType: _mime(name),
+          highDetail: request.highDetail,
+        );
+        final dataUrl = await EinoVisionOptimizer.toDataUrl(
+          bytes: optimized.bytes,
+          contentType: optimized.contentType,
+        );
         final text = await _repository.imageAnalysis(
           imageDataUrl: dataUrl,
-          prompt: prompt,
+          prompt: request.prompt,
           conversationId: _conversationId,
           attachmentName: name,
         );
         if (mounted) {
           setState(() {
-            _messages.add(EinoMessage(true, '🖼️ $name\n$prompt'));
+            _messages.add(EinoMessage(true, '🖼️ $name\n${request.prompt}'));
             _messages.add(EinoMessage(false, text));
           });
           operationSucceeded = true;
@@ -470,32 +580,84 @@ class _EinoScreenState extends State<EinoScreen> {
     }
   }
 
-  Future<String?> _askImagePrompt() async {
-    final controller = TextEditingController(text: 'حلل هذه الصورة بدقة، واقرأ النصوص والمخططات والعناصر المهمة فيها. إذا كانت أكاديمية فاشرح ما يظهر فيها دون اختلاق معلومات.');
-    final prompt = await showDialog<String>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('ماذا تريد من Eino أن تفعل بالصورة؟'),
-        content: TextField(
-          controller: controller,
-          minLines: 3,
-          maxLines: 7,
-          autofocus: true,
-          textDirection: TextDirection.rtl,
-          decoration: const InputDecoration(
-            hintText: 'مثال: اشرح السؤال الموجود في الصورة خطوة بخطوة',
-            border: OutlineInputBorder(),
+  Future<_EinoVisionPrompt?> _askImagePrompt() async {
+    final l10n = AppLocalizations.of(context);
+    final controller = TextEditingController(
+      text: 'حلل هذه الصورة بدقة، واقرأ النصوص والمخططات والعناصر المهمة فيها. إذا كانت أكاديمية فاشرح ما يظهر فيها دون اختلاق معلومات.',
+    );
+    var highDetail = false;
+    try {
+      final request = await showDialog<_EinoVisionPrompt>(
+        context: context,
+        builder: (dialogContext) => StatefulBuilder(
+          builder: (dialogContext, setDialogState) => AlertDialog(
+            title: Text(l10n.t('einoVisionDialogTitle')),
+            content: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  TextField(
+                    controller: controller,
+                    minLines: 3,
+                    maxLines: 7,
+                    autofocus: true,
+                    textDirection: TextDirection.rtl,
+                    decoration: const InputDecoration(
+                      hintText: l10n.t('einoVisionPromptHint'),
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  Text(l10n.t('einoVisionQualityLabel'), style: Theme.of(dialogContext).textTheme.titleSmall),
+                  const SizedBox(height: 7),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      ChoiceChip(
+                        label: Text(l10n.t('einoVisionQualityBalanced')),
+                        selected: !highDetail,
+                        onSelected: (_) => setDialogState(() => highDetail = false),
+                      ),
+                      ChoiceChip(
+                        label: Text(l10n.t('einoVisionQualityHighDetail')),
+                        selected: highDetail,
+                        onSelected: (_) => setDialogState(() => highDetail = true),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    l10n.t('einoVisionQualityHint'),
+                    style: Theme.of(dialogContext).textTheme.bodySmall?.copyWith(
+                      color: Theme.of(dialogContext).colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dialogContext),
+                child: Text(l10n.t('cancel')),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(
+                  dialogContext,
+                  _EinoVisionPrompt(controller.text.trim(), highDetail: highDetail),
+                ),
+                child: Text(l10n.t('einoVisionAnalyze')),
+              ),
+            ],
           ),
         ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('إلغاء')),
-          FilledButton(onPressed: () => Navigator.pop(dialogContext, controller.text.trim()), child: const Text('تحليل')),
-        ],
-      ),
-    );
-    controller.dispose();
-    if (prompt == null || prompt.trim().isEmpty) return null;
-    return prompt.trim();
+      );
+      if (request == null || request.prompt.trim().isEmpty) return null;
+      return request;
+    } finally {
+      controller.dispose();
+    }
   }
 
   String _mime(String name) {
@@ -517,21 +679,43 @@ class _EinoScreenState extends State<EinoScreen> {
     if (_sending || _uploading) return;
     if (_recording) {
       final locale = Localizations.localeOf(context).languageCode;
-      final path = await _recorder.stop();
+      String? path;
+      try {
+        path = await _recorder.stop();
+      } catch (error) {
+        if (mounted) {
+          setState(() => _messages.add(EinoMessage(
+                false,
+                ErrorMessage.from(context, error, fallbackKey: 'einoGenericError'),
+                isError: true,
+              )));
+          _showErrorMoodBriefly();
+        }
+      }
       if (mounted) setState(() => _recording = false);
-      if (path == null) return;
-      setState(() => _uploading = true);
+      _recorder.reset();
+      if (path == null || path.isEmpty) return;
+      if (mounted) setState(() => _uploading = true);
       try {
         final file = File(path);
         final language = const {'ar', 'en', 'fr'}.contains(locale) ? locale : 'ar';
-        final text = await _repository.stt(bytes: await file.readAsBytes(), filename: 'eino_recording.m4a', contentType: 'audio/mp4', language: language);
-        if (text.trim().isNotEmpty) {
+        final text = await _repository.stt(
+          bytes: await file.readAsBytes(),
+          filename: 'eino_recording.m4a',
+          contentType: 'audio/mp4',
+          language: language,
+        );
+        if (text.trim().isNotEmpty && mounted) {
           _controller.text = text.trim();
           _controller.selection = TextSelection.collapsed(offset: _controller.text.length);
         }
-      } catch (e) {
+      } catch (error) {
         if (mounted) {
-          setState(() => _messages.add(EinoMessage(false, ErrorMessage.from(context, e, fallbackKey: 'einoGenericError'), isError: true)));
+          setState(() => _messages.add(EinoMessage(
+                false,
+                ErrorMessage.from(context, error, fallbackKey: 'einoGenericError'),
+                isError: true,
+              )));
           _showErrorMoodBriefly();
         }
       } finally {
@@ -540,14 +724,43 @@ class _EinoScreenState extends State<EinoScreen> {
       }
       return;
     }
+
     _clearTransientMoods();
-    if (!await _recorder.hasPermission()) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(AppLocalizations.of(context).t('einoMicPermission'))));
-      return;
+    try {
+      await _recorder.checkPermission();
+      if (!_recorder.hasPermission) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text(AppLocalizations.of(context).t('einoMicPermission'))),
+          );
+        }
+        return;
+      }
+      final path = '${Directory.systemTemp.path}/eino_${DateTime.now().millisecondsSinceEpoch}.m4a';
+      await _recorder.record(
+        path: path,
+        recorderSettings: const RecorderSettings(
+          sampleRate: 44100,
+          bitRate: 128000,
+          androidEncoderSettings: AndroidEncoderSettings(
+            androidEncoder: AndroidEncoder.aacLc,
+          ),
+          iosEncoderSetting: IosEncoderSetting(
+            iosEncoder: IosEncoder.kAudioFormatMPEG4AAC,
+          ),
+        ),
+      );
+      if (mounted) setState(() => _recording = true);
+    } catch (error) {
+      if (mounted) {
+        setState(() => _messages.add(EinoMessage(
+              false,
+              ErrorMessage.from(context, error, fallbackKey: 'einoGenericError'),
+              isError: true,
+            )));
+        _showErrorMoodBriefly();
+      }
     }
-    final path = '${Directory.systemTemp.path}/eino_${DateTime.now().millisecondsSinceEpoch}.m4a';
-    await _recorder.start(const RecordConfig(encoder: AudioEncoder.aacLc), path: path);
-    if (mounted) setState(() => _recording = true);
   }
 
 
@@ -675,10 +888,11 @@ class _EinoScreenState extends State<EinoScreen> {
         actions: [IconButton(tooltip: l10n.t('newChat'), onPressed: _messages.isEmpty || _sending || _uploading ? null : _newChat, icon: const Icon(Icons.edit_square)), const SizedBox(width: 4)],
       ),
       body: Column(children: [
-        Expanded(child: _messages.isEmpty ? _welcome(cs, l10n) : ListView.builder(controller: _scroll, padding: const EdgeInsetsDirectional.fromSTEB(12.88, 11.04, 12.88, 22.08), itemCount: _messages.length + (_sending || _uploading ? 1 : 0), itemBuilder: (_, i) {
+        Expanded(child: _messages.isEmpty ? _welcome(cs, l10n) : ListView.builder(controller: _scroll, padding: const EdgeInsetsDirectional.fromSTEB(12.88, 11.04, 12.88, 22.08), itemCount: _messages.length + ((_uploading || (_sending && !_streamHasContent)) ? 1 : 0), itemBuilder: (_, i) {
           if (i == _messages.length) return _typingBubble(cs, uploading: _uploading);
           final message = _messages[i];
-          return EinoAnimatedEntry(key: ValueKey('${message.text}-$i'), child: _bubble(context, message));
+          // Keep message identity stable while streamed text is replaced with each delta.
+          return EinoAnimatedEntry(key: ValueKey('eino-message-$i'), child: _bubble(context, message));
         })),
         SafeArea(top: false, child: Padding(padding: const EdgeInsetsDirectional.fromSTEB(9.2, 3.68, 9.2, 9.2), child: _composer(cs, l10n))),
       ]),
@@ -942,12 +1156,114 @@ class _EinoScreenState extends State<EinoScreen> {
                         )).toList(growable: false),
                       ),
                     ),
+                  if (m.actions.isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsetsDirectional.only(start: 40, top: 8, bottom: 4),
+                      child: Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: m.actions.map((action) => _actionProposal(context, action)).toList(growable: false),
+                      ),
+                    ),
                   const SizedBox(height: 5),
                 ],
               ),
       ),
       ),
     );
+  }
+
+  String _actionTargetLabel(AppLocalizations l10n, String target) {
+    switch (target) {
+      case 'home': return l10n.t('navHome');
+      case 'schedule': return l10n.t('navSchedule');
+      case 'materials': return l10n.t('navMaterials');
+      case 'downloads': return l10n.t('downloadsTitle');
+      case 'media': return l10n.t('navMedia');
+      case 'student': return l10n.t('navStudent');
+      case 'notifications': return l10n.t('notifications');
+      case 'tools': return l10n.t('engineeringTools');
+      case 'market': return l10n.t('market');
+      case 'xp': return l10n.t('viewXp');
+      case 'more': return l10n.t('navMore');
+      case 'settings': return l10n.t('settings');
+      case 'general-chat': return l10n.t('generalChat');
+      case 'feedback': return l10n.t('feedbackReports');
+      default: return l10n.t('einoActionOpen');
+    }
+  }
+
+  String? _routeForSuggestedAction(EinoSuggestedAction action) {
+    if (action.type != 'navigate') return null;
+    const routes = <String, String>{
+      'home': '/home', 'schedule': '/schedule', 'materials': '/materials',
+      'downloads': '/downloads', 'media': '/media', 'student': '/student',
+      'notifications': '/notifications', 'tools': '/tools', 'market': '/market',
+      'xp': '/xp', 'more': '/more', 'settings': '/settings',
+      'general-chat': '/general-chat', 'feedback': '/feedback',
+    };
+    return routes[action.target];
+  }
+
+  Widget _actionProposal(BuildContext context, EinoSuggestedAction action) {
+    final l10n = AppLocalizations.of(context);
+    final cs = Theme.of(context).colorScheme;
+    final executed = _executedActionKeys.contains(action.key);
+    final label = action.type == 'navigate'
+        ? '${l10n.t('einoActionOpen')}: ${_actionTargetLabel(l10n, action.target ?? '')}'
+        : l10n.t('einoActionReadNotifications');
+    return OutlinedButton.icon(
+      onPressed: executed || _sending || _uploading ? null : () => _executeSuggestedAction(action),
+      icon: Icon(executed ? Icons.check_circle_rounded : Icons.play_arrow_rounded, size: 17),
+      label: Text(executed ? l10n.t('einoActionDone') : label),
+      style: OutlinedButton.styleFrom(
+        visualDensity: VisualDensity.compact,
+        foregroundColor: executed ? cs.onSurfaceVariant : cs.primary,
+        side: BorderSide(color: executed ? cs.outlineVariant : cs.primary.withValues(alpha: .55)),
+        padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 8),
+      ),
+    );
+  }
+
+  Future<void> _executeSuggestedAction(EinoSuggestedAction action) async {
+    if (!action.isValid || !mounted) return;
+    final l10n = AppLocalizations.of(context);
+    final isNavigation = action.type == 'navigate';
+    final route = _routeForSuggestedAction(action);
+    if (isNavigation && route == null) return;
+    final description = isNavigation
+        ? '${l10n.t('einoActionOpen')}: ${_actionTargetLabel(l10n, action.target ?? '')}'
+        : '${l10n.t('einoActionReadNotifications')}\n${l10n.t('einoActionCount', {'count': action.ids.length.toString()})}';
+    final approved = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(l10n.t('einoActionConfirmTitle')),
+        content: Text('${l10n.t('einoActionConfirmBody')}\n\n$description'),
+        actions: [
+          TextButton(onPressed: () => Navigator.of(dialogContext).pop(false), child: Text(l10n.t('cancel'))),
+          FilledButton(onPressed: () => Navigator.of(dialogContext).pop(true), child: Text(l10n.t('einoActionExecute'))),
+        ],
+      ),
+    );
+    if (approved != true || !mounted) return;
+
+    if (isNavigation) {
+      context.go(route!);
+      return;
+    }
+
+    if (action.type == 'mark_notifications_read') {
+      try {
+        await AppDependencies.instance.notifications.markRead(action.ids);
+        if (!mounted) return;
+        setState(() => _executedActionKeys.add(action.key));
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(l10n.t('einoActionDone'))));
+      } catch (e) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(ErrorMessage.from(context, e, fallbackKey: 'einoGenericError'))));
+        }
+      }
+    }
   }
 
   Widget _typingBubble(ColorScheme cs, {required bool uploading}) {
@@ -1049,11 +1365,47 @@ class _EinoScreenState extends State<EinoScreen> {
             ],
           ),
         ),
-        if (_recording)
-          Padding(padding: const EdgeInsets.only(top: 5), child: Text('جارٍ الاستماع… اضغط الميكروفون لإنهاء التسجيل وتحويله إلى نص', style: TextStyle(fontSize: 12, color: cs.primary))),
+        if (_recording) ...[
+          Padding(
+            padding: const EdgeInsets.only(top: 5),
+            child: Text(
+              'جارٍ الاستماع… اضغط الميكروفون لإنهاء التسجيل وتحويله إلى نص',
+              style: TextStyle(fontSize: 12, color: cs.primary),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsetsDirectional.fromSTEB(6, 7, 6, 2),
+            child: SizedBox(
+              height: 36,
+              width: MediaQuery.sizeOf(context).width - 48,
+              child: AudioWaveforms(
+                recorderController: _recorder,
+                size: Size(MediaQuery.sizeOf(context).width - 48, 36),
+                waveStyle: WaveStyle(
+                  waveColor: cs.primary,
+                  waveThickness: 2.2,
+                  spacing: 3,
+                  showMiddleLine: false,
+                  extendWaveform: true,
+                  waveformRenderMode: Localizations.localeOf(context).languageCode == 'ar'
+                      ? WaveformRenderMode.rtl
+                      : WaveformRenderMode.ltr,
+                ),
+              ),
+            ),
+          ),
+        ],
         if (_uploading)
           Padding(padding: const EdgeInsets.only(top: 5), child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [const SizedBox(width: 13, height: 13, child: CircularProgressIndicator(strokeWidth: 1.8)), const SizedBox(width: 8), Text('جارٍ تحويل الصوت إلى نص…', style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant))])),
       ],
     );
   }
+}
+
+
+class _EinoVisionPrompt {
+  const _EinoVisionPrompt(this.prompt, {required this.highDetail});
+
+  final String prompt;
+  final bool highDetail;
 }

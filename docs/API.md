@@ -21,7 +21,7 @@
 | Academic | `/semesters`, `/departments`, `/subjects`, `/materials`, `/schedule` | بعض المسارات محمية |
 | Progress | `/progress`, `/xp`, `/badges` | Student session |
 | Interactions | comments/replies/reactions | Student session |
-| Eino | `/eino/chat` | سياسة Eino + session/guest rules |
+| Eino | `/eino/chat`, `/eino/chat/stream` | سياسة Eino + session/guest rules؛ التدفق يستخدم SSE |
 | Admin | `/admin/*` | Staff session + permission |
 
 ## Response shape

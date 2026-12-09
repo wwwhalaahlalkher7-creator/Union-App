@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'app_haptics.dart';
+
 enum ActionFeedbackType { like, unlike, comment, reply, success }
 
 class ActionFeedback {
@@ -10,8 +12,19 @@ class ActionFeedback {
     required ActionFeedbackType type,
     Duration duration = const Duration(milliseconds: 850),
   }) {
+    switch (type) {
+      case ActionFeedbackType.like:
+      case ActionFeedbackType.comment:
+      case ActionFeedbackType.reply:
+      case ActionFeedbackType.success:
+        AppHaptics.light();
+        break;
+      case ActionFeedbackType.unlike:
+        AppHaptics.selection();
+        break;
+    }
     final overlay = Overlay.maybeOf(context);
-    if (overlay == null) return;
+    if (overlay == null || MediaQuery.maybeOf(context)?.disableAnimations == true) return;
     final theme = Theme.of(context);
     final icon = switch (type) {
       ActionFeedbackType.like => Icons.thumb_up_rounded,

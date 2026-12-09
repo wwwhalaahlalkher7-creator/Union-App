@@ -1,0 +1,54 @@
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:leo_association/shared/widgets/screen_privacy.dart';
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  testWidgets('keeps Android capture blocked until the last sensitive route exits', (tester) async {
+    const channel = MethodChannel('app.trinex/privacy');
+    final calls = <bool>[];
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'setCaptureBlocked') {
+        calls.add(call.arguments['blocked'] as bool);
+        return true;
+      }
+      return null;
+    });
+
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: ScreenPrivacy(
+          child: ScreenPrivacy(child: Text('Private content')),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.idle();
+    expect(calls, <bool>[true]);
+
+    // Releasing the nested screen must not clear the flag while the outer
+    // sensitive route remains on the navigator stack.
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: ScreenPrivacy(child: Text('Still private')),
+      ),
+    );
+    await tester.pump();
+    await tester.idle();
+    expect(calls, <bool>[true]);
+
+    await tester.pumpWidget(const MaterialApp(home: Text('Public content')));
+    await tester.pump();
+    await tester.idle();
+    expect(calls, <bool>[true, false]);
+
+    debugDefaultTargetPlatformOverride = null;
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, null);
+  });
+}

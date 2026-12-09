@@ -1,4 +1,6 @@
 import 'package:material_ui/material_ui.dart';
+import '../../design_system/app_feedback.dart';
+import '../../design_system/admin_skeletons.dart';
 
 import '../../api_service.dart';
 
@@ -63,14 +65,10 @@ class _EinoMonitorPageState extends State<EinoMonitorPage> {
     try {
       await widget.api.post('/admin/eino/materials/${Uri.encodeComponent(materialId)}/index');
       if (!mounted) { return; }
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('أُعيدت إضافة الملف إلى قائمة الفهرسة.')),
-      );
+      AdminFeedback.show(context, message: 'أُعيدت إضافة الملف إلى قائمة الفهرسة.', type: AdminFeedbackType.success);
       await _load();
     } catch (error) {
-      if (mounted) { ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('تعذرت إعادة الفهرسة: $error')),
-      ); }
+      if (mounted) { AdminFeedback.show(context, message: 'تعذرت إعادة الفهرسة: $error', type: AdminFeedbackType.error); }
     }
   }
 
@@ -149,7 +147,7 @@ class _EinoMonitorPageState extends State<EinoMonitorPage> {
             Text('تعذر تحميل بيانات مراقبة إينو: $_error'),
             Align(alignment: AlignmentDirectional.centerEnd, child: TextButton.icon(onPressed: _load, icon: const Icon(Icons.refresh), label: const Text('إعادة المحاولة'))),
           ]))),
-        if (_loading && _data.isEmpty) const Padding(padding: EdgeInsets.all(32), child: Center(child: CircularProgressIndicator())),
+        if (_loading && _data.isEmpty) const AdminListSkeleton(count: 4),
         if (!_loading && _error == null && _data.isEmpty)
           const Card(child: Padding(padding: EdgeInsets.all(16), child: Text('لم يُرجع الخادم بيانات مراقبة لهذه الفترة.'))),
         if (_data.isNotEmpty) ...[

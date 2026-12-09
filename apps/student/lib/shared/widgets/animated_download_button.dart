@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
+import 'app_haptics.dart';
+
 enum DownloadActionPhase {
   idle,
   downloading,
@@ -61,6 +63,7 @@ class _AnimatedDownloadButtonState extends State<AnimatedDownloadButton> {
   void didUpdateWidget(covariant AnimatedDownloadButton oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.phase != widget.phase) {
+      if (widget.phase == DownloadActionPhase.success) AppHaptics.success();
       _successTimer?.cancel();
       _scheduleSuccessMorphIfNeeded();
     }

@@ -1,6 +1,8 @@
 import 'package:latext/latext.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../data/repositories/eino_repository.dart';
+
 class EinoAnimatedEntry extends StatefulWidget {
   const EinoAnimatedEntry({required this.child, super.key});
   final Widget child;
@@ -276,7 +278,7 @@ String einoPlainText(String input, {bool forSpeech = false}) {
 }
 
 class EinoMessage {
-  const EinoMessage(this.user, this.text, {this.isError = false, this.retryPrompt, this.sourceTitle, this.sourceCitations = const [], this.imageBase64, this.imageContentType});
+  const EinoMessage(this.user, this.text, {this.isError = false, this.retryPrompt, this.sourceTitle, this.sourceCitations = const [], this.imageBase64, this.imageContentType, this.actions = const []});
   final bool user;
   final String text;
   final bool isError;
@@ -285,6 +287,7 @@ class EinoMessage {
   final List<String> sourceCitations;
   final String? imageBase64;
   final String? imageContentType;
+  final List<EinoSuggestedAction> actions;
 }
 
 

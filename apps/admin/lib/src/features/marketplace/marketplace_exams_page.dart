@@ -2,6 +2,8 @@ import 'dart:convert';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:material_ui/material_ui.dart';
+import '../../design_system/admin_skeletons.dart';
+import '../../design_system/app_feedback.dart';
 
 import '../../api_service.dart';
 
@@ -85,10 +87,11 @@ class _MarketplaceExamsPageState extends State<MarketplaceExamsPage> {
 
   void _message(String value, {bool bad = false}) {
     if (!mounted) { return; }
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-      content: Text(value),
-      backgroundColor: bad ? Theme.of(context).colorScheme.error : null,
-    ));
+    AdminFeedback.show(
+      context,
+      message: value,
+      type: bad ? AdminFeedbackType.error : AdminFeedbackType.success,
+    );
   }
 
   Future<void> _editRecord([Map<String, dynamic>? item]) async {
@@ -376,7 +379,7 @@ class _MarketplaceExamsPageState extends State<MarketplaceExamsPage> {
             ]),
           if (_working) const LinearProgressIndicator(),
           if (_loading && _items.isEmpty && _examIndex.isEmpty)
-            const Padding(padding: EdgeInsets.all(36), child: Center(child: CircularProgressIndicator())),
+            const AdminListSkeleton(count: 4),
           if (_error != null)
             Card(child: Padding(padding: const EdgeInsets.all(16), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text('تعذر تحميل بيانات هذه الوحدة: $_error'),

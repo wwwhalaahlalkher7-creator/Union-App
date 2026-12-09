@@ -4,6 +4,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../core/di/app_dependencies.dart';
 import '../../core/localization/app_localizations.dart';
 import '../../shared/widgets/app_card.dart';
+import '../../shared/widgets/app_network_image.dart';
 
 /// Displays only real, published marketplace entries supplied by the API.
 /// The student client never manufactures demo listings or assumes availability.
@@ -246,10 +247,12 @@ class _MarketItemCard extends StatelessWidget {
               borderRadius: BorderRadius.circular(14),
               child: AspectRatio(
                 aspectRatio: 16 / 7,
-                child: Image.network(
+                child: AppNetworkImage(
                   imageUrl,
                   fit: BoxFit.cover,
-                  errorBuilder: (_, _, _) => _imagePlaceholder(colors),
+                  maxCacheWidth: 2048,
+                  placeholderBuilder: (_) => _imageLoadingPlaceholder(colors),
+                  errorBuilder: (_) => _imageLoadingPlaceholder(colors),
                 ),
               ),
             )
@@ -291,6 +294,13 @@ class _MarketItemCard extends StatelessWidget {
       ),
     );
   }
+
+  Widget _imageLoadingPlaceholder(ColorScheme colors) => ColoredBox(
+        color: colors.primaryContainer.withValues(alpha: .5),
+        child: Center(
+          child: Icon(Icons.handyman_rounded, size: 34, color: colors.primary),
+        ),
+      );
 
   Widget _imagePlaceholder(ColorScheme colors) => Container(
         height: 88,

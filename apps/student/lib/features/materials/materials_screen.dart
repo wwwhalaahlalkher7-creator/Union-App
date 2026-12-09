@@ -24,6 +24,8 @@ import '../../shared/widgets/login_required_card.dart';
 import '../../shared/widgets/animated_download_button.dart';
 import '../../shared/widgets/app_state_view.dart';
 import '../../shared/widgets/responsive_content.dart';
+import '../../shared/widgets/list_skeleton.dart';
+import '../../shared/widgets/app_feedback.dart';
 
 part 'material_row.dart';
 part 'pdf_material_viewer.dart';
@@ -209,9 +211,7 @@ class _MaterialsScreenState extends State<MaterialsScreen> {
 
     if ((material.mimeType ?? '').toLowerCase() != 'application/pdf') {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(l10n.t('notPdf'))),
-        );
+        AppFeedback.show(context, message: l10n.t('notPdf'), type: AppFeedbackType.warning);
       }
       return;
     }
@@ -227,9 +227,7 @@ class _MaterialsScreenState extends State<MaterialsScreen> {
           final oldCopyValid = await _downloadStore.isValidPdfFile(downloaded.file);
           if (!mounted) return;
           if (oldCopyValid) {
-            ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(content: Text(l10n.t('downloadUsingOlderCopy'))),
-            );
+            AppFeedback.show(context, message: l10n.t('downloadUsingOlderCopy'), type: AppFeedbackType.warning);
             await _openMaterial(material, allowOutdatedLocalCopy: true);
           }
         }
@@ -241,9 +239,7 @@ class _MaterialsScreenState extends State<MaterialsScreen> {
       final url = material.url?.trim();
       if (!hasLocalFile && (url == null || url.isEmpty)) {
         if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text(l10n.t('openMaterialUnavailable'))),
-          );
+          AppFeedback.show(context, message: l10n.t('openMaterialUnavailable'), type: AppFeedbackType.warning);
         }
         return;
       }
@@ -251,9 +247,7 @@ class _MaterialsScreenState extends State<MaterialsScreen> {
       final token = await AppDependencies.instance.authStorage.accessToken;
       if (!hasLocalFile && (token == null || token.isEmpty)) {
         if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text(l10n.t('loginToOpenMaterial'))),
-          );
+          AppFeedback.show(context, message: l10n.t('loginToOpenMaterial'), type: AppFeedbackType.info);
         }
         return;
       }
@@ -293,9 +287,7 @@ class _MaterialsScreenState extends State<MaterialsScreen> {
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(ErrorMessage.from(context, e, fallbackKey: 'openMaterialFailed'))),
-        );
+        AppFeedback.show(context, message: ErrorMessage.from(context, e, fallbackKey: 'openMaterialFailed'), type: AppFeedbackType.error);
       }
     }
   }
@@ -303,7 +295,7 @@ class _MaterialsScreenState extends State<MaterialsScreen> {
   Future<void> _openExam(MaterialItem exam, {bool allowOutdatedLocalCopy = false}) async {
     final l10n = AppLocalizations.of(context);
     if ((exam.mimeType ?? '').toLowerCase() != 'application/pdf') {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(l10n.t('notPdf'))));
+      if (mounted) AppFeedback.show(context, message: l10n.t('notPdf'), type: AppFeedbackType.warning);
       return;
     }
 
@@ -317,9 +309,7 @@ class _MaterialsScreenState extends State<MaterialsScreen> {
         final oldCopyValid = await _downloadStore.isValidPdfFile(downloaded.file);
         if (!mounted) return;
         if (oldCopyValid) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text(l10n.t('downloadUsingOlderCopy'))),
-          );
+          AppFeedback.show(context, message: l10n.t('downloadUsingOlderCopy'), type: AppFeedbackType.warning);
           await _openExam(exam, allowOutdatedLocalCopy: true);
         }
       }
@@ -330,7 +320,7 @@ class _MaterialsScreenState extends State<MaterialsScreen> {
         await _downloadStore.isValidPdfFile(localFile);
     final token = await AppDependencies.instance.authStorage.accessToken;
     if (!hasLocalFile && (token == null || token.isEmpty)) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(l10n.t('loginToOpenMaterial'))));
+      if (mounted) AppFeedback.show(context, message: l10n.t('loginToOpenMaterial'), type: AppFeedbackType.info);
       return;
     }
     if (!mounted) return;
@@ -406,9 +396,7 @@ class _MaterialsScreenState extends State<MaterialsScreen> {
     }).toList();
 
     if (pending.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(l10n.t('batchDownloadCurrent'))),
-      );
+      AppFeedback.show(context, message: l10n.t('batchDownloadCurrent'), type: AppFeedbackType.info);
       return;
     }
 
@@ -506,9 +494,7 @@ class _MaterialsScreenState extends State<MaterialsScreen> {
     if (!mounted) return;
     if (wifiOnly && !connectedToWifi) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(l10n.t('batchDownloadWifiBlocked'))),
-        );
+        AppFeedback.show(context, message: l10n.t('batchDownloadWifiBlocked'), type: AppFeedbackType.warning);
       }
       return;
     }
@@ -540,8 +526,10 @@ class _MaterialsScreenState extends State<MaterialsScreen> {
     } finally {
       if (mounted) {
         setState(() => _batchDownloading = false);
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(l10n.t('batchDownloadComplete', {'success': '$succeeded', 'failed': '$failed'}))),
+        AppFeedback.show(
+          context,
+          message: l10n.t('batchDownloadComplete', {'success': '$succeeded', 'failed': '$failed'}),
+          type: failed == 0 ? AppFeedbackType.success : AppFeedbackType.warning,
         );
       }
     }
@@ -780,7 +768,7 @@ class _MaterialsScreenState extends State<MaterialsScreen> {
         final message = saved.savedToPublicDownloads
             ? l10n.t('downloadSavedPublic', {'name': material.name})
             : l10n.t('downloadSavedOffline', {'name': material.name});
-        if (messenger.mounted) messenger.showSnackBar(SnackBar(content: Text(message)));
+        if (messenger.mounted) AppFeedback.show(context, message: message, type: AppFeedbackType.success);
       }
     } catch (e) {
       if (!mounted) return;
@@ -805,7 +793,7 @@ class _MaterialsScreenState extends State<MaterialsScreen> {
             : e.toString().replaceFirst('Exception: ', '').isNotEmpty
                 ? e.toString().replaceFirst('Exception: ', '')
                 : l10n.t('downloadFailed');
-        messenger.showSnackBar(SnackBar(content: Text(message)));
+        AppFeedback.show(context, message: message, type: AppFeedbackType.error);
       }
     } finally {
       client.close();
@@ -838,9 +826,18 @@ class _MaterialsScreenState extends State<MaterialsScreen> {
         child: FutureBuilder<List<MaterialItem>>(
         future: _examMode ? (_examFuture ??= AppDependencies.instance.materials.exams(semesterId: _semesterId, subjectId: widget.initialSubjectId)) : _future,
         builder: (context, snapshot) {
-          if (snapshot.connectionState ==
-              ConnectionState.waiting) {
-            return const AppStateView.loading();
+          if (snapshot.connectionState == ConnectionState.waiting) {
+            return ListView(
+              physics: const AlwaysScrollableScrollPhysics(),
+              padding: const EdgeInsetsDirectional.fromSTEB(14, 14, 14, 30),
+              children: const [
+                ShimmerBox(width: 150, height: 20),
+                SizedBox(height: 8),
+                ShimmerBox(width: double.infinity, height: 11),
+                SizedBox(height: 16),
+                MaterialRowSkeleton(count: 4),
+              ],
+            );
           }
 
           if (snapshot.hasError) {

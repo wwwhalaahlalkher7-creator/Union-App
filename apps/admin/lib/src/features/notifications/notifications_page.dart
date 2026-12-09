@@ -1,6 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../api_service.dart';
+import '../../design_system/admin_skeletons.dart';
+import '../../design_system/app_feedback.dart';
 
 const Set<String> _academicNotificationContentTypes = {'schedule', 'material'};
 
@@ -164,19 +166,19 @@ class _NotificationsPageState extends State<NotificationsPage> {
       final scheduledForFuture = publishAt != null && publishAt.isAfter(DateTime.now());
       final remainsAcademicDraft = item?['status'] == 'draft' &&
           _academicNotificationContentTypes.contains(item?['content_type']?.toString());
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        content: Text(id == null || id.isEmpty
+      AdminFeedback.show(
+        context,
+        message: id == null || id.isEmpty
             ? (scheduledForFuture ? 'تمت جدولة الإشعار لموعده المحدد.' : 'تم نشر الإشعار.')
             : remainsAcademicDraft
                 ? 'تم حفظ مسودة التحديث الأكاديمي؛ اعتمدها عند جاهزيتها.'
-                : (scheduledForFuture ? 'تم تحديث موعد الإشعار المجدول.' : 'تم حفظ تعديلات الإشعار.')),
-      ));
+                : (scheduledForFuture ? 'تم تحديث موعد الإشعار المجدول.' : 'تم حفظ تعديلات الإشعار.'),
+        type: AdminFeedbackType.success,
+      );
       await _load();
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('تعذر حفظ الإشعار: $e')),
-        );
+        AdminFeedback.show(context, message: 'تعذر حفظ الإشعار: $e', type: AdminFeedbackType.error);
       }
     }
   }
@@ -208,15 +210,11 @@ class _NotificationsPageState extends State<NotificationsPage> {
     try {
       await widget.api.delete('/admin/announcements/$id');
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('تم حذف الإشعار.')),
-      );
+      AdminFeedback.show(context, message: 'تم حذف الإشعار.', type: AdminFeedbackType.success);
       await _load();
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('تعذر حذف الإشعار: $e')),
-        );
+        AdminFeedback.show(context, message: 'تعذر حذف الإشعار: $e', type: AdminFeedbackType.error);
       }
     } finally {
       if (mounted) setState(() => _deleting.remove(id));
@@ -269,17 +267,15 @@ class _NotificationsPageState extends State<NotificationsPage> {
           ? Map<String, dynamic>.from(result['data'] as Map)
           : result;
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        content: Text(
-          'تم تجهيز الإشعار. المستهدفون: ${data['targets'] ?? '—'}، الجدد: ${data['newTargets'] ?? '—'}.',
-        ),
-      ));
+      AdminFeedback.show(
+        context,
+        message: 'تم تجهيز الإشعار. المستهدفون: ${data['targets'] ?? '—'}، الجدد: ${data['newTargets'] ?? '—'}.',
+        type: AdminFeedbackType.success,
+      );
       await _load();
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('تعذر تجهيز الإشعار للإرسال: $e')),
-        );
+        AdminFeedback.show(context, message: 'تعذر تجهيز الإشعار للإرسال: $e', type: AdminFeedbackType.error);
       }
     } finally {
       if (mounted) setState(() => _sending.remove(id));
@@ -295,8 +291,10 @@ class _NotificationsPageState extends State<NotificationsPage> {
     final future = publishAt != null && publishAt.isAfter(DateTime.now());
     final expired = expiresAt != null && !expiresAt.isAfter(DateTime.now());
     if (expired) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('انتهت صلاحية هذا الإشعار؛ عدّل موعد الانتهاء أولًا.')),
+      AdminFeedback.show(
+        context,
+        message: 'انتهت صلاحية هذا الإشعار؛ عدّل موعد الانتهاء أولًا.',
+        type: AdminFeedbackType.warning,
       );
       return;
     }
@@ -323,15 +321,15 @@ class _NotificationsPageState extends State<NotificationsPage> {
         await widget.api.post('/admin/notifications/send', body: {'announcementId': id});
       }
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        content: Text(future ? 'تم اعتماد الإشعار وجدولته.' : 'تم اعتماد الإشعار وتجهيزه للإرسال.'),
-      ));
+      AdminFeedback.show(
+        context,
+        message: future ? 'تم اعتماد الإشعار وجدولته.' : 'تم اعتماد الإشعار وتجهيزه للإرسال.',
+        type: AdminFeedbackType.success,
+      );
       await _load();
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('تعذر اعتماد الإشعار الأكاديمي: $e')),
-        );
+        AdminFeedback.show(context, message: 'تعذر اعتماد الإشعار الأكاديمي: $e', type: AdminFeedbackType.error);
       }
     } finally {
       if (mounted) setState(() => _sending.remove(id));
@@ -409,7 +407,7 @@ class _NotificationsPageState extends State<NotificationsPage> {
           ]),
           const SizedBox(height: 10),
           if (_loading && _items.isEmpty)
-            const Padding(padding: EdgeInsets.all(36), child: Center(child: CircularProgressIndicator())),
+            const Padding(padding: EdgeInsets.only(top: 10), child: AdminListSkeleton(count: 3)),
           if (_error != null)
             Card(child: Padding(padding: const EdgeInsets.all(16), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text('تعذر تحميل الإشعارات: $_error'),
@@ -691,15 +689,15 @@ class _AnnouncementEditorState extends State<_AnnouncementEditor> {
     final publishAt = _optionalIsoDate(_publishAt.text);
     final expiresAt = _optionalIsoDate(_expiresAt.text);
     if (_publishAt.text.trim().isNotEmpty && publishAt == null) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تاريخ النشر غير صالح.')));
+      AdminFeedback.show(context, message: 'تاريخ النشر غير صالح.', type: AdminFeedbackType.warning);
       return;
     }
     if (_expiresAt.text.trim().isNotEmpty && expiresAt == null) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تاريخ الانتهاء غير صالح.')));
+      AdminFeedback.show(context, message: 'تاريخ الانتهاء غير صالح.', type: AdminFeedbackType.warning);
       return;
     }
     if (publishAt != null && expiresAt != null && !DateTime.parse(expiresAt).isAfter(DateTime.parse(publishAt))) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تاريخ الانتهاء يجب أن يأتي بعد موعد النشر.')));
+      AdminFeedback.show(context, message: 'تاريخ الانتهاء يجب أن يأتي بعد موعد النشر.', type: AdminFeedbackType.warning);
       return;
     }
 

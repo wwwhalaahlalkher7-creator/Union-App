@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/theme/design_tokens.dart';
+import 'app_haptics.dart';
 
 /// Shared surface primitive used throughout the app.
 ///
@@ -14,6 +15,7 @@ class AppCard extends StatefulWidget {
     this.margin,
     this.semanticLabel,
     this.borderColor,
+    this.hapticOnTap = false,
     super.key,
   });
 
@@ -23,6 +25,7 @@ class AppCard extends StatefulWidget {
   final EdgeInsetsGeometry? margin;
   final String? semanticLabel;
   final Color? borderColor;
+  final bool hapticOnTap;
 
   @override
   State<AppCard> createState() => _AppCardState();
@@ -33,6 +36,7 @@ class _AppCardState extends State<AppCard> {
 
   @override
   Widget build(BuildContext context) {
+    final reduceMotion = MediaQuery.of(context).disableAnimations;
     final card = Card(
       margin: widget.margin ?? EdgeInsets.zero,
       clipBehavior: Clip.antiAlias,
@@ -57,12 +61,15 @@ class _AppCardState extends State<AppCard> {
       label: widget.semanticLabel,
       child: AnimatedScale(
         scale: _pressed ? .985 : 1,
-        duration: DesignTokens.fast,
+        duration: reduceMotion ? Duration.zero : DesignTokens.fast,
         curve: Curves.easeOut,
         child: Material(
           color: Colors.transparent,
           child: InkWell(
-            onTap: widget.onTap,
+            onTap: () {
+              if (widget.hapticOnTap) AppHaptics.selection();
+              widget.onTap?.call();
+            },
             onHighlightChanged: (value) {
               if (mounted) setState(() => _pressed = value);
             },

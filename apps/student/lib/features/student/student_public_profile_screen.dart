@@ -3,6 +3,7 @@ import '../../core/di/app_dependencies.dart';
 import '../../core/localization/app_localizations.dart';
 import '../../shared/widgets/app_card.dart';
 import '../../shared/widgets/app_state_view.dart';
+import '../../shared/widgets/list_skeleton.dart';
 
 /// Public profile exposes only fields explicitly allowed by the API.
 /// Email, student number, and account/authentication details are never rendered.
@@ -40,7 +41,14 @@ class _StudentPublicProfileScreenState extends State<StudentPublicProfileScreen>
         future: _future,
         builder: (context, snapshot) {
           if (snapshot.connectionState == ConnectionState.waiting) {
-            return const AppStateView.loading();
+            return const ListView(
+              padding: EdgeInsets.all(16),
+              children: [
+                ProfileHeaderSkeleton(),
+                SizedBox(height: 12),
+                ContentCardSkeleton(withImage: false),
+              ],
+            );
           }
           if (snapshot.hasError || !snapshot.hasData) {
             return AppStateView.error(

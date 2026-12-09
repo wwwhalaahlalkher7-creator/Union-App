@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import '../../design_system/app_feedback.dart';
 
 import '../../api_service.dart';
 import '../../session_store.dart';
@@ -106,14 +107,10 @@ class _AccountPageState extends State<AccountPage> {
         _email = updatedEmail;
       });
       widget.onDisplayNameChanged?.call(updatedName);
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('تم تحديث بيانات الحساب بنجاح.')),
-      );
+      AdminFeedback.show(context, message: 'تم تحديث بيانات الحساب بنجاح.', type: AdminFeedbackType.success);
     } catch (error) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('تعذر تحديث البيانات: $error')),
-        );
+        AdminFeedback.show(context, message: 'تعذر تحديث البيانات: $error', type: AdminFeedbackType.error);
       }
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -130,9 +127,9 @@ class _AccountPageState extends State<AccountPage> {
       });
       _current.clear(); _next.clear(); _confirm.clear();
       if (!mounted) { return; }
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تم تغيير كلمة المرور. أُبطلت الجلسات الأخرى لهذا الحساب.')));
+      AdminFeedback.show(context, message: 'تم تغيير كلمة المرور. أُبطلت الجلسات الأخرى لهذا الحساب.', type: AdminFeedbackType.success);
     } catch (e) {
-      if (mounted) { ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('تعذر تغيير كلمة المرور: $e'))); }
+      if (mounted) { AdminFeedback.show(context, message: 'تعذر تغيير كلمة المرور: $e', type: AdminFeedbackType.error); }
     } finally { if (mounted) { setState(() => _busy = false); } }
   }
 

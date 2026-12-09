@@ -1,8 +1,11 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'api_service.dart';
 import 'session_store.dart';
 import 'admin_permissions.dart';
 import 'admin_section.dart';
+import 'navigation_visibility_policy.dart';
 import 'design_system/trinex_theme.dart';
 import 'features/moderation/feedback_reports_page.dart';
 import 'features/security/eino_monitor_page.dart';
@@ -29,6 +32,8 @@ class _AdminShellState extends State<AdminShell> {
   AdminSession? _session;
   bool _checkingSession = true;
   AdminSection _section = AdminSection.overview;
+  bool _compactNavigationHidden = false;
+  Timer? _compactNavigationIdleTimer;
 
   List<AdminSection> _visibleSections(String role) => AdminSection.values
       .where((section) => section != AdminSection.exams && AdminPermissions.canSee(role, section))
@@ -51,12 +56,71 @@ class _AdminShellState extends State<AdminShell> {
     });
   }
 
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (MediaQuery.viewInsetsOf(context).bottom > 0 && _compactNavigationHidden) {
+      _compactNavigationHidden = false;
+      _compactNavigationIdleTimer?.cancel();
+    }
+  }
+
+  bool _handleCompactUserScroll(
+    UserScrollNotification notification, {
+    required bool compactLayout,
+  }) {
+    if (notification.depth != 0 ||
+        notification.metrics.axis != Axis.vertical ||
+        !compactLayout ||
+        MediaQuery.viewInsetsOf(context).bottom > 0) {
+      _compactNavigationIdleTimer?.cancel();
+      return false;
+    }
+
+    if (notification.direction == ScrollDirection.idle) {
+      _compactNavigationIdleTimer?.cancel();
+      if (_compactNavigationHidden) {
+        _compactNavigationIdleTimer = Timer(const Duration(milliseconds: 900), () {
+          if (mounted && _compactNavigationHidden) {
+            setState(() => _compactNavigationHidden = false);
+          }
+        });
+      }
+    } else {
+      _compactNavigationIdleTimer?.cancel();
+      if (shouldHideCompactNavigation(
+            direction: notification.direction,
+            pixels: notification.metrics.pixels,
+            keyboardVisible: false,
+            compactLayout: compactLayout,
+          ) &&
+          !_compactNavigationHidden) {
+        setState(() => _compactNavigationHidden = true);
+      } else if (notification.direction == ScrollDirection.forward &&
+          _compactNavigationHidden) {
+        setState(() => _compactNavigationHidden = false);
+      }
+    }
+
+    if (notification.metrics.pixels <= 16 && _compactNavigationHidden) {
+      _compactNavigationIdleTimer?.cancel();
+      setState(() => _compactNavigationHidden = false);
+    }
+    return false;
+  }
+
   Future<void> _signOut() async {
     await widget.api.logout();
     if (!mounted) {
       return;
     }
     setState(() => _session = null);
+  }
+
+  @override
+  void dispose() {
+    _compactNavigationIdleTimer?.cancel();
+    super.dispose();
   }
 
   @override
@@ -73,6 +137,7 @@ class _AdminShellState extends State<AdminShell> {
 
     final visibleSections = _visibleSections(_session!.role);
     if (!AdminPermissions.canSee(_session!.role, _section)) { _section = AdminSection.overview; }
+    final reduceMotion = MediaQuery.of(context).disableAnimations;
 
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -85,7 +150,7 @@ class _AdminShellState extends State<AdminShell> {
                 SizedBox(width: TrinexMetrics.navigationPanelWidth, child: _NavigationRailPanel(
                   selected: _section,
                   sections: visibleSections,
-                  onSelect: (section) => setState(() => _section = section),
+                  onSelect: (section) => setState(() { _section = section; _compactNavigationHidden = false; _compactNavigationIdleTimer?.cancel(); }),
                   session: _session!,
                   onSignOut: _signOut,
                 )),
@@ -113,7 +178,7 @@ class _AdminShellState extends State<AdminShell> {
                 selected: _section,
                 sections: visibleSections,
                 onSelect: (section) {
-                  setState(() => _section = section);
+                  setState(() { _section = section; _compactNavigationHidden = false; _compactNavigationIdleTimer?.cancel(); });
                   Navigator.of(context).pop();
                 },
                 session: _session!,
@@ -121,12 +186,33 @@ class _AdminShellState extends State<AdminShell> {
               ),
             ),
           ),
-          body: _pageFrame(_buildPage()),
-          bottomNavigationBar: isCompact ? _CompactBottomBar(
-            selected: _section,
-            sections: _compactSections(visibleSections),
-            onSelect: (section) => setState(() => _section = section),
-          ) : null,
+          body: NotificationListener<UserScrollNotification>(
+            onNotification: (notification) => _handleCompactUserScroll(
+              notification,
+              compactLayout: isCompact,
+            ),
+            child: _pageFrame(_buildPage()),
+          ),
+          bottomNavigationBar: isCompact
+              ? AnimatedSize(
+                  duration: reduceMotion
+                      ? Duration.zero
+                      : const Duration(milliseconds: 220),
+                  curve: Curves.easeOutCubic,
+                  alignment: Alignment.topCenter,
+                  child: _compactNavigationHidden
+                      ? const SizedBox.shrink()
+                      : _CompactBottomBar(
+                          selected: _section,
+                          sections: _compactSections(visibleSections),
+                          onSelect: (section) => setState(() {
+                            _section = section;
+                            _compactNavigationHidden = false;
+                            _compactNavigationIdleTimer?.cancel();
+                          }),
+                        ),
+                )
+              : null,
         );
       },
     );
@@ -156,7 +242,7 @@ class _AdminShellState extends State<AdminShell> {
         return DashboardPage(
           api: widget.api,
           session: _session!,
-          onNavigate: (section) => setState(() => _section = section),
+          onNavigate: (section) => setState(() { _section = section; _compactNavigationHidden = false; _compactNavigationIdleTimer?.cancel(); }),
           visibleSections: _visibleSections(_session!.role),
         );
       case AdminSection.feedbackInbox:
@@ -172,13 +258,13 @@ class _AdminShellState extends State<AdminShell> {
       case AdminSection.staff:
         return StaffPage(api: widget.api, currentRole: _session!.role);
       case AdminSection.materials:
-        return AcademicPage(api: widget.api, initialTab: 1, onOpenExams: () => setState(() => _section = AdminSection.exams));
+        return AcademicPage(api: widget.api, initialTab: 1, onOpenExams: () => setState(() { _section = AdminSection.exams; _compactNavigationHidden = false; }));
       case AdminSection.schedule:
         return AcademicPage(api: widget.api, initialTab: 2);
       case AdminSection.market:
         return MarketplaceExamsPage(api: widget.api, initialTab: 'market');
       case AdminSection.exams:
-        return MarketplaceExamsPage(api: widget.api, initialTab: 'exams', onBackToMaterials: () => setState(() => _section = AdminSection.materials));
+        return MarketplaceExamsPage(api: widget.api, initialTab: 'exams', onBackToMaterials: () => setState(() { _section = AdminSection.materials; _compactNavigationHidden = false; }));
       case AdminSection.security:
         return SecurityPage(api: widget.api);
       case AdminSection.settings:

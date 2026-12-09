@@ -1,6 +1,8 @@
 import 'dart:convert';
 import 'package:material_ui/material_ui.dart';
 import '../../api_service.dart';
+import '../../design_system/admin_skeletons.dart';
+import '../../design_system/app_feedback.dart';
 
 class SettingsPage extends StatefulWidget {
   const SettingsPage({super.key, required this.api});
@@ -56,10 +58,10 @@ class _SettingsPageState extends State<SettingsPage> {
     try {
       await widget.api.put('/admin/settings/${Uri.encodeComponent(result['key'] as String)}', body: result);
       if (!mounted) { return; }
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تم حفظ الإعداد.')));
+      AdminFeedback.show(context, message: 'تم حفظ الإعداد.', type: AdminFeedbackType.success);
       await _load();
     } catch (e) {
-      if (mounted) { ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('تعذر حفظ الإعداد: $e'))); }
+      if (mounted) { AdminFeedback.show(context, message: 'تعذر حفظ الإعداد: $e', type: AdminFeedbackType.error); }
     }
   }
 
@@ -70,7 +72,8 @@ class _SettingsPageState extends State<SettingsPage> {
     const Card(child: Padding(padding: EdgeInsets.all(12), child: Row(children: [Icon(Icons.warning_amber_outlined), SizedBox(width: 10), Expanded(child: Text('القيم تُحفظ بصيغة JSON. تغيير مفتاح يستخدمه الموقع قد يؤثر على واجهته أيضًا؛ احتفظ بنسخة من القيمة السابقة قبل تعديل إعداد مهم.'))]))),
     const SizedBox(height: 12),
     Align(alignment: AlignmentDirectional.centerEnd, child: FilledButton.icon(onPressed: () => _edit(null), icon: const Icon(Icons.add), label: const Text('إضافة إعداد'))),
-    if (_loading && _items.isEmpty) const Padding(padding: EdgeInsets.all(30), child: Center(child: CircularProgressIndicator())),
+    if (_loading && _items.isEmpty) const AdminListSkeleton(count: 4),
+    if (_loading && _items.isNotEmpty) const LinearProgressIndicator(),
     if (_error != null) Card(child: Padding(padding: const EdgeInsets.all(16), child: Text('تعذر تحميل الإعدادات: $_error'))),
     if (!_loading && _error == null && _items.isEmpty) const Card(child: Padding(padding: EdgeInsets.all(20), child: Text('لا توجد إعدادات مسجلة.'))),
     for (final item in _items) Card(child: ListTile(

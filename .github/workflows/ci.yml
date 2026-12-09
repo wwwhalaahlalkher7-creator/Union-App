@@ -294,6 +294,7 @@ jobs:
           python3 ci/drive_library_reconciliation_check.py
           python3 ci/study_tutorial_trigger_check.py
           python3 ci/eino_orb_motion_check.py
+          python3 ci/four_packages_integration_check.py
 
       # Dependabot PRs do not receive repository signing secrets. Keep analysis/tests
       # running above, but never require or expose production signing credentials there.
@@ -374,6 +375,30 @@ jobs:
           path: apps/student/build/ci-artifacts/TRINEX AAB.zip
           if-no-files-found: error
 
+      # Pull requests do not receive production signing secrets. Build a debug APK
+      # so native plugin integration is still compiled and packaged by GitHub Actions.
+      - name: Build unsigned student debug APK for pull requests
+        if: github.event_name == 'pull_request'
+        run: flutter build apk --debug
+
+      - name: Upload student debug APK
+        if: github.event_name == 'pull_request'
+        uses: actions/upload-artifact@v7
+        with:
+          name: TRINEX student debug APK-${{ github.sha }}
+          path: apps/student/build/app/outputs/flutter-apk/app-debug.apk
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload resolved student lockfile
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: student-pubspec-lock-${{ github.sha }}
+          path: apps/student/pubspec.lock
+          if-no-files-found: warn
+          retention-days: 14
+
   backend:
     name: Backend Validate & Deploy
     needs: changes
@@ -419,6 +444,8 @@ jobs:
           python3 ci/exam_bulk_upload_check.py
           node ci/eino_provider_matrix_check.mjs
           node ci/eino_quality_budget_check.mjs
+          node ci/eino_app_guide_actions_test.mjs
+          node ci/eino_streaming_contract_test.mjs
           python3 ci/eino_fts_migration_check.py
           node ci/eino_upload_queue_integration_test.mjs
           node ci/eino_pdf_pipeline_integration_test.mjs

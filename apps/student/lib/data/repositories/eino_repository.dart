@@ -1,9 +1,90 @@
+import 'dart:async';
+import 'dart:convert';
+
 import '../../core/network/api_client.dart';
 
 class EinoRepository {
   EinoRepository(this._client);
 
   final ApiClient _client;
+
+  /// Incremental chat response over SSE. Each delta is plain visible text;
+  /// the final event carries the authoritative sanitized message and actions.
+  Stream<EinoChatStreamEvent> chatStream({required String prompt, String context = '', String? conversationId}) async* {
+    final chunks = await _client.postSseJson('/api/v1/eino/chat/stream', body: {
+      'message': prompt,
+      'stream': true,
+      if (context.trim().isNotEmpty) 'context': context,
+      if (conversationId != null && conversationId.trim().isNotEmpty) 'conversationId': conversationId,
+    });
+    var buffer = '';
+    var completed = false;
+
+    EinoChatStreamEvent? decodeRecord(String record) {
+      var eventName = 'message';
+      final dataLines = <String>[];
+      for (final line in record.split('\n')) {
+        if (line.startsWith('event:')) eventName = line.substring(6).trim();
+        else if (line.startsWith('data:')) dataLines.add(line.substring(5).trimLeft());
+      }
+      if (dataLines.isEmpty) return null;
+      final raw = dataLines.join('\n');
+      dynamic decoded;
+      try { decoded = jsonDecode(raw); } catch (_) { return null; }
+      final data = decoded is Map ? Map<String, dynamic>.from(decoded) : <String, dynamic>{};
+      switch (eventName) {
+        case 'start':
+          return EinoChatStreamEvent(type: 'start', provider: data['provider']?.toString(), model: data['model']?.toString());
+        case 'delta':
+          final text = data['text']?.toString() ?? '';
+          return text.isEmpty ? null : EinoChatStreamEvent(type: 'delta', text: text);
+        case 'done':
+          final message = data['message']?.toString() ?? '';
+          final response = EinoChatResponse(
+            message,
+            data['conversationId']?.toString(),
+            sources: data['sources'] is List
+                ? (data['sources'] as List).whereType<Map>().map((value) => EinoSource.fromJson(Map<String, dynamic>.from(value))).toList(growable: false)
+                : const [],
+            grounded: data['grounding'] is Map,
+            actions: data['actions'] is List
+                ? (data['actions'] as List).whereType<Map>().map((value) => EinoSuggestedAction.fromJson(Map<String, dynamic>.from(value))).where((action) => action.isValid).toList(growable: false)
+                : const [],
+          );
+          return EinoChatStreamEvent(type: 'done', response: response, provider: data['provider']?.toString(), model: data['model']?.toString());
+        case 'error':
+          throw ApiException(
+            data['message']?.toString() ?? 'انقطع تدفق إجابة Eino. أعد المحاولة.',
+            code: data['code']?.toString(),
+            retryable: data['retryable'] == true,
+          );
+        default:
+          return null;
+      }
+    }
+
+    await for (final chunk in chunks) {
+      buffer += chunk.replaceAll('\r\n', '\n');
+      int boundary;
+      while ((boundary = buffer.indexOf('\n\n')) >= 0) {
+        final record = buffer.substring(0, boundary);
+        buffer = buffer.substring(boundary + 2);
+        final event = decodeRecord(record);
+        if (event != null) {
+          if (event.type == 'done') completed = true;
+          yield event;
+        }
+      }
+    }
+    if (buffer.trim().isNotEmpty) {
+      final event = decodeRecord(buffer);
+      if (event != null) {
+        if (event.type == 'done') completed = true;
+        yield event;
+      }
+    }
+    if (!completed) throw const ApiException('انتهى اتصال Eino قبل اكتمال الإجابة.', retryable: true);
+  }
 
   Future<EinoChatResponse> chat({required String prompt, String context = '', String? conversationId}) async {
     final json = await _client.postJson('/api/v1/eino/chat', body: {
@@ -18,6 +99,9 @@ class EinoRepository {
         data['conversationId']?.toString(),
         sources: data['sources'] is List ? (data['sources'] as List).whereType<Map>().map((v) => EinoSource.fromJson(Map<String, dynamic>.from(v))).toList(growable: false) : const [],
         grounded: data['grounding'] is Map,
+        actions: data['actions'] is List
+            ? (data['actions'] as List).whereType<Map>().map((value) => EinoSuggestedAction.fromJson(Map<String, dynamic>.from(value))).where((action) => action.isValid).toList(growable: false)
+            : const [],
       );
     }
     throw const ApiException('No valid Eino response was received.');
@@ -211,12 +295,48 @@ class EinoGeneratedImage {
   final String? model;
 }
 
+class EinoChatStreamEvent {
+  const EinoChatStreamEvent({required this.type, this.text = '', this.response, this.provider, this.model});
+  final String type;
+  final String text;
+  final EinoChatResponse? response;
+  final String? provider;
+  final String? model;
+}
+
 class EinoChatResponse {
-  const EinoChatResponse(this.message, this.conversationId, {this.sources = const [], this.grounded = false});
+  const EinoChatResponse(this.message, this.conversationId, {this.sources = const [], this.grounded = false, this.actions = const []});
   final String message;
   final String? conversationId;
   final List<EinoSource> sources;
   final bool grounded;
+  final List<EinoSuggestedAction> actions;
+}
+
+class EinoSuggestedAction {
+  const EinoSuggestedAction({required this.type, this.target, this.ids = const [], required this.label});
+
+  final String type;
+  final String? target;
+  final List<String> ids;
+  final String label;
+
+  bool get isValid =>
+      (type == 'navigate' && const {
+        'home', 'schedule', 'materials', 'downloads', 'media', 'student',
+        'notifications', 'tools', 'market', 'xp', 'more', 'settings',
+        'general-chat', 'feedback',
+      }.contains(target)) ||
+      (type == 'mark_notifications_read' && ids.isNotEmpty && ids.length <= 10);
+
+  String get key => '$type:${target ?? ''}:${ids.join(',')}';
+
+  factory EinoSuggestedAction.fromJson(Map<String, dynamic> json) => EinoSuggestedAction(
+        type: json['type']?.toString() ?? '',
+        target: json['target']?.toString(),
+        ids: json['ids'] is List ? (json['ids'] as List).map((value) => value.toString()).where((value) => value.isNotEmpty).toList(growable: false) : const [],
+        label: json['label']?.toString() ?? '',
+      );
 }
 
 class EinoSource {

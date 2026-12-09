@@ -13,6 +13,7 @@ import 'eino_navigation_scope.dart';
 import 'eino_route_transition.dart';
 import '../../core/di/app_dependencies.dart';
 import '../../core/storage/app_preferences.dart';
+import '../utils/navigation_visibility_policy.dart';
 import '../../features/onboarding/guided_tour_overlay.dart';
 import '../../core/notifications/push_notification_service.dart';
 import '../../data/models/notification_item.dart';
@@ -55,6 +56,8 @@ class _TrinexShellState extends State<TrinexShell>
   bool _guidedTourActionRunning = false;
   bool _guidedTourCheckRunning = false;
   bool _guidedTourCheckRequested = false;
+  bool _navigationHidden = false;
+  Timer? _navigationIdleTimer;
 
   bool get _readingMode => widget.location == '/media/detail';
 
@@ -233,6 +236,11 @@ class _TrinexShellState extends State<TrinexShell>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    final keyboardVisible = MediaQuery.viewInsetsOf(context).bottom > 0;
+    if (keyboardVisible && _navigationHidden) {
+      _navigationHidden = false;
+      _navigationIdleTimer?.cancel();
+    }
     final reduceMotion = MediaQuery.of(context).disableAnimations;
     if (_reduceMotion == reduceMotion) return;
     _reduceMotion = reduceMotion;
@@ -335,6 +343,15 @@ class _TrinexShellState extends State<TrinexShell>
           setState(() => _guidedTourStep = 5);
           break;
         case 5:
+        case 6:
+        case 7:
+        case 8:
+        case 9:
+          // These five steps spotlight service entry points on the More page.
+          // The student can explore them later without forcing route changes.
+          setState(() => _guidedTourStep = step + 1);
+          break;
+        case 10:
           await _completeGuidedTour();
           if (mounted) await _openEinoWithTransition();
           break;
@@ -383,6 +400,10 @@ class _TrinexShellState extends State<TrinexShell>
     super.didUpdateWidget(oldWidget);
     if (oldWidget.location.startsWith('/eino') && !widget.location.startsWith('/eino')) {
       _playPendingEinoReturn();
+    }
+    if (oldWidget.location != widget.location) {
+      _navigationIdleTimer?.cancel();
+      _navigationHidden = false;
     }
     if (oldWidget.location != widget.location && widget.location == '/home' && _guidedTourStep == null) {
       // Registration may finish while the shell already exists; always retry
@@ -486,12 +507,60 @@ class _TrinexShellState extends State<TrinexShell>
     WidgetsBinding.instance.removeObserver(this);
     EinoMotionSession.changes.removeListener(_handleEinoMotionSessionChange);
     _einoMotionTimer?.cancel();
+    _navigationIdleTimer?.cancel();
     _stopShakeDetection();
     _notificationSubscription?.cancel();
     FocusManager.instance.removeListener(_handleFocusChange);
     _pulseIdleTimer?.cancel();
     _pulse.dispose();
     super.dispose();
+  }
+
+  bool _handleUserScroll(UserScrollNotification notification) {
+    if (notification.depth != 0 ||
+        notification.metrics.axis != Axis.vertical ||
+        !supportsAutoHideNavigation(widget.location)) {
+      return false;
+    }
+
+    final keyboardVisible = MediaQuery.viewInsetsOf(context).bottom > 0;
+    if (keyboardVisible) {
+      _navigationIdleTimer?.cancel();
+      return false;
+    }
+
+    final direction = notification.direction;
+    final scrollingDown = direction == ScrollDirection.reverse;
+    final hide = shouldHideNavigationForScroll(
+      location: widget.location,
+      pixels: notification.metrics.pixels,
+      scrollingDown: scrollingDown,
+      keyboardVisible: keyboardVisible,
+    );
+
+    if (direction == ScrollDirection.idle) {
+      _navigationIdleTimer?.cancel();
+      if (_navigationHidden) {
+        _navigationIdleTimer = Timer(const Duration(milliseconds: 900), () {
+          if (mounted && _navigationHidden) {
+            setState(() => _navigationHidden = false);
+          }
+        });
+      }
+    } else {
+      _navigationIdleTimer?.cancel();
+      if (hide && !_navigationHidden) {
+        setState(() => _navigationHidden = true);
+      } else if (direction == ScrollDirection.forward && _navigationHidden) {
+        setState(() => _navigationHidden = false);
+      }
+    }
+
+    if (notification.metrics.pixels <= 16 && _navigationHidden) {
+      _navigationIdleTimer?.cancel();
+      setState(() => _navigationHidden = false);
+    }
+    return false;
   }
 
   int get index {
@@ -504,6 +573,9 @@ class _TrinexShellState extends State<TrinexShell>
 
   @override
   Widget build(BuildContext context) {
+    final keyboardVisible = MediaQuery.viewInsetsOf(context).bottom > 0;
+    final hideNavigation = !keyboardVisible &&
+        _navigationHidden && supportsAutoHideNavigation(widget.location);
     return Scaffold(
       backgroundColor: Theme.of(context).scaffoldBackgroundColor,
       body: Stack(
@@ -526,16 +598,19 @@ class _TrinexShellState extends State<TrinexShell>
                         alignment: Alignment.topCenter,
                         child: ConstrainedBox(
                           constraints: BoxConstraints(maxWidth: maxWidth),
-                          child: EinoNavigationScope(
-                            onOpen: ({
-                              BuildContext? sourceContext,
-                              required String source,
-                            }) =>
-                                _openEinoWithTransition(
-                              sourceContext: sourceContext,
-                              source: source,
+                          child: NotificationListener<UserScrollNotification>(
+                            onNotification: _handleUserScroll,
+                            child: EinoNavigationScope(
+                              onOpen: ({
+                                BuildContext? sourceContext,
+                                required String source,
+                              }) =>
+                                  _openEinoWithTransition(
+                                sourceContext: sourceContext,
+                                source: source,
+                              ),
+                              child: widget.child,
                             ),
-                            child: widget.child,
                           ),
                         ),
                       );
@@ -588,8 +663,22 @@ class _TrinexShellState extends State<TrinexShell>
                 ],
               ),
             ),
-            _MainNav(selected: index),
-            const SizedBox(height: 4),
+            AnimatedSize(
+              duration: _reduceMotion
+                  ? Duration.zero
+                  : const Duration(milliseconds: 220),
+              curve: Curves.easeOutCubic,
+              alignment: Alignment.topCenter,
+              child: hideNavigation
+                  ? const SizedBox.shrink()
+                  : Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        _MainNav(selected: index),
+                        const SizedBox(height: 4),
+                      ],
+                    ),
+            ),
           ],
             ),
           ),

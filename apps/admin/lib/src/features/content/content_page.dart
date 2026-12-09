@@ -1,12 +1,16 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
-import 'package:material_ui/material_ui.dart';
 import 'package:file_picker/file_picker.dart';
-import 'package:image/image.dart' as img;
+import 'package:flutter/foundation.dart';
+import 'package:material_ui/material_ui.dart';
 
-import '../../api_service.dart';
 import '../../admin_permissions.dart';
+import '../../api_service.dart';
+import '../../utils/content_image_compression.dart';
+import '../../design_system/admin_skeletons.dart';
+import '../../design_system/app_feedback.dart';
+import '../../shared/admin_network_image.dart';
 
 enum _ContentKind { news, events, achievements, announcements }
 
@@ -183,11 +187,13 @@ class _ContentPageState extends State<ContentPage> {
     setState(() => _selectedIds.removeAll(deletedIds));
     await _load();
     if (!mounted) { return; }
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-      content: Text(failures.isEmpty
+    AdminFeedback.show(
+      context,
+      message: failures.isEmpty
           ? 'تم حذف ${deletedIds.length} سجلًا.'
-          : 'حُذف ${deletedIds.length} سجل، وتعذر حذف ${failures.length}. راجع صلاحيات الخادم.'),
-    ));
+          : 'حُذف ${deletedIds.length} سجل، وتعذر حذف ${failures.length}. راجع صلاحيات الخادم.',
+      type: failures.isEmpty ? AdminFeedbackType.success : AdminFeedbackType.warning,
+    );
   }
 
   List<Map<String, dynamic>> get _filtered {
@@ -237,10 +243,10 @@ class _ContentPageState extends State<ContentPage> {
         await widget.api.patch('/admin/${_kind.endpoint}/$id', body: result);
       }
       if (!mounted) { return; }
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(isCreate ? 'تم إنشاء السجل.' : 'تم حفظ التعديلات.')));
+      AdminFeedback.show(context, message: isCreate ? 'تم إنشاء السجل.' : 'تم حفظ التعديلات.', type: AdminFeedbackType.success);
       await _load();
     } catch (error) {
-      if (mounted) { ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('تعذر حفظ المحتوى: $error'))); }
+      if (mounted) { AdminFeedback.show(context, message: 'تعذر حفظ المحتوى: $error', type: AdminFeedbackType.error); }
     }
   }
 
@@ -262,10 +268,10 @@ class _ContentPageState extends State<ContentPage> {
     try {
       await widget.api.delete('/admin/${_kind.endpoint}/$id');
       if (!mounted) { return; }
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تم حذف المحتوى.')));
+      AdminFeedback.show(context, message: 'تم حذف المحتوى.', type: AdminFeedbackType.success);
       await _load();
     } catch (error) {
-      if (mounted) { ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('تعذر الحذف: $error'))); }
+      if (mounted) { AdminFeedback.show(context, message: 'تعذر الحذف: $error', type: AdminFeedbackType.error); }
     }
   }
 
@@ -362,7 +368,7 @@ class _ContentPageState extends State<ContentPage> {
         ]),
         const SizedBox(height: 18),
         if (_loading && _items.isEmpty)
-          const Padding(padding: EdgeInsets.all(36), child: Center(child: CircularProgressIndicator()))
+          const Padding(padding: EdgeInsets.only(top: 10), child: AdminTableSkeleton(rows: 4))
         else if (_error != null && _items.isEmpty)
           Card(child: Padding(padding: const EdgeInsets.all(20), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             const Icon(Icons.cloud_off_outlined, size: 32), const SizedBox(height: 8),
@@ -470,22 +476,11 @@ class _ContentEditorState extends State<_ContentEditor> {
   }
 
   Future<Uint8List> _compressImage(Uint8List input) async {
-    final decoded = img.decodeImage(input);
-    if (decoded == null) { throw const ApiServiceException('تعذر قراءة الصورة المختارة.'); }
-    var image = decoded;
-    const maxDimension = 2400;
-    if (image.width > maxDimension || image.height > maxDimension) {
-      image = img.copyResize(image, width: image.width >= image.height ? maxDimension : null,
-          height: image.height > image.width ? maxDimension : null, interpolation: img.Interpolation.average);
+    try {
+      return await AdminContentImageCompressor.compressForCurrentPlatform(input);
+    } on FormatException catch (error) {
+      throw ApiServiceException(error.message.toString());
     }
-    // JPEG quality is reduced gradually only if needed; 90+ is visually high quality.
-    for (final quality in <int>[92, 89, 86, 82, 78]) {
-      final output = Uint8List.fromList(img.encodeJpg(image, quality: quality));
-      if (output.length <= 2 * 1024 * 1024) { return output; }
-    }
-    final output = Uint8List.fromList(img.encodeJpg(image, quality: 75));
-    if (output.length > 3 * 1024 * 1024) { throw const ApiServiceException('تعذر ضغط الصورة إلى الحجم المسموح.'); }
-    return output;
   }
 
   Future<void> _pickAndUploadImage() async {
@@ -584,7 +579,7 @@ class _ContentEditorState extends State<_ContentEditor> {
     final startDate = _readDate(_eventAt.text);
     final endDate = _readDate(_endAt.text);
     if (widget.kind == _ContentKind.events && startDate != null && endDate != null && DateTime(startDate.year, startDate.month, startDate.day).isAfter(DateTime(endDate.year, endDate.month, endDate.day))) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تاريخ بداية الفعالية لا يمكن أن يكون بعد تاريخ انتهائها.')));
+      AdminFeedback.show(context, message: 'تاريخ بداية الفعالية لا يمكن أن يكون بعد تاريخ انتهائها.', type: AdminFeedbackType.warning);
       return;
     }
     final payload = <String, dynamic>{'title': title};
@@ -657,9 +652,29 @@ class _ContentEditorState extends State<_ContentEditor> {
         const SizedBox(height: 8),
         if (widget.kind == _ContentKind.achievements && _achievementImages.isNotEmpty)
           Wrap(spacing: 8, runSpacing: 8, children: [for (var i = 0; i < _achievementImages.length; i++)
-            Stack(children: [ClipRRect(borderRadius: BorderRadius.circular(10), child: Image.network(_achievementImages[i], height: 86, width: 86, fit: BoxFit.cover, errorBuilder: (_, __, ___) => Container(height: 86, width: 86, color: Theme.of(context).colorScheme.surfaceContainerHighest, child: const Icon(Icons.broken_image_outlined))),),
+            Stack(children: [ClipRRect(
+              borderRadius: BorderRadius.circular(10),
+              child: AdminNetworkImage(
+                url: _achievementImages[i],
+                height: 86,
+                width: 86,
+                fit: BoxFit.cover,
+                placeholder: Container(height: 86, width: 86, color: Theme.of(context).colorScheme.surfaceContainerHighest, child: const Icon(Icons.image_outlined)),
+                errorWidget: Container(height: 86, width: 86, color: Theme.of(context).colorScheme.surfaceContainerHighest, child: const Icon(Icons.broken_image_outlined)),
+              ),
+            ),
               PositionedDirectional(top: 2, end: 2, child: IconButton.filledTonal(visualDensity: VisualDensity.compact, constraints: const BoxConstraints.tightFor(width: 28, height: 28), padding: EdgeInsets.zero, onPressed: _uploadingImage ? null : () => setState(() { _achievementImages.removeAt(i); _imageUrl.text = _achievementImages.isEmpty ? '' : _achievementImages.first; }), icon: const Icon(Icons.close, size: 16)))])]),
-        if (widget.kind != _ContentKind.achievements && _imageUrl.text.trim().isNotEmpty) ClipRRect(borderRadius: BorderRadius.circular(12), child: Image.network(_imageUrl.text, height: 150, width: double.infinity, fit: BoxFit.cover, errorBuilder: (_, __, ___) => const SizedBox(height: 70, child: Center(child: Text('تعذر عرض معاينة الصورة'))))),
+        if (widget.kind != _ContentKind.achievements && _imageUrl.text.trim().isNotEmpty) ClipRRect(
+          borderRadius: BorderRadius.circular(12),
+          child: AdminNetworkImage(
+            url: _imageUrl.text,
+            height: 150,
+            width: double.infinity,
+            fit: BoxFit.cover,
+            placeholder: const SizedBox(height: 70, child: Center(child: CircularProgressIndicator(strokeWidth: 2))),
+            errorWidget: const SizedBox(height: 70, child: Center(child: Text('تعذر عرض معاينة الصورة'))),
+          ),
+        ),
         Align(alignment: AlignmentDirectional.centerStart, child: OutlinedButton.icon(onPressed: _uploadingImage || (widget.kind == _ContentKind.achievements && _achievementImages.length >= 10) ? null : _pickAndUploadImage, icon: _uploadingImage ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.photo_library_outlined), label: Text(_uploadingImage ? 'جارٍ ضغط ورفع الصور…' : widget.kind == _ContentKind.achievements ? 'إضافة صور (${_achievementImages.length}/10)' : 'اختيار صورة من المعرض'))),
         if (_imageError != null) Align(alignment: AlignmentDirectional.centerStart, child: Text(_imageError!, style: TextStyle(color: Theme.of(context).colorScheme.error))),
       ],

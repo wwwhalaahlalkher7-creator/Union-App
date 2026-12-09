@@ -74,14 +74,14 @@ class _ContentCommentsSheetState extends State<ContentCommentsSheet> {
           final rows = await AppDependencies.instance.interactions.replies(target.id);
           if (mounted) setState(() => _replies[target.id] = rows);
         } catch (e) {
-          if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(ErrorMessage.from(context, e, fallbackKey: 'connectionFailed'))));
+          if (mounted) AppFeedback.show(context, message: ErrorMessage.from(context, e, fallbackKey: 'connectionFailed'), type: AppFeedbackType.error);
         } finally {
           if (mounted) setState(() => _loadingReplies.remove(target.id));
           _load();
         }
       }
     } catch (e) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(ErrorMessage.from(context, e, fallbackKey: 'commentFailed'))));
+      if (mounted) AppFeedback.show(context, message: ErrorMessage.from(context, e, fallbackKey: 'commentFailed'), type: AppFeedbackType.error);
     } finally {
       if (mounted) setState(() => _sending = false);
     }
@@ -104,7 +104,7 @@ class _ContentCommentsSheetState extends State<ContentCommentsSheet> {
         }
       }
     } catch (e) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(ErrorMessage.from(context, e, fallbackKey: 'commentReactionFailed'))));
+      if (mounted) AppFeedback.show(context, message: ErrorMessage.from(context, e, fallbackKey: 'commentReactionFailed'), type: AppFeedbackType.error);
     }
   }
 
@@ -130,7 +130,7 @@ class _ContentCommentsSheetState extends State<ContentCommentsSheet> {
       final rows = await AppDependencies.instance.interactions.replies(comment.id);
       if (mounted) setState(() => _replies[comment.id] = rows);
     } catch (e) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(ErrorMessage.from(context, e, fallbackKey: 'connectionFailed'))));
+      if (mounted) AppFeedback.show(context, message: ErrorMessage.from(context, e, fallbackKey: 'connectionFailed'), type: AppFeedbackType.error);
     } finally {
       if (mounted) setState(() => _loadingReplies.remove(comment.id));
     }
@@ -151,7 +151,7 @@ class _ContentCommentsSheetState extends State<ContentCommentsSheet> {
     if (!mounted || action == null) return;
     if (action == 'copy') {
       await Clipboard.setData(ClipboardData(text: comment.body));
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(l10n.t('copied'))));
+      if (mounted) AppFeedback.show(context, message: l10n.t('copied'), type: AppFeedbackType.success);
     } else if (action == 'delete') {
       await _deleteOwnCommentOrReply(comment, isReply: isReply);
     }
@@ -191,10 +191,10 @@ class _ContentCommentsSheetState extends State<ContentCommentsSheet> {
       }
       if (mounted) {
         setState(() {});
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(l10n.t('chatMessageDeleted'))));
+        AppFeedback.show(context, message: l10n.t('chatMessageDeleted'), type: AppFeedbackType.success);
       }
     } catch (e) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(ErrorMessage.from(context, e, fallbackKey: 'connectionFailed'))));
+      if (mounted) AppFeedback.show(context, message: ErrorMessage.from(context, e, fallbackKey: 'connectionFailed'), type: AppFeedbackType.error);
     }
   }
 

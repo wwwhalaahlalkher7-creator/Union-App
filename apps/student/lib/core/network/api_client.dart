@@ -57,6 +57,55 @@ class ApiClient {
 
   Future<Map<String, dynamic>> getJson(String path, {Map<String, String>? query, Duration? cacheTtl, bool forceRefresh = false}) async => _request('GET', path, query: query, cacheTtl: cacheTtl, forceRefresh: forceRefresh);
   Future<Map<String, dynamic>> postJson(String path, {Map<String, dynamic> body = const {}}) async => _request('POST', path, body: body);
+
+  /// POST JSON and return the decoded UTF-8 body as an incremental stream.
+  /// Used only by endpoints that explicitly negotiate Server-Sent Events.
+  Future<Stream<String>> postSseJson(String path, {Map<String, dynamic> body = const {}}) async {
+    final uri = _buildUri(path);
+    Future<http.StreamedResponse> send() async {
+      final request = http.Request('POST', uri)
+        ..headers['Accept'] = 'text/event-stream'
+        ..headers['Content-Type'] = 'application/json'
+        ..body = jsonEncode(body);
+      final token = await authStorage?.accessToken;
+      if (token != null && token.isNotEmpty) request.headers['Authorization'] = 'Bearer $token';
+      return _client.send(request).timeout(const Duration(seconds: 65));
+    }
+
+    try {
+      var response = await send();
+      if (response.statusCode == 401 && (await authStorage?.refreshToken)?.isNotEmpty == true) {
+        await response.stream.drain<void>();
+        final refreshed = await _sessionRefresher.refresh();
+        if (refreshed) response = await send();
+      }
+      OfflineState.instance.markOnline();
+      if (response.statusCode < 200 || response.statusCode >= 300) {
+        final failed = await http.Response.fromStream(response);
+        _decoder.decode(failed); // Throws the same structured ApiException as JSON requests.
+        throw const ApiException(ApiErrorMessages.requestFailed);
+      }
+      final contentType = response.headers['content-type']?.toLowerCase() ?? '';
+      if (!contentType.contains('text/event-stream')) {
+        final unexpected = await http.Response.fromStream(response);
+        _decoder.decode(unexpected);
+        throw const ApiException('The server did not return a streaming response.', statusCode: 502);
+      }
+      return response.stream
+          .transform(utf8.decoder)
+          .timeout(const Duration(seconds: 65));
+    } on ApiException {
+      rethrow;
+    } on TimeoutException catch (e) {
+      throw ApiException(ApiErrorMessages.timeout, cause: e, kind: ApiErrorKind.timeout, retryable: true);
+    } on SocketException catch (e) {
+      OfflineState.instance.markOffline();
+      throw ApiException(ApiErrorMessages.offline, cause: e, kind: ApiErrorKind.offline, retryable: true);
+    } on http.ClientException catch (e) {
+      OfflineState.instance.markOffline();
+      throw ApiException(ApiErrorMessages.offline, cause: e, kind: ApiErrorKind.offline, retryable: true);
+    }
+  }
   Future<Map<String, dynamic>> patchJson(String path, {Map<String, dynamic> body = const {}}) async => _request('PATCH', path, body: body);
   Future<Map<String, dynamic>> deleteJson(String path, {Map<String, dynamic>? body}) async => _request('DELETE', path, body: body);
   Future<Map<String, dynamic>> postMultipartBytes(

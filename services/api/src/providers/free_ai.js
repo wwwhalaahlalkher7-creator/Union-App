@@ -1,3 +1,5 @@
+import { openAiResponseChunks } from './generic_openai.js';
+
 /**
  * Free.ai provider adapter.
  *
@@ -69,4 +71,30 @@ export async function freeAiChat({ baseUrl, apiKey, model, messages, temperature
     usage: data?.free_ai_usage || null,
     raw: data,
   };
+}
+
+/** Optional streaming path for Free.ai; JSON-only responses remain compatible. */
+export async function freeAiChatStream({ baseUrl, apiKey, model, messages, temperature = 0.4, maxTokens = 900, signal }) {
+  if (!apiKey) throw new Error('FREE_AI_API_KEY is empty');
+  const endpoint = resolveChatEndpoint(baseUrl);
+  const headers = { 'content-type': 'application/json', authorization: `Bearer ${apiKey}`, accept: 'text/event-stream, application/json' };
+  let response = await fetch(endpoint, {
+    method: 'POST', headers,
+    body: JSON.stringify({ model, messages, temperature, max_tokens: maxTokens, stream: true }),
+    signal,
+  });
+  if (!response.ok && [400, 404, 422].includes(response.status)) {
+    const errorBody = await response.text().catch(() => '');
+    if (!/invalid api key|unauthorized|authentication/i.test(errorBody)) {
+      response = await fetch(endpoint, {
+        method: 'POST', headers,
+        body: JSON.stringify({ model, messages, temperature, max_tokens: maxTokens }),
+        signal,
+      });
+    } else {
+      throw providerError(response.status, errorBody);
+    }
+  }
+  if (!response.ok) throw providerError(response.status, await response.text().catch(() => ''));
+  return openAiResponseChunks(response, 'free.ai', model);
 }

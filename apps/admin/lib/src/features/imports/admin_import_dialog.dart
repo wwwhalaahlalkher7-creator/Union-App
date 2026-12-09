@@ -1,4 +1,5 @@
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart' show compute;
 import 'package:material_ui/material_ui.dart';
 
 import '../../api_service.dart';
@@ -53,6 +54,7 @@ class _AdminImportDialogState extends State<AdminImportDialog> {
   String? _error;
   Map<String, dynamic>? _committed;
   bool _busy = false;
+  String? _busyLabel;
 
   String get _title => widget.kind == 'students' ? 'استيراد الطلاب' : 'استيراد الجداول الدراسية';
 
@@ -79,7 +81,11 @@ class _AdminImportDialogState extends State<AdminImportDialog> {
         setState(() => _error = 'تعذرت قراءة الملف من الجهاز. اختر الملف مرة أخرى.');
         return;
       }
-      final rows = AdminImportParser.parse(
+      setState(() {
+        _busy = true;
+        _busyLabel = 'جارٍ تحليل الملف محلياً…';
+      });
+      final request = AdminImportParseRequest(
         bytes: bytes,
         filename: file.name,
         kind: widget.kind,
@@ -87,18 +93,36 @@ class _AdminImportDialogState extends State<AdminImportDialog> {
         semesters: widget.semesters,
         subjects: widget.subjects,
       );
+      final extension = file.name.toLowerCase().split('.').last;
+      // XLSX decoding is CPU-heavy; large CSV files also leave the UI isolate.
+      // Small CSVs stay synchronous to avoid isolate startup overhead.
+      final rows = extension == 'xlsx' || bytes.length >= 512 * 1024
+          ? await compute<AdminImportParseRequest, List<Map<String, dynamic>>>(
+              parseAdminImportInBackground,
+              request,
+              debugLabel: 'admin-import-parse',
+            )
+          : parseAdminImportInBackground(request);
       if (!mounted) { return; }
       setState(() => _sourceRows = rows);
-      await _previewSourceRows();
     } catch (error) {
       if (mounted) { setState(() => _error = 'تعذرت قراءة الملف أو معاينته: $error'); }
+    } finally {
+      if (mounted) {
+        setState(() {
+          _busy = false;
+          _busyLabel = null;
+        });
+      }
     }
+    if (mounted && _sourceRows.isNotEmpty) await _previewSourceRows();
   }
 
   Future<void> _previewSourceRows() async {
     if (_sourceRows.isEmpty || _busy) { return; }
     setState(() {
       _busy = true;
+      _busyLabel = 'جارٍ إرسال البيانات لمعاينة الخادم…';
       _error = null;
       _previewRows = [];
       _summary = {};
@@ -120,7 +144,7 @@ class _AdminImportDialogState extends State<AdminImportDialog> {
     } catch (error) {
       if (mounted) { setState(() => _error = 'تعذرت معاينة الملف: $error'); }
     } finally {
-      if (mounted) { setState(() => _busy = false); }
+      if (mounted) { setState(() { _busy = false; _busyLabel = null; }); }
     }
   }
 
@@ -143,7 +167,7 @@ class _AdminImportDialogState extends State<AdminImportDialog> {
       ),
     );
     if (confirmed != true || !mounted) { return; }
-    setState(() { _busy = true; _error = null; });
+    setState(() { _busy = true; _busyLabel = 'جارٍ اعتماد السجلات لدى الخادم…'; _error = null; });
     try {
       final result = await widget.api.commitAdminImport(widget.kind, _sourceRows);
       if (!mounted) { return; }
@@ -157,7 +181,7 @@ class _AdminImportDialogState extends State<AdminImportDialog> {
         });
       }
     } finally {
-      if (mounted) { setState(() => _busy = false); }
+      if (mounted) { setState(() { _busy = false; _busyLabel = null; }); }
     }
   }
 
@@ -202,9 +226,18 @@ class _AdminImportDialogState extends State<AdminImportDialog> {
                           label: const Text('إعادة المعاينة'),
                         ),
                       ),
-                    if (_busy) const Padding(
-                      padding: EdgeInsets.symmetric(vertical: 16),
-                      child: LinearProgressIndicator(),
+                    if (_busy) Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 16),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          if (_busyLabel != null) ...[
+                            Text(_busyLabel!, style: TextStyle(color: theme.colorScheme.onSurfaceVariant)),
+                            const SizedBox(height: 8),
+                          ],
+                          const LinearProgressIndicator(),
+                        ],
+                      ),
                     ),
                     if (_error != null) Padding(
                       padding: const EdgeInsets.only(top: 10),

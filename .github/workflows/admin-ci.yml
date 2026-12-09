@@ -49,12 +49,21 @@ jobs:
           python3 ci/admin_app_contract_check.py
           node ci/admin_import_integration_test.mjs
           node ci/marketplace_check.mjs
+          python3 ci/four_packages_integration_check.py
       - name: Format Dart sources
         run: dart format lib test
       - name: Static analysis
         run: flutter analyze --no-fatal-infos
       - name: Unit and widget tests
         run: flutter test
+      - name: Upload resolved admin lockfile
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: admin-pubspec-lock-${{ github.sha }}
+          path: apps/admin/pubspec.lock
+          if-no-files-found: warn
+          retention-days: 14
 
   build-android:
     name: Build Android APK

@@ -85,7 +85,8 @@ Public content routes `/news`, `/events`, `/announcements`, `/achievements` are 
 
 ## Eino
 
-- `POST /eino/chat`
+- `POST /eino/chat` — JSON response for compatibility.
+- `POST /eino/chat/stream` — Server-Sent Events (`start`, `delta`, `done`, `error`) for incremental text responses; provider failover happens before the first delta only.
 - `POST/GET /eino/chats`
 - `GET/POST /eino/chats/:id/messages`
 - `DELETE /eino/chats/:id`

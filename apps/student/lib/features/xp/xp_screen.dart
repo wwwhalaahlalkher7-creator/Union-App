@@ -1,3 +1,4 @@
+import 'package:lottie/lottie.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/localization/app_localizations.dart';
@@ -204,7 +205,20 @@ class _XpHero extends StatelessWidget {
                   color: cs.primaryContainer,
                   borderRadius: BorderRadius.circular(DesignTokens.radius12),
                 ),
-                child: Icon(Icons.bolt_rounded, color: cs.onPrimaryContainer, size: 27),
+                child: MediaQuery.disableAnimationsOf(context)
+                    ? Icon(Icons.bolt_rounded, color: cs.onPrimaryContainer, size: 27)
+                    : Lottie.asset(
+                        'assets/animations/xp_star.json',
+                        width: 48,
+                        height: 48,
+                        fit: BoxFit.contain,
+                        repeat: false,
+                        errorBuilder: (_, __, ___) => Icon(
+                          Icons.bolt_rounded,
+                          color: cs.onPrimaryContainer,
+                          size: 27,
+                        ),
+                      ),
               ),
             ],
           ),

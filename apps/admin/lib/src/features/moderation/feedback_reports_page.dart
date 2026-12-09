@@ -1,4 +1,6 @@
 import 'package:material_ui/material_ui.dart';
+import '../../design_system/app_feedback.dart';
+import '../../design_system/admin_skeletons.dart';
 import '../../api_service.dart';
 import '../../design_system/trinex_theme.dart';
 
@@ -183,15 +185,11 @@ class _FeedbackReportsPageState extends State<FeedbackReportsPage> {
         });
       }
       if (!mounted) { return; }
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('تم تحديث السجل بنجاح.')),
-      );
+      AdminFeedback.show(context, message: 'تم تحديث السجل بنجاح.', type: AdminFeedbackType.success);
       await _load();
     } catch (error) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('تعذر تحديث السجل: $error')),
-        );
+        AdminFeedback.show(context, message: 'تعذر تحديث السجل: $error', type: AdminFeedbackType.error);
       }
     } finally {
       if (mounted) { setState(() => _busy.remove(key)); }
@@ -551,7 +549,7 @@ class _FeedbackReportsPageState extends State<FeedbackReportsPage> {
                   ),
                 ]),
                 if (_loading && _allItems.isEmpty)
-                  const Padding(padding: EdgeInsets.all(32), child: Center(child: CircularProgressIndicator())),
+                  const AdminListSkeleton(count: 4),
                 if (_error != null) ...[
                   const SizedBox(height: 14),
                   Text(_error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),

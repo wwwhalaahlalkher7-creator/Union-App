@@ -28,7 +28,7 @@ required_routes = [
     ('POST', '/eino/long-summary'), ('POST', '/eino/file-analysis'), ('POST', '/eino/image'),
     ('DELETE', '/content/:type/:id/reactions'), ('DELETE', '/comments/:id/reactions'), ('DELETE', '/replies/:id'),
     ('GET', '/eino/capabilities'), ('GET', '/eino/models'), ('GET', '/eino/memory'),
-    ('POST', '/eino/memory'), ('POST', '/eino/chat'), ('POST', '/eino/vision'),
+    ('POST', '/eino/memory'), ('POST', '/eino/chat'), ('POST', '/eino/chat/stream'), ('POST', '/eino/vision'),
     ('POST', '/eino/ocr'), ('POST', '/eino/stt'), ('POST', '/eino/tts'),
 ]
 
@@ -58,6 +58,7 @@ checks = {
     'POST /eino/long-summary': "path === '/eino/long-summary' && request.method === 'POST'",
     'POST /eino/file-analysis': "path === '/eino/file-analysis' && request.method === 'POST'",
     'POST /eino/image': "path === '/eino/image' && request.method === 'POST'",
+    'POST /eino/chat/stream': "path === '/eino/chat/stream' && request.method === 'POST'",
     'DELETE /content/:type/:id/reactions': "/^\\/content\\/[^/]+\\/[^/]+\\/reactions$/.test(path) && request.method === 'DELETE'",
     'DELETE /comments/:id/reactions': "/^\\/comments\\/[^/]+\\/reactions$/.test(path) && request.method === 'DELETE'",
     'DELETE /replies/:id': "/^\\/replies\\/[^/]+$/.test(path)",

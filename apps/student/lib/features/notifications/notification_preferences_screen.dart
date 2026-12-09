@@ -7,6 +7,8 @@ import '../../core/theme/design_tokens.dart';
 import '../../data/models/student_notification_preferences.dart';
 import '../../shared/widgets/app_card.dart';
 import '../../shared/widgets/app_state_view.dart';
+import '../../shared/widgets/list_skeleton.dart';
+import '../../shared/widgets/app_feedback.dart';
 
 class NotificationPreferencesScreen extends StatefulWidget {
   const NotificationPreferencesScreen({super.key});
@@ -47,8 +49,10 @@ class _NotificationPreferencesScreenState extends State<NotificationPreferencesS
       final granted = await PushNotificationService.instance.requestLocalNotificationPermission();
       if (!granted) {
         if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text(l10n.t('notificationPermissionRequired'))),
+          AppFeedback.show(
+            context,
+            message: l10n.t('notificationPermissionRequired'),
+            type: AppFeedbackType.warning,
           );
         }
         return;
@@ -98,14 +102,18 @@ class _NotificationPreferencesScreenState extends State<NotificationPreferencesS
       }
       if (!mounted) return;
       setState(() => _preferences = saved);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(l10n.t(reminderSyncFailed ? 'lectureReminderSyncDeferred' : 'notificationPreferencesSaved'))),
+      AppFeedback.show(
+        context,
+        message: l10n.t(reminderSyncFailed ? 'lectureReminderSyncDeferred' : 'notificationPreferencesSaved'),
+        type: reminderSyncFailed ? AppFeedbackType.warning : AppFeedbackType.success,
       );
     } catch (error) {
       if (!mounted) return;
       setState(() => _preferences = current);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('${l10n.t('notificationPreferencesFailed')}: $error')),
+      AppFeedback.show(
+        context,
+        message: '${l10n.t('notificationPreferencesFailed')}: $error',
+        type: AppFeedbackType.error,
       );
     } finally {
       if (mounted) setState(() => _saving = false);
@@ -121,7 +129,14 @@ class _NotificationPreferencesScreenState extends State<NotificationPreferencesS
         future: _future,
         builder: (context, snapshot) {
           if (snapshot.connectionState == ConnectionState.waiting) {
-            return const AppStateView.loading();
+            return const ListView(
+              padding: EdgeInsets.all(16),
+              children: [
+                SettingsGroupSkeleton(rows: 5),
+                SizedBox(height: 14),
+                SettingsGroupSkeleton(rows: 2),
+              ],
+            );
           }
           if (snapshot.hasError) {
             return AppStateView.error(

@@ -1,7 +1,8 @@
 import { getRoutesForCapability, EINO_CAPABILITIES } from './registry.js';
-import { freeAiChat } from './free_ai.js';
+import { freeAiChat, freeAiChatStream } from './free_ai.js';
 import { freeAiVision, freeAiOcr, freeAiStt, freeAiTts } from './free_ai_media.js';
 import { mistralChat, mistralVision, mistralOcr, mistralStt, mistralTts } from './mistral.js';
+import { openAiCompatibleChatStream } from './generic_openai.js';
 import { groqChat, groqVision, groqStt, groqTts } from './groq.js';
 
 const CIRCUIT_FAILURE_THRESHOLD = 3;
@@ -11,6 +12,15 @@ const RETRYABLE = new Set([408, 409, 425, 429, 500, 502, 503, 504]);
 const circuitState = new Map();
 
 function argsForFree(env, model) { return { baseUrl: env.FREE_AI_BASE_URL, apiKey: env.FREE_AI_API_KEY, model }; }
+
+function mistralTextBaseUrl(env) {
+  const base = String(env.MISTRAL_BASE_URL || env.EINO_MISTRAL_BASE_URL || 'https://api.mistral.ai').replace(/\/+$/, '');
+  return /\/v1$/i.test(base) ? base : `${base}/v1`;
+}
+
+function groqTextBaseUrl(env) {
+  return env.GROQ_BASE_URL || env.EINO_GROQ_BASE_URL || 'https://api.groq.com/openai/v1';
+}
 
 function keyFor(route) { return `${route.provider}:${route.model}`; }
 function now() { return Date.now(); }
@@ -115,16 +125,89 @@ async function routeCapability(env, capability, requestedModel, operationFactory
 
 export async function routeText(env, args) {
   return routeCapability(env, EINO_CAPABILITIES.TEXT, String(args?.model || '').trim(), (route) => async () => {
-    if (route.provider === 'mistral') return mistralChat({ baseUrl: env.MISTRAL_BASE_URL, apiKey: env.MISTRAL_API_KEY, model: route.model, ...args });
-    if (route.provider === 'groq') return groqChat({ baseUrl: env.GROQ_BASE_URL || 'https://api.groq.com/openai/v1', apiKey: env.GROQ_API_KEY, model: route.model, ...args });
+    if (route.provider === 'mistral') return mistralChat({ baseUrl: mistralTextBaseUrl(env), apiKey: env.MISTRAL_API_KEY, model: route.model, ...args });
+    if (route.provider === 'groq') return groqChat({ baseUrl: groqTextBaseUrl(env), apiKey: env.GROQ_API_KEY, model: route.model, ...args });
     return freeAiChat({ ...argsForFree(env, route.model), ...args });
   }, 'text');
+}
+
+
+/**
+ * Prepare a text stream with provider failover before the first token is sent.
+ * Once a token is emitted, the caller must surface a stream error rather than
+ * silently switching providers and duplicating or rewriting partial output.
+ */
+export async function routeTextStream(env, args) {
+  const requestedModel = String(args?.model || '').trim();
+  const allRoutes = getRoutesForCapability(env, EINO_CAPABILITIES.TEXT);
+  const routes = requestedModel ? allRoutes.filter((route) => route.model === requestedModel) : allRoutes;
+  if (!routes.length) {
+    const error = new Error(requestedModel ? `Requested text model is not configured: ${requestedModel}` : 'No text provider configured');
+    error.status = requestedModel ? 400 : 503;
+    throw error;
+  }
+
+  let last;
+  let skipped = 0;
+  for (const route of routes) {
+    if (circuitOpen(route)) { skipped += 1; continue; }
+    for (let attempt = 0; attempt < MAX_PROVIDER_ATTEMPTS; attempt += 1) {
+      try {
+        let stream;
+        if (route.provider === 'mistral') {
+          stream = await openAiCompatibleChatStream({ provider: 'mistral', baseUrl: mistralTextBaseUrl(env), apiKey: env.MISTRAL_API_KEY, model: route.model, ...args });
+        } else if (route.provider === 'groq') {
+          stream = await openAiCompatibleChatStream({ provider: 'groq', baseUrl: groqTextBaseUrl(env), apiKey: env.GROQ_API_KEY, model: route.model, ...args });
+        } else {
+          stream = await freeAiChatStream({ baseUrl: env.FREE_AI_BASE_URL, apiKey: env.FREE_AI_API_KEY, model: route.model, ...args });
+        }
+        const iterator = stream[Symbol.asyncIterator]();
+        // Prime the stream before returning HTTP 200, allowing fallback while
+        // errors can still be represented by a normal JSON API error response.
+        const first = await iterator.next();
+        if (first.done || typeof first.value !== 'string' || !first.value) {
+          const empty = new Error(`Empty text stream from ${route.provider}`);
+          empty.provider = route.provider; empty.status = 502;
+          throw empty;
+        }
+        const reliability = {
+          provider: route.provider,
+          model: route.model,
+          fallback: route.priority !== routes[0]?.priority,
+          candidates: routes.map((candidate) => `${candidate.provider}:${candidate.model}`),
+          skippedCircuits: skipped,
+        };
+        const chunks = (async function* () {
+          yield first.value;
+          try {
+            while (true) {
+              const next = await iterator.next();
+              if (next.done) break;
+              if (typeof next.value === 'string' && next.value) yield next.value;
+            }
+            recordSuccess(route);
+          } catch (error) {
+            recordFailure(route);
+            throw error;
+          }
+        })();
+        return { provider: route.provider, model: route.model, route, reliability, chunks };
+      } catch (error) {
+        last = error;
+        if (!retryable(error) || attempt === MAX_PROVIDER_ATTEMPTS - 1) break;
+        await sleep(backoffMs(attempt, error));
+      }
+    }
+    if (last && !retryable(last)) break;
+    recordFailure(route);
+  }
+  throw last || Object.assign(new Error('All text streaming providers are unavailable'), { status: 503 });
 }
 
 export async function routeVision(env, args) {
   return routeCapability(env, EINO_CAPABILITIES.VISION, String(args?.model || '').trim(), (route) => async () => {
     if (route.provider === 'mistral') return mistralVision({ baseUrl: env.MISTRAL_BASE_URL, apiKey: env.MISTRAL_API_KEY, model: route.model, ...args });
-    if (route.provider === 'groq') return groqVision({ baseUrl: env.GROQ_BASE_URL || 'https://api.groq.com/openai/v1', apiKey: env.GROQ_API_KEY, model: route.model, ...args });
+    if (route.provider === 'groq') return groqVision({ baseUrl: groqTextBaseUrl(env), apiKey: env.GROQ_API_KEY, model: route.model, ...args });
     const result = await freeAiVision({ ...argsForFree(env, route.model), ...args });
     return { text: String(result?.text || result?.description || result?.caption || result?.result || '').trim(), raw: result };
   }, 'vision');
@@ -147,7 +230,7 @@ export async function routeOcr(env, args) {
 
 export async function routeStt(env, args) {
   return routeCapability(env, EINO_CAPABILITIES.STT, String(args?.model || '').trim(), (route) => async () => {
-    if (route.provider === 'groq') return groqStt({ baseUrl: env.GROQ_BASE_URL || 'https://api.groq.com/openai/v1', apiKey: env.GROQ_API_KEY, model: route.model, ...args });
+    if (route.provider === 'groq') return groqStt({ baseUrl: groqTextBaseUrl(env), apiKey: env.GROQ_API_KEY, model: route.model, ...args });
     if (route.provider === 'mistral') return mistralStt({ baseUrl: env.MISTRAL_BASE_URL, apiKey: env.MISTRAL_API_KEY, model: route.model, ...args });
     const result = await freeAiStt({ ...argsForFree(env, route.model), ...args });
     return { text: String(result?.text || result?.transcript || result?.result || '').trim(), raw: result };
@@ -157,7 +240,7 @@ export async function routeStt(env, args) {
 export async function routeTts(env, args) {
   const text = String(args?.text || '');
   return routeCapability(env, EINO_CAPABILITIES.TTS, String(args?.model || '').trim(), (route) => async () => {
-    if (route.provider === 'groq') return groqTts({ baseUrl: env.GROQ_BASE_URL || 'https://api.groq.com/openai/v1', apiKey: env.GROQ_API_KEY, model: route.model, ...args });
+    if (route.provider === 'groq') return groqTts({ baseUrl: groqTextBaseUrl(env), apiKey: env.GROQ_API_KEY, model: route.model, ...args });
     if (route.provider === 'mistral') return mistralTts({ baseUrl: env.MISTRAL_BASE_URL, apiKey: env.MISTRAL_API_KEY, model: route.model, ...args });
     const result = await freeAiTts({ ...argsForFree(env, route.model), ...args });
     return { audioUrl: result?.audio_url || result?.url || null, audioBase64: result?.audioBase64 || result?.audio_data || null, raw: result };

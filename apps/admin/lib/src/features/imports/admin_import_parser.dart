@@ -4,6 +4,38 @@ import 'dart:typed_data';
 import 'package:csv/csv.dart';
 import 'package:excel/excel.dart' as xlsx;
 
+/// Sendable inputs for parsing a file on a background isolate.
+/// All fields contain only typed bytes and primitive/list/map data.
+class AdminImportParseRequest {
+  const AdminImportParseRequest({
+    required this.bytes,
+    required this.filename,
+    required this.kind,
+    this.departments = const [],
+    this.semesters = const [],
+    this.subjects = const [],
+  });
+
+  final Uint8List bytes;
+  final String filename;
+  final String kind;
+  final List<Map<String, dynamic>> departments;
+  final List<Map<String, dynamic>> semesters;
+  final List<Map<String, dynamic>> subjects;
+}
+
+/// Top-level entry point so Flutter can run the pure parser outside the UI
+/// isolate. It deliberately calls the same parser to preserve output rules.
+List<Map<String, dynamic>> parseAdminImportInBackground(AdminImportParseRequest request) =>
+    AdminImportParser.parse(
+      bytes: request.bytes,
+      filename: request.filename,
+      kind: request.kind,
+      departments: request.departments,
+      semesters: request.semesters,
+      subjects: request.subjects,
+    );
+
 /// Parses supported spreadsheet files into the canonical rows accepted by the
 /// protected /admin/imports preview endpoints. No data is uploaded by this class.
 abstract final class AdminImportParser {

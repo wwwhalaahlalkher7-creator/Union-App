@@ -10,6 +10,11 @@ final GlobalKey guidedTourMaterialsKey = GlobalKey(debugLabel: 'tour-nav-materia
 final GlobalKey guidedTourMediaKey = GlobalKey(debugLabel: 'tour-nav-media');
 final GlobalKey guidedTourMoreKey = GlobalKey(debugLabel: 'tour-nav-more');
 final GlobalKey guidedTourEinoKey = GlobalKey(debugLabel: 'tour-floating-eino');
+final GlobalKey guidedTourNotificationsKey = GlobalKey(debugLabel: 'tour-more-notifications');
+final GlobalKey guidedTourDownloadsKey = GlobalKey(debugLabel: 'tour-more-downloads');
+final GlobalKey guidedTourToolsKey = GlobalKey(debugLabel: 'tour-more-tools');
+final GlobalKey guidedTourMarketKey = GlobalKey(debugLabel: 'tour-more-market');
+final GlobalKey guidedTourSettingsKey = GlobalKey(debugLabel: 'tour-more-settings');
 
 class GuidedTourStep {
   const GuidedTourStep({
@@ -31,6 +36,11 @@ final List<GuidedTourStep> guidedTourSteps = [
   GuidedTourStep(targetKey: guidedTourMaterialsKey, titleKey: 'guidedTourMaterialsTitle', descriptionKey: 'guidedTourMaterialsDesc', hintKey: 'guidedTourTapHint'),
   GuidedTourStep(targetKey: guidedTourMediaKey, titleKey: 'guidedTourMediaTitle', descriptionKey: 'guidedTourMediaDesc', hintKey: 'guidedTourTapHint'),
   GuidedTourStep(targetKey: guidedTourMoreKey, titleKey: 'guidedTourMoreTitle', descriptionKey: 'guidedTourMoreDesc', hintKey: 'guidedTourTapHint'),
+  GuidedTourStep(targetKey: guidedTourNotificationsKey, titleKey: 'guidedTourNotificationsTitle', descriptionKey: 'guidedTourNotificationsDesc', hintKey: 'guidedTourTapHint'),
+  GuidedTourStep(targetKey: guidedTourDownloadsKey, titleKey: 'guidedTourDownloadsTitle', descriptionKey: 'guidedTourDownloadsDesc', hintKey: 'guidedTourTapHint'),
+  GuidedTourStep(targetKey: guidedTourToolsKey, titleKey: 'guidedTourToolsTitle', descriptionKey: 'guidedTourToolsDesc', hintKey: 'guidedTourTapHint'),
+  GuidedTourStep(targetKey: guidedTourMarketKey, titleKey: 'guidedTourMarketTitle', descriptionKey: 'guidedTourMarketDesc', hintKey: 'guidedTourTapHint'),
+  GuidedTourStep(targetKey: guidedTourSettingsKey, titleKey: 'guidedTourSettingsTitle', descriptionKey: 'guidedTourSettingsDesc', hintKey: 'guidedTourTapHint'),
   GuidedTourStep(targetKey: guidedTourEinoKey, titleKey: 'guidedTourEinoTitle', descriptionKey: 'guidedTourEinoDesc', hintKey: 'guidedTourTapHint'),
 ];
 

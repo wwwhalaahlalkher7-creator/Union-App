@@ -14,6 +14,8 @@ import io.flutter.plugin.common.MethodChannel
 class MainActivity : FlutterActivity() {
     private val downloadsChannel = "app.trinex/downloads"
     private val systemChannel = "app.trinex/system"
+    private val einoImageChannel = "app.trinex/eino_image"
+    private val privacyChannel = "app.trinex/privacy"
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -21,6 +23,44 @@ class MainActivity : FlutterActivity() {
             .setMethodCallHandler { call, result ->
                 when (call.method) {
                     "getTimeZoneId" -> result.success(java.util.TimeZone.getDefault().id)
+                    else -> result.notImplemented()
+                }
+            }
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, privacyChannel)
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "setCaptureBlocked" -> {
+                        val blocked = call.argument<Boolean>("blocked") ?: false
+                        if (blocked) {
+                            window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+                        } else {
+                            window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+                        }
+                        result.success(true)
+                    }
+                    else -> result.notImplemented()
+                }
+            }
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, einoImageChannel)
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "optimize" -> {
+                        val bytes = call.argument<ByteArray>("bytes")
+                        val contentType = call.argument<String>("contentType") ?: ""
+                        if (bytes == null || bytes.isEmpty() || bytes.size > 20 * 1024 * 1024) {
+                            result.success(null)
+                            return@setMethodCallHandler
+                        }
+                        Thread {
+                            val optimized = try {
+                                EinoVisionImageOptimizer.optimize(bytes, contentType)
+                            } catch (_: Throwable) {
+                                // Optimization must never block the original upload.
+                                null
+                            }
+                            runOnUiThread { result.success(optimized) }
+                        }.start()
+                    }
                     else -> result.notImplemented()
                 }
             }

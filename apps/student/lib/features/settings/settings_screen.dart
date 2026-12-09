@@ -8,6 +8,7 @@ import '../../core/update/update_service.dart';
 import '../../core/notifications/push_notification_service.dart';
 import '../../core/theme/design_tokens.dart';
 import 'settings_widgets.dart';
+import '../../shared/widgets/app_feedback.dart';
 
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({
@@ -183,7 +184,7 @@ class _SettingsScreenState extends State<SettingsScreen>
           : service.isOptional(info)
               ? '${l10n.t('updateAvailable')}: ${info.currentVersion}'
               : l10n.t('upToDate');
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+      AppFeedback.show(context, message: message, type: info == null ? AppFeedbackType.error : AppFeedbackType.success);
     } finally {
       if (mounted) setState(() => _checkingUpdate = false);
     }

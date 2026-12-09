@@ -31,15 +31,11 @@ class _HomeScreenState extends State<HomeScreen> {
   static const _homeNewsLimit = 3;
   final GlobalKey _einoHomeAnchorKey = GlobalKey();
   Future<_HomeData>? _future;
-  Timer? _clockTimer;
 
   @override
   void initState() {
     super.initState();
     _future = _load();
-    _clockTimer = Timer.periodic(const Duration(seconds: 30), (_) {
-      if (mounted) setState(() {});
-    });
   }
 
   Future<_HomeData> _load() async {
@@ -60,12 +56,6 @@ class _HomeScreenState extends State<HomeScreen> {
       values[1] as StudentProfile,
       values[2] as ScheduleData,
     );
-  }
-
-  @override
-  void dispose() {
-    _clockTimer?.cancel();
-    super.dispose();
   }
 
   @override
@@ -467,7 +457,7 @@ class _EinoHomeCard extends StatelessWidget {
 
 
 
-class _HomeScheduleCard extends StatelessWidget {
+class _HomeScheduleCard extends StatefulWidget {
   const _HomeScheduleCard({
     required this.schedule,
     required this.onTap,
@@ -477,6 +467,27 @@ class _HomeScheduleCard extends StatelessWidget {
   final ScheduleData schedule;
   final VoidCallback onTap;
   final double extraTopHeight;
+
+  @override
+  State<_HomeScheduleCard> createState() => _HomeScheduleCardState();
+}
+
+class _HomeScheduleCardState extends State<_HomeScheduleCard> {
+  Timer? _clockTimer;
+
+  @override
+  void initState() {
+    super.initState();
+    _clockTimer = Timer.periodic(const Duration(seconds: 30), (_) {
+      if (mounted) setState(() {});
+    });
+  }
+
+  @override
+  void dispose() {
+    _clockTimer?.cancel();
+    super.dispose();
+  }
 
   // Schedule times are local wall-clock values. Compare them with the device's
   // local clock; shifting a UTC DateTime by +2 hours changes the instant and
@@ -498,7 +509,7 @@ class _HomeScheduleCard extends StatelessWidget {
   _ScheduleState _state() {
     final now = _sudanNow();
     final today = now.weekday % 7; // Database convention: Sunday = 0.
-    final todayItems = schedule.items
+    final todayItems = widget.schedule.items
         .where((item) => item.dayOfWeek == today)
         .toList()
       ..sort((a, b) => _minuteOfDay(a.startTime).compareTo(_minuteOfDay(b.startTime)));
@@ -652,12 +663,12 @@ class _HomeScheduleCard extends StatelessWidget {
     return Material(
       color: Colors.transparent,
       child: InkWell(
-        onTap: onTap,
+        onTap: widget.onTap,
         borderRadius: BorderRadius.circular(DesignTokens.radius16),
         child: Container(
           // Keep the top edge fixed while shortening only the lower part.
-          height: 92 + extraTopHeight,
-          margin: EdgeInsets.only(top: -extraTopHeight),
+          height: 92 + widget.extraTopHeight,
+          margin: EdgeInsets.only(top: -widget.extraTopHeight),
           padding: const EdgeInsets.fromLTRB(12, 11, 12, 11),
           decoration: BoxDecoration(
             color: accent.withValues(alpha: .07),

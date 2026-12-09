@@ -202,6 +202,7 @@ export default {
       if (path.startsWith('/admin/')) return adminRoute(ctx);
 
       if (path === '/eino/chat' && request.method === 'POST') return eino(ctx);
+      if (path === '/eino/chat/stream' && request.method === 'POST') return eino(ctx);
       if (path === '/eino/chats' && request.method === 'POST') return einoConversationCreate(ctx);
       if (path === '/eino/chats' && request.method === 'GET') return einoConversationList(ctx);
       if (/^\/eino\/chats\/[^/]+\/messages$/.test(path) && request.method === 'GET') return einoConversationMessages(ctx, decodeURIComponent(path.split('/')[3]));

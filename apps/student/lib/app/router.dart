@@ -30,6 +30,7 @@ import '../shared/widgets/trinex_shell.dart';
 import '../shared/widgets/student_access_gate.dart';
 import '../shared/widgets/auth_route_transition.dart';
 import '../shared/widgets/eino_route_transition.dart';
+import '../shared/widgets/screen_privacy.dart';
 
 
 GoRouter buildRouter({
@@ -60,7 +61,7 @@ GoRouter buildRouter({
         key: state.pageKey,
         transitionDuration: const Duration(milliseconds: 640),
         reverseTransitionDuration: const Duration(milliseconds: 480),
-        child: const LoginScreen(),
+        child: const ScreenPrivacy(child: LoginScreen()),
         transitionsBuilder: (context, animation, secondaryAnimation, child) =>
             AuthRouteTransition(animation: animation, child: child),
       ),
@@ -71,15 +72,15 @@ GoRouter buildRouter({
         key: state.pageKey,
         transitionDuration: const Duration(milliseconds: 640),
         reverseTransitionDuration: const Duration(milliseconds: 480),
-        child: const RegisterScreen(),
+        child: const ScreenPrivacy(child: RegisterScreen()),
         transitionsBuilder: (context, animation, secondaryAnimation, child) =>
             AuthRouteTransition(animation: animation, child: child),
       ),
     ),
-    GoRoute(path: '/forgot-password', builder: (_, state) => ForgotPasswordScreen(initialStudentNumber: state.uri.queryParameters['studentNumber'])),
+    GoRoute(path: '/forgot-password', builder: (_, state) => ScreenPrivacy(child: ForgotPasswordScreen(initialStudentNumber: state.uri.queryParameters['studentNumber']))),
     ShellRoute(builder: (context, state, child) => TrinexShell(location: state.uri.path, child: child), routes: [
       GoRoute(path: '/home', builder: (_, _) => const HomeScreen()),
-      GoRoute(path: '/student', builder: (_, _) => const StudentScreen()),
+      GoRoute(path: '/student', builder: (_, _) => const ScreenPrivacy(child: StudentScreen())),
       GoRoute(path: '/schedule', builder: (_, _) => const ScheduleScreen()),
       GoRoute(path: '/materials', builder: (_, state) => MaterialsScreen(
         initialSemesterId: state.uri.queryParameters['semesterId'],
@@ -142,10 +143,12 @@ GoRouter buildRouter({
           reverseTransitionDuration: animated
               ? const Duration(milliseconds: 440)
               : Duration.zero,
-          child: EinoScreen(
-            source: state.uri.queryParameters['from'] ?? 'home',
-            animatedEntrance: animated,
-            initialPrompt: extraOrigin is Map ? extraOrigin['initialPrompt']?.toString() : null,
+          child: ScreenPrivacy(
+            child: EinoScreen(
+              source: state.uri.queryParameters['from'] ?? 'home',
+              animatedEntrance: animated,
+              initialPrompt: extraOrigin is Map ? extraOrigin['initialPrompt']?.toString() : null,
+            ),
           ),
           transitionsBuilder: (context, animation, secondaryAnimation, child) {
             if (!animated) return child;
@@ -159,8 +162,8 @@ GoRouter buildRouter({
         );
       },
     ),
-    GoRoute(path: '/edit-profile', builder: (_, _) => const StudentAccountScreen()),
-    GoRoute(path: '/account-settings', builder: (_, _) => const StudentAccountScreen()),
+    GoRoute(path: '/edit-profile', builder: (_, _) => const ScreenPrivacy(child: StudentAccountScreen())),
+    GoRoute(path: '/account-settings', builder: (_, _) => const ScreenPrivacy(child: StudentAccountScreen())),
     GoRoute(path: '/settings', builder: (_, _) => SettingsScreen(currentThemeMode: themeMode(), onThemeModeChanged: onThemeModeChanged, locale: locale(), onLocaleChanged: onLocaleChanged, accentColorId: accentColorId?.call(), onAccentColorChanged: onAccentColorChanged)),
   ]);
 }

@@ -11,6 +11,7 @@ import '../../core/di/app_dependencies.dart';
 import '../../core/notifications/push_notification_service.dart';
 import '../../shared/widgets/login_required_card.dart';
 import '../../shared/widgets/app_state_view.dart';
+import '../../shared/widgets/list_skeleton.dart';
 
 class ScheduleScreen extends StatefulWidget {
   const ScheduleScreen({super.key});
@@ -90,9 +91,24 @@ class _ScheduleScreenState
       child: FutureBuilder<ScheduleData>(
         future: _future,
         builder: (context, snapshot) {
-          if (snapshot.connectionState ==
-              ConnectionState.waiting) {
-            return const AppStateView.loading();
+          if (snapshot.connectionState == ConnectionState.waiting) {
+            return ListView(
+              physics: const AlwaysScrollableScrollPhysics(),
+              padding: const EdgeInsetsDirectional.fromSTEB(14, 14, 14, 30),
+              children: const [
+                ShimmerBox(width: 150, height: 20),
+                SizedBox(height: 8),
+                ShimmerBox(width: 190, height: 10),
+                SizedBox(height: 18),
+                Row(children: [
+                  Expanded(child: ShimmerBox(width: double.infinity, height: 38, radius: 12)),
+                  SizedBox(width: 8),
+                  Expanded(child: ShimmerBox(width: double.infinity, height: 38, radius: 12)),
+                ]),
+                SizedBox(height: 16),
+                ScheduleRowSkeleton(count: 4),
+              ],
+            );
           }
 
           if (snapshot.hasError) {

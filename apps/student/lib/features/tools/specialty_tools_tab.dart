@@ -1,7 +1,26 @@
 part of 'tools_screen.dart';
 
-class _SpecialtyToolsTab extends StatelessWidget {
+class _SpecialtyToolsTab extends StatefulWidget {
   const _SpecialtyToolsTab();
+
+  @override
+  State<_SpecialtyToolsTab> createState() => _SpecialtyToolsTabState();
+}
+
+class _SpecialtyToolsTabState extends State<_SpecialtyToolsTab> {
+  late Future<String> _departmentFuture;
+
+  @override
+  void initState() {
+    super.initState();
+    _departmentFuture = _department();
+  }
+
+  Future<void> _refreshDepartment() async {
+    final future = _department();
+    setState(() => _departmentFuture = future);
+    await future;
+  }
 
   Future<void> _openTool(BuildContext context, String title, String description) async {
     final first = TextEditingController();
@@ -156,7 +175,7 @@ class _SpecialtyToolsTab extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return FutureBuilder<String>(
-      future: _department(),
+      future: _departmentFuture,
       builder: (context, snapshot) {
         if (snapshot.connectionState == ConnectionState.waiting) return const Center(child: CircularProgressIndicator());
         final dept = snapshot.data ?? 'general';
@@ -192,34 +211,83 @@ class _SpecialtyToolsTab extends StatelessWidget {
             ('تحويل الأنظمة العددية', 'للطلاب في الحوسبة والإلكترونيات الرقمية.', Icons.numbers_rounded),
           ],
         };
-        return ListView(
-          padding: const EdgeInsets.all(14),
-          children: [
-            Text(dept == 'general' ? 'أدوات حسب التخصص' : 'أدوات تخصصك', style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w900)),
-            const SizedBox(height: 6),
-            Text(dept == 'general' ? 'سجّل الدخول لعرض أدوات أكثر ملاءمة لقسمك. الأدوات العامة متاحة هنا أيضًا.' : 'اقتراحات عملية لقسمك. ستضاف الحاسبات المتخصصة تباعًا.', style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant)),
-            const SizedBox(height: 12),
-            for (final item in items)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 9),
-                child: AppCard(
-                  padding: const EdgeInsets.all(15),
-                  onTap: () => _openTool(context, item.$1, item.$2),
-                  child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Icon(item.$3, color: Theme.of(context).colorScheme.primary, size: 26),
-                    const SizedBox(width: 12),
-                    Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                      Text(item.$1, style: const TextStyle(fontWeight: FontWeight.w800)),
-                      const SizedBox(height: 4),
-                      Text(item.$2, style: Theme.of(context).textTheme.bodySmall?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant)),
-                    ])),
-                    const Icon(Icons.chevron_right_rounded, size: 20),
-                  ]),
-                ),
+        return RefreshIndicator(
+          onRefresh: _refreshDepartment,
+          child: ListView(
+            physics: const AlwaysScrollableScrollPhysics(),
+            padding: const EdgeInsets.all(14),
+            children: [
+              Text(
+                dept == 'general' ? 'أدوات حسب التخصص' : 'أدوات تخصصك',
+                style: Theme.of(context)
+                    .textTheme
+                    .titleLarge
+                    ?.copyWith(fontWeight: FontWeight.w900),
               ),
-            const SizedBox(height: 8),
-            Text('تنبيه: نتائج هذه الأدوات للتعلم والتقدير الأولي، ولا تُغني عن مراجعة المعايير الهندسية أو المختصين في القرارات التنفيذية.', style: Theme.of(context).textTheme.bodySmall?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant)),
-          ],
+              const SizedBox(height: 6),
+              Text(
+                dept == 'general'
+                    ? 'سجّل الدخول لعرض أدوات أكثر ملاءمة لقسمك. الأدوات العامة متاحة هنا أيضًا.'
+                    : 'اقتراحات عملية لقسمك. ستضاف الحاسبات المتخصصة تباعًا.',
+                style: Theme.of(context)
+                    .textTheme
+                    .bodyMedium
+                    ?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
+              ),
+              const SizedBox(height: 12),
+              for (final item in items)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 9),
+                  child: AppCard(
+                    padding: const EdgeInsets.all(15),
+                    onTap: () => _openTool(context, item.$1, item.$2),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Icon(
+                          item.$3,
+                          color: Theme.of(context).colorScheme.primary,
+                          size: 26,
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                item.$1,
+                                style: const TextStyle(fontWeight: FontWeight.w800),
+                              ),
+                              const SizedBox(height: 4),
+                              Text(
+                                item.$2,
+                                style: Theme.of(context)
+                                    .textTheme
+                                    .bodySmall
+                                    ?.copyWith(
+                                      color: Theme.of(context)
+                                          .colorScheme
+                                          .onSurfaceVariant,
+                                    ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const Icon(Icons.chevron_right_rounded, size: 20),
+                      ],
+                    ),
+                  ),
+                ),
+              const SizedBox(height: 8),
+              Text(
+                'تنبيه: نتائج هذه الأدوات للتعلم والتقدير الأولي، ولا تُغني عن مراجعة المعايير الهندسية أو المختصين في القرارات التنفيذية.',
+                style: Theme.of(context)
+                    .textTheme
+                    .bodySmall
+                    ?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
+              ),
+            ],
+          ),
         );
       },
     );

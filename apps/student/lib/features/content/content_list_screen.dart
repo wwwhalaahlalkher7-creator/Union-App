@@ -10,6 +10,7 @@ import '../../shared/widgets/app_card.dart';
 import '../../shared/widgets/app_section.dart';
 import '../../shared/widgets/app_state_view.dart';
 import '../../shared/widgets/responsive_content.dart';
+import '../../shared/widgets/list_skeleton.dart';
 
 class ContentListScreen extends StatefulWidget {
   const ContentListScreen({
@@ -54,7 +55,11 @@ class _ContentListScreenState extends State<ContentListScreen> {
           future: _future,
           builder: (context, snapshot) {
             if (snapshot.connectionState == ConnectionState.waiting) {
-              return const AppStateView.loading();
+              return ListView(
+                physics: const AlwaysScrollableScrollPhysics(),
+                padding: const EdgeInsetsDirectional.fromSTEB(14, 14, 14, 30),
+                children: const [ContentCardSkeleton(count: 3)],
+              );
             }
 
             if (snapshot.hasError) {

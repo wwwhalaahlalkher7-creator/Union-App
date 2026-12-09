@@ -1,4 +1,6 @@
 import 'package:material_ui/material_ui.dart';
+import '../../design_system/app_feedback.dart';
+import '../../design_system/admin_skeletons.dart';
 
 import '../../api_service.dart';
 import '../../design_system/trinex_theme.dart';
@@ -68,15 +70,15 @@ class _AnalyticsPageState extends State<AnalyticsPage> {
         body: const {'limit': 50},
       );
       if (!mounted) { return; }
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        content: Text('أُعيدت جدولة ${_number(result['retried'])} إشعاراً.'),
-      ));
+      AdminFeedback.show(
+        context,
+        message: 'أُعيدت جدولة ${_number(result['retried'])} إشعاراً.',
+        type: AdminFeedbackType.success,
+      );
       await _load();
     } catch (error) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('تعذرت إعادة المحاولة: $error')),
-        );
+        AdminFeedback.show(context, message: 'تعذرت إعادة المحاولة: $error', type: AdminFeedbackType.error);
       }
     } finally {
       if (mounted) { setState(() => _retryingNotifications = false); }
@@ -167,7 +169,7 @@ class _AnalyticsPageState extends State<AnalyticsPage> {
             IconButton(onPressed: _loading ? null : _load, tooltip: 'تحديث البيانات', icon: const Icon(Icons.refresh)),
           ]),
           const SizedBox(height: 14),
-          if (_loading && _data.isEmpty) const Padding(padding: EdgeInsets.all(36), child: Center(child: CircularProgressIndicator())),
+          if (_loading && _data.isEmpty) const AdminListSkeleton(count: 5),
           if (_error != null) Card(child: Padding(padding: const EdgeInsets.all(16), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text('تعذّر تحميل بيانات المراقبة: $_error'),
             Align(alignment: AlignmentDirectional.centerEnd, child: TextButton.icon(onPressed: _load, icon: const Icon(Icons.refresh), label: const Text('إعادة المحاولة'))),

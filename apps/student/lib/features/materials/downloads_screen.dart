@@ -6,6 +6,8 @@ import '../../core/di/app_dependencies.dart';
 import '../../core/localization/app_localizations.dart';
 import '../../data/repositories/downloaded_materials_store.dart';
 import '../../shared/widgets/app_card.dart';
+import '../../shared/widgets/list_skeleton.dart';
+import '../../shared/widgets/app_feedback.dart';
 import 'materials_screen.dart';
 
 class DownloadsScreen extends StatefulWidget {
@@ -84,8 +86,10 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
     final file = item.file;
     if (!await _store.isValidPdfFile(file)) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(l10n.t('downloadFileMissing'))),
+        AppFeedback.show(
+          context,
+          message: l10n.t('downloadFileMissing'),
+          type: AppFeedbackType.warning,
         );
       }
       await _load();
@@ -156,7 +160,7 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
           ),
           const SizedBox(height: 14),
           if (_loading)
-            const Padding(padding: EdgeInsets.all(28), child: Center(child: CircularProgressIndicator()))
+            const MaterialRowSkeleton(count: 3)
           else if (_items.isEmpty)
             AppCard(child: Column(mainAxisSize: MainAxisSize.min, children: [
               const Icon(Icons.download_for_offline_outlined, size: 36),

@@ -1,6 +1,8 @@
 import 'dart:convert';
 import 'package:file_picker/file_picker.dart';
 import 'package:material_ui/material_ui.dart';
+import '../../design_system/admin_skeletons.dart';
+import '../../design_system/app_feedback.dart';
 
 import '../../api_service.dart';
 import '../imports/admin_import_dialog.dart';
@@ -228,7 +230,7 @@ class _AcademicPageState extends State<AcademicPage> with SingleTickerProviderSt
   }
 
   void _message(String message, {bool error = false}) {
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message), backgroundColor: error ? Theme.of(context).colorScheme.error : null));
+    AdminFeedback.show(context, message: message, type: error ? AdminFeedbackType.error : AdminFeedbackType.success);
   }
 
   Future<void> _createDriveFolder() async {
@@ -387,7 +389,7 @@ class _AcademicPageState extends State<AcademicPage> with SingleTickerProviderSt
           FilledButton.icon(onPressed: () => _edit(), icon: const Icon(Icons.add), label: Text(_tabs.index == 0 ? 'إضافة مادة' : 'إضافة موعد')),
         ]),
         const SizedBox(height: 12),
-        if (_loading && _activeRows.isEmpty) const Expanded(child: Center(child: CircularProgressIndicator()))
+        if (_loading && _activeRows.isEmpty) const Expanded(child: ListView(padding: EdgeInsets.only(top: 4), children: [AdminTableSkeleton(rows: 5)]))
         else if (_error != null && _activeRows.isEmpty) Expanded(child: Center(child: Column(mainAxisSize: MainAxisSize.min, children: [const Icon(Icons.cloud_off_outlined, size: 42), const SizedBox(height: 12), Text(_error!, textAlign: TextAlign.center), const SizedBox(height: 12), OutlinedButton.icon(onPressed: _loadAll, icon: const Icon(Icons.refresh), label: const Text('إعادة المحاولة'))])))
         else Expanded(child: _activeRows.isEmpty ? Center(child: Text(_loading ? 'جارٍ التحميل...' : (_tabs.index == 0 ? 'لا توجد مواد. أضف مادة جديدة أو استخدم المزامنة.' : 'لا توجد جداول مطابقة.'))) : ListView.separated(itemCount: _activeRows.length, separatorBuilder: (_, __) => const SizedBox(height: 8), itemBuilder: (context, index) => _rowCard(_activeRows[index], theme))),
       ]),
@@ -665,7 +667,7 @@ class _AcademicEditorState extends State<_AcademicEditor> {
     Navigator.pop(context, result);
   }
 
-  void _showError(String message) => ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+  void _showError(String message) => AdminFeedback.show(context, message: message, type: AdminFeedbackType.warning);
 
   @override
   Widget build(BuildContext context) => AlertDialog(

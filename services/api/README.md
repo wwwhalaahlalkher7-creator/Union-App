@@ -24,6 +24,8 @@ Current capability chains:
 
 The router selects by capability first and only uses a fallback when the selected provider reports a retryable failure. Provider credentials are never sent to Flutter.
 
+`POST /eino/chat/stream` uses SSE for incremental chat output while `POST /eino/chat` remains available for JSON compatibility. Streaming tries the configured provider chain until the first text delta; after any delta is exposed, a mid-stream provider failure is returned as a stream error rather than switching providers and duplicating a partial answer. Providers/gateways that reject streaming but accept ordinary chat may return a buffered JSON answer as one delta.
+
 Embeddings remain separately configurable through `EINO_EMBEDDING_BASE_URL`, `EINO_EMBEDDING_API_KEY` and `EINO_EMBEDDING_MODEL`.
 
 ## Memory

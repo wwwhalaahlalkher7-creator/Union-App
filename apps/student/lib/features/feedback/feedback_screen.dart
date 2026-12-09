@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/di/app_dependencies.dart';
 import '../../data/repositories/feedback_repository.dart';
 import '../../shared/widgets/app_card.dart';
+import '../../shared/widgets/app_feedback.dart';
 
 class FeedbackScreen extends StatefulWidget {
   const FeedbackScreen({super.key});
@@ -46,14 +47,10 @@ class _FeedbackScreenState extends State<FeedbackScreen> {
       _titleController.clear();
       _detailsController.clear();
       setState(() => _category = 'suggestion');
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('تم إرسال المقترح أو البلاغ للإدارة بنجاح. شكرًا لمساعدتنا في تحسين TRINEX.')),
-      );
+      AppFeedback.show(context, message: 'تم إرسال المقترح أو البلاغ للإدارة بنجاح. شكرًا لمساعدتنا في تحسين TRINEX.', type: AppFeedbackType.success);
     } catch (error) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('تعذر الإرسال. تحقق من الاتصال ثم أعد المحاولة.\n$error')),
-      );
+      AppFeedback.show(context, message: 'تعذر الإرسال. تحقق من الاتصال ثم أعد المحاولة.\n$error', type: AppFeedbackType.error);
     } finally {
       if (mounted) setState(() => _sending = false);
     }

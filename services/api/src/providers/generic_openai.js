@@ -41,3 +41,101 @@ export async function openAiCompatibleVision({ provider, baseUrl, apiKey, model,
   ] }];
   return openAiCompatibleChat({ provider, baseUrl, apiKey, model, messages, temperature: 0.2, maxTokens: 1200, signal });
 }
+
+/**
+ * OpenAI-compatible streaming chat. The response body is consumed incrementally;
+ * provider credentials remain inside the Worker and never reach the client.
+ */
+export async function openAiCompatibleChatStream({ provider, baseUrl, apiKey, model, messages, temperature = 0.4, maxTokens = 900, signal }) {
+  if (!apiKey) throw new Error(`${provider} API key is empty`);
+  const url = endpoint(baseUrl, '/chat/completions');
+  const headers = { 'content-type': 'application/json', authorization: `Bearer ${apiKey}`, accept: 'text/event-stream, application/json' };
+  let response = await fetch(url, {
+    method: 'POST', headers,
+    body: JSON.stringify({ model, messages, temperature, max_tokens: maxTokens, stream: true }),
+    signal,
+  });
+  // Older OpenAI-compatible gateways may reject the stream flag. Retry that
+  // provider once without it and expose the complete JSON answer as one delta.
+  if (!response.ok && [400, 404, 422].includes(response.status)) {
+    const errorBody = await response.text().catch(() => '');
+    if (!/invalid api key|unauthorized|authentication/i.test(errorBody)) {
+      response = await fetch(url, {
+        method: 'POST', headers,
+        body: JSON.stringify({ model, messages, temperature, max_tokens: maxTokens }),
+        signal,
+      });
+    } else {
+      throw providerError(provider, response.status, errorBody, response.headers);
+    }
+  }
+  if (!response.ok) throw providerError(provider, response.status, await response.text().catch(() => ''), response.headers);
+  return openAiResponseChunks(response, provider, model);
+}
+
+/** Shared parser for OpenAI-compatible SSE and JSON fallback responses. */
+export async function* openAiResponseChunks(response, provider, model) {
+  const contentType = String(response.headers.get('content-type') || '').toLowerCase();
+  if (!contentType.includes('text/event-stream')) {
+    const data = await response.json().catch(() => null);
+    const answer = data?.choices?.[0]?.message?.content;
+    if (typeof answer !== 'string' || !answer.trim()) throw providerError(provider, 502, 'empty or unsupported streaming response');
+    yield answer;
+    return;
+  }
+
+  if (!response.body) throw providerError(provider, 502, 'stream body is unavailable');
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = '';
+  let receivedText = false;
+  let finished = false;
+
+  const parseData = (raw) => {
+    const value = String(raw || '').trim();
+    if (!value || value === '[DONE]') return { done: value === '[DONE]', text: '' };
+    let payload;
+    try { payload = JSON.parse(value); }
+    catch { return { done: false, text: '' }; }
+    if (payload?.error) {
+      const status = Number(payload.error.status || payload.error.code || 502);
+      throw providerError(provider, Number.isFinite(status) && status >= 400 && status <= 599 ? status : 502, payload.error.message || 'provider stream error');
+    }
+    const delta = payload?.choices?.[0]?.delta?.content;
+    const text = typeof delta === 'string' ? delta : Array.isArray(delta)
+      ? delta.map((part) => typeof part?.text === 'string' ? part.text : '').join('')
+      : '';
+    return { done: false, text };
+  };
+
+  try {
+    while (!finished) {
+      const { value, done } = await reader.read();
+      buffer += done ? decoder.decode() : decoder.decode(value, { stream: true });
+      // SSE records are separated by a blank line. Normalize CRLF only after
+      // bytes have been decoded so record boundaries may cross chunks safely.
+      buffer = buffer.replace(/\r\n/g, '\n');
+      let boundary;
+      while ((boundary = buffer.indexOf('\n\n')) >= 0) {
+        const record = buffer.slice(0, boundary);
+        buffer = buffer.slice(boundary + 2);
+        const dataLines = record.split('\n').filter((line) => line.startsWith('data:'));
+        if (!dataLines.length) continue;
+        const parsed = parseData(dataLines.map((line) => line.slice(5).replace(/^ /, '')).join('\n'));
+        if (parsed.done) { finished = true; break; }
+        if (parsed.text) { receivedText = true; yield parsed.text; }
+      }
+      if (done) {
+        const tail = buffer.trim();
+        if (tail.startsWith('data:')) {
+          const parsed = parseData(tail.slice(5));
+          if (parsed.text) { receivedText = true; yield parsed.text; }
+        }
+        finished = true;
+      }
+    }
+  } finally {
+    try { await reader.cancel(); } catch (_) {}
+  }
+  if (!receivedText) throw providerError(provider, 502, `empty ${model || 'model'} stream`);
+}
