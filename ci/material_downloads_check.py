@@ -7,6 +7,7 @@ errors = []
 store = (ROOT / 'apps/student/lib/data/repositories/downloaded_materials_store.dart').read_text(encoding='utf-8')
 screen = (ROOT / 'apps/student/lib/features/materials/materials_screen.dart').read_text(encoding='utf-8')
 downloads = (ROOT / 'apps/student/lib/features/materials/downloads_screen.dart').read_text(encoding='utf-8')
+settings = (ROOT / 'apps/student/lib/features/settings/settings_screen.dart').read_text(encoding='utf-8')
 model = (ROOT / 'apps/student/lib/data/models/material_item.dart').read_text(encoding='utf-8')
 api = (ROOT / 'services/api/src/academic.js').read_text(encoding='utf-8')
 activity = (ROOT / 'apps/student/android/app/src/main/kotlin/com/leoassociation/app/MainActivity.kt').read_text(encoding='utf-8')
@@ -31,7 +32,7 @@ checks = {
     'API forwards source validators for safe resume': "const ifRange = ctx.request.headers.get('If-Range')" in api and "upstreamHeaders.set('If-Range', ifRange)" in api,
     'API preserves upstream 416 for safe client restart': 'upstream.status === 416' in api and 'status: 416' in api,
     'CORS permits Range resume headers': 'Range, If-Range' in api_entry and 'access-control-expose-headers' in api_entry,
-    'download preferences are exposed in downloads screen': "l10n.t('downloadWifiOnly')" in downloads and "l10n.t('downloadExportPublic')" in downloads,
+    'download preferences are exposed under Settings and removed from Downloads': "l10n.t('downloadWifiOnly')" in settings and "l10n.t('downloadExportPublic')" in settings and "l10n.t('downloadWifiOnly')" not in downloads and "l10n.t('downloadExportPublic')" not in downloads,
     'Android network type check': '"isWifiConnected"' in activity and 'TRANSPORT_WIFI' in activity,
     'streamed Android public export': '"savePdfFromFile"' in activity and 'input.copyTo(output)' in activity,
     'public export retains previous copy until replacement is published': 'temporaryName' in activity and activity.index('resolver.update(uri, ready, null, null) <= 0') < activity.index('if (oldUri != uri) resolver.delete(oldUri, null, null)'),

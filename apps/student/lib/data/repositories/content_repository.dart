@@ -43,7 +43,7 @@ class ContentRepository {
   }) async {
     final json = await _client.getJson(
       path,
-      cacheTtl: const Duration(seconds: 45),
+      cacheTtl: const Duration(minutes: 3),
       forceRefresh: forceRefresh,
     );
     return RepositoryParser.maps(json)

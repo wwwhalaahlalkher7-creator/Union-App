@@ -6,6 +6,7 @@ import '../../core/errors/error_message.dart';
 import '../../core/di/app_dependencies.dart';
 import '../../core/theme/design_tokens.dart';
 import '../../shared/widgets/action_feedback.dart';
+import '../../shared/widgets/app_feedback.dart';
 
 class ForgotPasswordScreen extends StatefulWidget {
   const ForgotPasswordScreen({this.initialStudentNumber, super.key});
@@ -151,21 +152,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
       ActionFeedback.show(context, type: ActionFeedbackType.success);
       return;
     }
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(
-        SnackBar(
-          behavior: SnackBarBehavior.floating,
-          margin: const EdgeInsets.fromLTRB(16, 0, 16, 18),
-          content: Row(
-            children: [
-              const Icon(Icons.error_outline_rounded),
-              const SizedBox(width: 10),
-              Expanded(child: Text(message)),
-            ],
-          ),
-        ),
-      );
+    AppFeedback.show(context, message: message, type: AppFeedbackType.error);
   }
 
   @override

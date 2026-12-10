@@ -1,6 +1,3 @@
-import 'dart:io';
-
-import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:material_ui/material_ui.dart';
 import '../../core/di/app_dependencies.dart';
 import '../../core/localization/app_localizations.dart';
@@ -21,8 +18,6 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
   final DownloadedMaterialsStore _store = DownloadedMaterialsStore();
   List<DownloadedMaterial> _items = const [];
   bool _loading = true;
-  bool _wifiOnly = false;
-  bool _exportPublic = false;
 
   @override
   void initState() {
@@ -34,30 +29,12 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
     if (mounted) setState(() => _loading = true);
     final profile = await AppDependencies.instance.authStorage.profile;
     final ownerKey = (profile?['studentId'] ?? profile?['studentNumber'] ?? 'guest').toString();
-    final values = await Future.wait([
-      _store.list(ownerKey: ownerKey),
-      DownloadPreferences.wifiOnly,
-      DownloadPreferences.exportToPublicDownloads,
-    ]);
+    final items = await _store.list(ownerKey: ownerKey);
     if (!mounted) return;
     setState(() {
-      _items = values[0] as List<DownloadedMaterial>;
-      _wifiOnly = values[1] as bool;
-      _exportPublic = values[2] as bool;
+      _items = items;
       _loading = false;
     });
-  }
-
-  Future<void> _setWifiOnly(bool value) async {
-    await DownloadPreferences.setWifiOnly(value);
-    if (!mounted) return;
-    setState(() => _wifiOnly = value);
-  }
-
-  Future<void> _setExportPublic(bool value) async {
-    await DownloadPreferences.setExportToPublicDownloads(value);
-    if (!mounted) return;
-    setState(() => _exportPublic = value);
   }
 
   String _formatDate(String value, AppLocalizations l10n) {
@@ -113,7 +90,6 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
     final l10n = AppLocalizations.of(context);
-    final canCheckWifi = !kIsWeb && Platform.isAndroid;
     return RefreshIndicator(
       onRefresh: _load,
       child: ListView(
@@ -126,38 +102,6 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
               textAlign: TextAlign.end,
               style: Theme.of(context).textTheme.bodySmall?.copyWith(color: colors.onSurfaceVariant)),
           const SizedBox(height: 12),
-          AppCard(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-            child: Column(
-              children: [
-                SwitchListTile.adaptive(
-                  contentPadding: EdgeInsets.zero,
-                  value: _wifiOnly,
-                  onChanged: _loading || !canCheckWifi ? null : _setWifiOnly,
-                  title: Text(l10n.t('downloadWifiOnly'), textAlign: TextAlign.end,
-                      style: const TextStyle(fontWeight: FontWeight.w800)),
-                  subtitle: Text(
-                    canCheckWifi
-                        ? l10n.t('downloadWifiOnlySubtitle')
-                        : l10n.t('downloadWifiUnavailable'),
-                    textAlign: TextAlign.end,
-                  ),
-                ),
-                const Divider(height: 1),
-                SwitchListTile.adaptive(
-                  contentPadding: EdgeInsets.zero,
-                  value: _exportPublic,
-                  onChanged: _loading ? null : _setExportPublic,
-                  title: Text(l10n.t('downloadExportPublic'), textAlign: TextAlign.end,
-                      style: const TextStyle(fontWeight: FontWeight.w800)),
-                  subtitle: Text(
-                    l10n.t('downloadExportPublicSubtitle'),
-                    textAlign: TextAlign.end,
-                  ),
-                ),
-              ],
-            ),
-          ),
           const SizedBox(height: 14),
           if (_loading)
             const MaterialRowSkeleton(count: 3)

@@ -117,36 +117,28 @@ class SettingsLanguageSelector extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
-    final languages = [
-      ('ar', l10n.t('arabic'), 'RTL', Icons.translate_rounded),
-      ('en', 'English', 'LTR', Icons.language_rounded),
-      ('fr', 'Français', 'LTR', Icons.language_rounded),
-    ];
-
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        const gap = 8.0;
-        final width = (constraints.maxWidth - gap * 2) / 3;
-        return Row(
-          children: [
-            for (var i = 0; i < languages.length; i++) ...[
-              SizedBox(
-                width: width,
-                child: SettingsLanguageOption(
-                  name: languages[i].$2,
-                  direction: languages[i].$3,
-                  icon: languages[i].$4,
-                  selected: current == languages[i].$1,
-                  onTap: () => onChanged(Locale(languages[i].$1)),
-                ),
-              ),
-              if (i != languages.length - 1) const SizedBox(width: 8),
-            ],
-          ],
-        );
+    final languages = <String, String>{
+      'ar': l10n.t('arabic'),
+      'en': 'English',
+      'fr': 'Français',
+    };
+    return DropdownButtonFormField<String>(
+      initialValue: current,
+      isExpanded: true,
+      decoration: const InputDecoration(
+        border: OutlineInputBorder(),
+        contentPadding: EdgeInsetsDirectional.fromSTEB(12, 11, 8, 11),
+      ),
+      items: [
+        for (final entry in languages.entries)
+          DropdownMenuItem(value: entry.key, child: Text(entry.value, maxLines: 1, overflow: TextOverflow.ellipsis)),
+      ],
+      onChanged: (value) {
+        if (value != null) onChanged(Locale(value));
       },
     );
   }
+
 }
 
 class SettingsChoiceOption extends StatelessWidget {

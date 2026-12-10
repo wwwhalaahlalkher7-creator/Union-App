@@ -16,7 +16,10 @@ class AuthRouteTransition extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (MediaQuery.of(context).disableAnimations) return child;
+    if (MediaQuery.of(context).disableAnimations) {
+      final reduced = CurvedAnimation(parent: animation, curve: Curves.easeOutCubic);
+      return FadeTransition(opacity: reduced, child: child);
+    }
     final size = MediaQuery.sizeOf(context);
     final width = size.width;
     // Split-panel wipes need room to breathe. On phones they can cover the

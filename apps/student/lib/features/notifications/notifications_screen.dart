@@ -12,6 +12,7 @@ import '../../shared/widgets/app_card.dart';
 import '../../shared/widgets/app_state_view.dart';
 import '../../shared/widgets/login_required_card.dart';
 import '../../shared/widgets/list_skeleton.dart';
+import '../../shared/widgets/app_feedback.dart';
 
 class NotificationsScreen extends StatefulWidget {
   const NotificationsScreen({super.key});
@@ -115,9 +116,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
       if (mounted) setState(() => _future = repo.list());
     } catch (error) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(ErrorMessage.from(context, error, fallbackKey: 'genericError'))),
-      );
+      AppFeedback.show(context, message: ErrorMessage.from(context, error, fallbackKey: 'genericError'), type: AppFeedbackType.error);
     }
   }
 

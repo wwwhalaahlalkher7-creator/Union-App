@@ -9,6 +9,7 @@ import '../../core/localization/app_localizations.dart';
 import '../../data/models/student_profile.dart';
 import '../../data/repositories/general_chat_repository.dart';
 import '../../shared/widgets/app_card.dart';
+import '../../shared/widgets/app_feedback.dart';
 
 class GeneralChatScreen extends StatefulWidget {
   const GeneralChatScreen({super.key});
@@ -248,9 +249,7 @@ class _GeneralChatScreenState extends State<GeneralChatScreen> {
 
   void _showSnack(String text) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text(text)));
+    AppFeedback.show(context, message: text, type: AppFeedbackType.info);
   }
 
   @override

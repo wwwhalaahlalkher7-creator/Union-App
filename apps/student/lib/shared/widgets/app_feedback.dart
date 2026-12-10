@@ -1,15 +1,17 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 
 enum AppFeedbackType { success, info, warning, error, progress }
 
-/// A single, theme-aware surface for brief app feedback.
-///
-/// Form validation stays inline; use this for completed actions, recoverable
-/// failures and long-running operations whose progress is not already visible.
+/// A consistent, directional feedback surface placed near the upper edge of
+/// the reading area instead of the bottom navigation/keyboard region.
 class AppFeedback {
   AppFeedback._();
 
-  static ScaffoldFeatureController<SnackBar, SnackBarClosedReason>? show(
+  static OverlayEntry? _activeEntry;
+
+  static OverlayEntry? show(
     BuildContext context, {
     required String message,
     AppFeedbackType type = AppFeedbackType.info,
@@ -18,9 +20,11 @@ class AppFeedback {
     VoidCallback? onAction,
     bool replaceCurrent = true,
   }) {
-    final messenger = ScaffoldMessenger.maybeOf(context);
     final text = message.trim();
-    if (messenger == null || text.isEmpty) return null;
+    if (text.isEmpty) return null;
+    final overlay = Overlay.maybeOf(context, rootOverlay: true);
+    if (overlay == null) return null;
+    if (replaceCurrent) _removeActive();
 
     final colors = Theme.of(context).colorScheme;
     final (background, foreground, icon) = switch (type) {
@@ -51,59 +55,41 @@ class AppFeedback {
         ),
     };
 
-    if (replaceCurrent) messenger.hideCurrentSnackBar();
-    return messenger.showSnackBar(
-      SnackBar(
-        behavior: SnackBarBehavior.floating,
-        backgroundColor: background,
+    late final OverlayEntry entry;
+    entry = OverlayEntry(
+      builder: (overlayContext) => _AppFeedbackToast(
+        message: text,
+        background: background,
+        foreground: foreground,
+        icon: icon,
         duration: duration ?? _defaultDuration(type),
-        content: Row(
-          children: [
-            if (type == AppFeedbackType.progress) ...[
-              SizedBox(
-                width: 18,
-                height: 18,
-                child: CircularProgressIndicator(
-                  strokeWidth: 2,
-                  color: foreground,
-                ),
-              ),
-              const SizedBox(width: 10),
-            ] else if (icon != null) ...[
-              Icon(icon, color: foreground, size: 20),
-              const SizedBox(width: 9),
-            ],
-            Expanded(
-              child: Text(
-                text,
-                style: TextStyle(color: foreground),
-              ),
-            ),
-          ],
-        ),
-        action: actionLabel == null || onAction == null
-            ? null
-            : SnackBarAction(
-                label: actionLabel,
-                textColor: foreground,
-                onPressed: onAction,
-              ),
+        actionLabel: actionLabel,
+        onAction: onAction,
+        onDismiss: () {
+          if (identical(_activeEntry, entry)) _removeActive();
+        },
       ),
     );
+    _activeEntry = entry;
+    overlay.insert(entry);
+    return entry;
   }
 
-  static ScaffoldFeatureController<SnackBar, SnackBarClosedReason>? progress(
-    BuildContext context, {
-    required String message,
-  }) => show(
+  static OverlayEntry? progress(BuildContext context, {required String message}) => show(
         context,
         message: message,
         type: AppFeedbackType.progress,
         duration: const Duration(hours: 1),
       );
 
-  static void hide(BuildContext context) {
-    ScaffoldMessenger.maybeOf(context)?.hideCurrentSnackBar();
+  static void hide(BuildContext context) => _removeActive();
+
+  static void _removeActive() {
+    final entry = _activeEntry;
+    _activeEntry = null;
+    if (entry == null) return;
+    entry.remove();
+    entry.dispose();
   }
 
   static Duration _defaultDuration(AppFeedbackType type) => switch (type) {
@@ -113,4 +99,125 @@ class AppFeedback {
         AppFeedbackType.error => const Duration(seconds: 5),
         AppFeedbackType.progress => const Duration(hours: 1),
       };
+}
+
+class _AppFeedbackToast extends StatefulWidget {
+  const _AppFeedbackToast({
+    required this.message,
+    required this.background,
+    required this.foreground,
+    required this.icon,
+    required this.duration,
+    required this.onDismiss,
+    this.actionLabel,
+    this.onAction,
+  });
+
+  final String message;
+  final Color background;
+  final Color foreground;
+  final IconData? icon;
+  final Duration duration;
+  final VoidCallback onDismiss;
+  final String? actionLabel;
+  final VoidCallback? onAction;
+
+  @override
+  State<_AppFeedbackToast> createState() => _AppFeedbackToastState();
+}
+
+class _AppFeedbackToastState extends State<_AppFeedbackToast>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 360),
+    reverseDuration: const Duration(milliseconds: 260),
+  )..forward();
+  Timer? _timer;
+
+  @override
+  void initState() {
+    super.initState();
+    _timer = Timer(widget.duration, () async {
+      if (!mounted) return;
+      await _controller.reverse();
+      if (mounted) widget.onDismiss();
+    });
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final rtl = Directionality.of(context) == TextDirection.rtl;
+    final height = MediaQuery.sizeOf(context).height;
+    return PositionedDirectional(
+      start: 12,
+      top: height * .24,
+      child: SafeArea(
+        child: Material(
+          color: Colors.transparent,
+          child: SlideTransition(
+            position: Tween<Offset>(
+              begin: Offset(rtl ? 1.15 : -1.15, 0),
+              end: Offset.zero,
+            ).animate(CurvedAnimation(parent: _controller, curve: Curves.easeOutCubic)),
+            child: FadeTransition(
+              opacity: CurvedAnimation(parent: _controller, curve: Curves.easeOut),
+              child: ConstrainedBox(
+                constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * .84),
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: widget.background,
+                    borderRadius: BorderRadius.circular(17),
+                    border: Border.all(color: widget.foreground.withValues(alpha: .10)),
+                    boxShadow: [
+                      BoxShadow(color: Colors.black.withValues(alpha: .16), blurRadius: 20, offset: const Offset(0, 7)),
+                    ],
+                  ),
+                  child: Padding(
+                    padding: const EdgeInsetsDirectional.fromSTEB(13, 11, 14, 11),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (widget.icon == null)
+                          SizedBox(width: 19, height: 19, child: CircularProgressIndicator(strokeWidth: 2, color: widget.foreground))
+                        else
+                          Icon(widget.icon, color: widget.foreground, size: 21),
+                        const SizedBox(width: 9),
+                        Flexible(
+                          child: Text(
+                            widget.message,
+                            maxLines: 4,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(color: widget.foreground, fontWeight: FontWeight.w700, height: 1.3),
+                          ),
+                        ),
+                        if (widget.actionLabel != null && widget.onAction != null) ...[
+                          const SizedBox(width: 8),
+                          TextButton(
+                            onPressed: () {
+                              widget.onAction?.call();
+                              _timer?.cancel();
+                              _controller.reverse().then((_) { if (mounted) widget.onDismiss(); });
+                            },
+                            child: Text(widget.actionLabel!, style: TextStyle(color: widget.foreground)),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }

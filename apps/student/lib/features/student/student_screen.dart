@@ -217,13 +217,6 @@ class _StudentScreenState extends State<StudentScreen> {
                 child: Column(
                   children: [
                     _StudyCenterItem(
-                      icon: Icons.insights_rounded,
-                      title: l10n.t('studyProgressTitle'),
-                      subtitle: l10n.t('studyProgressSubtitle'),
-                      onTap: () => context.go('/progress'),
-                    ),
-                    Divider(height: 1, color: context.colors.outlineVariant),
-                    _StudyCenterItem(
                       icon: Icons.calculate_outlined,
                       title: l10n.t('toolsTitle'),
                       subtitle: l10n.t('studyToolsSubtitle'),

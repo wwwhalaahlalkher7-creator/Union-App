@@ -35,7 +35,7 @@ class _MediaScreenState extends State<MediaScreen> with SingleTickerProviderStat
   void initState() {
     super.initState();
     _tabs.addListener(_onTabChanged);
-    _loadTab(_index, forceRefresh: true);
+    _loadTab(_index);
   }
 
   @override

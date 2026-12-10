@@ -185,13 +185,10 @@ class _EinoOrbState extends State<EinoOrb> with SingleTickerProviderStateMixin {
       _motion.stop();
       return;
     }
-    if (_reducedMotion) {
-      _motion.stop();
-      _motion.value = 0.18;
-      return;
-    }
     _motion.duration = Duration(
-      milliseconds: _sleeping ? 12000 : (_boosted ? 520 : 2300),
+      milliseconds: _reducedMotion
+          ? (_sleeping ? 18000 : 8500)
+          : (_sleeping ? 12000 : (_boosted ? 520 : 2300)),
     );
     if (!_motion.isAnimating) _motion.repeat();
   }
@@ -225,7 +222,7 @@ class _EinoOrbState extends State<EinoOrb> with SingleTickerProviderStateMixin {
           animation: _motion,
           builder: (context, _) {
             final phase = _motion.value * math.pi * 2;
-            final amplitude = _sleeping ? 0.035 : (_boosted ? 0.27 : 0.15);
+            final amplitude = _reducedMotion ? 0.025 : (_sleeping ? 0.035 : (_boosted ? 0.27 : 0.15));
             final glow = (_sleeping ? 0.10 : 0.20) +
                 (math.sin(phase) + 1) * amplitude * 0.5;
             return SizedBox(

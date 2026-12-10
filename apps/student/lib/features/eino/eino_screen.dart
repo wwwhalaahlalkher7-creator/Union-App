@@ -19,6 +19,7 @@ import 'eino_orb.dart' show EinoMotionSession;
 import 'eino_face.dart';
 import 'eino_widgets.dart';
 import 'eino_vision_optimizer.dart';
+import '../../shared/widgets/app_feedback.dart';
 
 class EinoScreen extends StatefulWidget {
   const EinoScreen({
@@ -254,7 +255,7 @@ class _EinoScreenState extends State<EinoScreen> {
       Navigator.of(context).pop();
       _scrollToBottom();
     } catch (e) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(ErrorMessage.from(context, e, fallbackKey: 'einoGenericError'))));
+      if (mounted) AppFeedback.show(context, message: ErrorMessage.from(context, e, fallbackKey: 'einoGenericError'), type: AppFeedbackType.error);
     }
   }
 
@@ -444,9 +445,7 @@ class _EinoScreenState extends State<EinoScreen> {
     if (bytes == null || bytes.isEmpty) return;
     if (bytes.length > 20 * 1024 * 1024) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(AppLocalizations.of(context).t('einoFileTooLarge'))),
-        );
+        AppFeedback.show(context, message: AppLocalizations.of(context).t('einoFileTooLarge'), type: AppFeedbackType.warning);
       }
       return;
     }
@@ -732,9 +731,7 @@ class _EinoScreenState extends State<EinoScreen> {
       await _recorder.checkPermission();
       if (!_recorder.hasPermission) {
         if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text(AppLocalizations.of(context).t('einoMicPermission'))),
-          );
+          AppFeedback.show(context, message: AppLocalizations.of(context).t('einoMicPermission'), type: AppFeedbackType.warning);
         }
         return;
       }
@@ -786,9 +783,7 @@ class _EinoScreenState extends State<EinoScreen> {
     if (message.text.trim().isEmpty) return;
     await Clipboard.setData(ClipboardData(text: einoPlainText(message.text)));
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(AppLocalizations.of(context).t('copied'))),
-    );
+    AppFeedback.show(context, message: AppLocalizations.of(context).t('copied'), type: AppFeedbackType.success);
   }
 
   Future<void> _speak(EinoMessage message) async {
@@ -814,7 +809,7 @@ class _EinoScreenState extends State<EinoScreen> {
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(ErrorMessage.from(context, e, fallbackKey: 'einoGenericError'))));
+        AppFeedback.show(context, message: ErrorMessage.from(context, e, fallbackKey: 'einoGenericError'), type: AppFeedbackType.error);
         _showErrorMoodBriefly();
       }
     } finally {
@@ -971,7 +966,7 @@ class _EinoScreenState extends State<EinoScreen> {
                             _history.removeAt(i);
                           });
                         } catch (e) {
-                          if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(ErrorMessage.from(context, e, fallbackKey: 'einoGenericError'))));
+                          if (mounted) AppFeedback.show(context, message: ErrorMessage.from(context, e, fallbackKey: 'einoGenericError'), type: AppFeedbackType.error);
                         }
                       },
                     ),
@@ -1259,10 +1254,10 @@ class _EinoScreenState extends State<EinoScreen> {
         await AppDependencies.instance.notifications.markRead(action.ids);
         if (!mounted) return;
         setState(() => _executedActionKeys.add(action.key));
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(l10n.t('einoActionDone'))));
+        AppFeedback.show(context, message: l10n.t('einoActionDone'), type: AppFeedbackType.success);
       } catch (e) {
         if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(ErrorMessage.from(context, e, fallbackKey: 'einoGenericError'))));
+          AppFeedback.show(context, message: ErrorMessage.from(context, e, fallbackKey: 'einoGenericError'), type: AppFeedbackType.error);
         }
       }
     }

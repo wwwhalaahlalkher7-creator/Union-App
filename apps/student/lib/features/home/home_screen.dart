@@ -1,5 +1,3 @@
-import 'dart:async';
-
 import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
 
@@ -13,11 +11,9 @@ import '../../data/models/schedule_item.dart';
 import '../../data/repositories/schedule_repository.dart';
 import '../../core/di/app_dependencies.dart';
 import '../../shared/widgets/app_card.dart';
-import '../../shared/widgets/eino_navigation_scope.dart';
 import '../../shared/widgets/list_skeleton.dart';
 import '../../shared/widgets/app_state_view.dart';
 import '../../shared/widgets/responsive_content.dart';
-import '../../features/eino/eino_face.dart';
 import '../onboarding/guided_tour_overlay.dart';
 
 class HomeScreen extends StatefulWidget {
@@ -29,7 +25,6 @@ class HomeScreen extends StatefulWidget {
 
 class _HomeScreenState extends State<HomeScreen> {
   static const _homeNewsLimit = 3;
-  final GlobalKey _einoHomeAnchorKey = GlobalKey();
   Future<_HomeData>? _future;
 
   @override
@@ -217,21 +212,6 @@ class _HomeScreenState extends State<HomeScreen> {
                 ],
               ),
               const SizedBox(height: DesignTokens.space16),
-              _EinoHomeCard(
-                anchorKey: _einoHomeAnchorKey,
-                onTap: () {
-                  final navigation = EinoNavigationScope.maybeOf(context);
-                  if (navigation != null) {
-                    unawaited(navigation.open(
-                      sourceContext: _einoHomeAnchorKey.currentContext,
-                      source: 'home',
-                    ));
-                  } else {
-                    context.push('/eino?from=home');
-                  }
-                },
-              ),
-              const SizedBox(height: DesignTokens.space16),
               const SizedBox(height: 4),
               Row(
                 mainAxisAlignment: MainAxisAlignment.end,
@@ -404,58 +384,6 @@ class _NewsTile extends StatelessWidget {
     );
   }
 }
-
-class _EinoHomeCard extends StatelessWidget {
-  const _EinoHomeCard({required this.onTap, required this.anchorKey});
-  final VoidCallback onTap;
-  final GlobalKey anchorKey;
-
-  @override
-  Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    final l10n = AppLocalizations.of(context);
-    return Material(
-      color: cs.primaryContainer.withValues(alpha: .42),
-      borderRadius: BorderRadius.circular(DesignTokens.radius20),
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(DesignTokens.radius20),
-        child: Padding(
-          padding: const EdgeInsetsDirectional.fromSTEB(14, 12, 12, 12),
-          child: Row(
-            children: [
-              SizedBox(
-                key: anchorKey,
-                width: 58,
-                height: 58,
-                child: const EinoFace(
-                  size: 58,
-                  mood: EinoMood.happy,
-                  showAura: false,
-                  suspendWhileChatOpen: true,
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(l10n.t('einoCardTitle'), style: const TextStyle(fontWeight: FontWeight.w900)),
-                    const SizedBox(height: 3),
-                    Text(l10n.t('einoHomeSubtitle'), maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(color: cs.onSurfaceVariant, fontSize: 12.5, height: 1.3)),
-                  ],
-                ),
-              ),
-              Icon(Icons.arrow_forward_ios_rounded, size: 16, color: cs.primary),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-
 
 class _HomeScheduleCard extends StatefulWidget {
   const _HomeScheduleCard({

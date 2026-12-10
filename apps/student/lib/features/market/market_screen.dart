@@ -5,6 +5,7 @@ import '../../core/di/app_dependencies.dart';
 import '../../core/localization/app_localizations.dart';
 import '../../shared/widgets/app_card.dart';
 import '../../shared/widgets/app_network_image.dart';
+import '../../shared/widgets/app_feedback.dart';
 
 /// Displays only real, published marketplace entries supplied by the API.
 /// The student client never manufactures demo listings or assumes availability.
@@ -206,7 +207,7 @@ class _MarketScreenState extends State<MarketScreen> {
         !await canLaunchUrl(uri) ||
         !await launchUrl(uri, mode: LaunchMode.externalApplication)) {
       if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(unavailable)));
+        AppFeedback.show(context, message: unavailable, type: AppFeedbackType.error);
       }
     }
   }

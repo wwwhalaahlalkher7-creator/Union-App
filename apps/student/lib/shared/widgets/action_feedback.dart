@@ -24,7 +24,9 @@ class ActionFeedback {
         break;
     }
     final overlay = Overlay.maybeOf(context);
-    if (overlay == null || MediaQuery.maybeOf(context)?.disableAnimations == true) return;
+    if (overlay == null) return;
+    final reducedMotion = MediaQuery.maybeOf(context)?.disableAnimations ?? false;
+    final effectiveDuration = reducedMotion ? const Duration(milliseconds: 620) : duration;
     final theme = Theme.of(context);
     final icon = switch (type) {
       ActionFeedbackType.like => Icons.thumb_up_rounded,
@@ -34,20 +36,21 @@ class ActionFeedback {
       ActionFeedbackType.success => Icons.check_circle_rounded,
     };
     final entry = OverlayEntry(
-      builder: (context) => _ActionFeedbackOverlay(icon: icon, color: theme.colorScheme.primary, duration: duration),
+      builder: (context) => _ActionFeedbackOverlay(icon: icon, color: theme.colorScheme.primary, duration: effectiveDuration, reducedMotion: reducedMotion),
     );
     overlay.insert(entry);
-    Future<void>.delayed(duration + const Duration(milliseconds: 80), () {
+    Future<void>.delayed(effectiveDuration + const Duration(milliseconds: 80), () {
       entry.remove();
     });
   }
 }
 
 class _ActionFeedbackOverlay extends StatefulWidget {
-  const _ActionFeedbackOverlay({required this.icon, required this.color, required this.duration});
+  const _ActionFeedbackOverlay({required this.icon, required this.color, required this.duration, required this.reducedMotion});
   final IconData icon;
   final Color color;
   final Duration duration;
+  final bool reducedMotion;
 
   @override
   State<_ActionFeedbackOverlay> createState() => _ActionFeedbackOverlayState();
@@ -60,11 +63,15 @@ class _ActionFeedbackOverlayState extends State<_ActionFeedbackOverlay>
     duration: widget.duration,
   )..forward();
 
-  late final Animation<double> _scale = TweenSequence<double>([
-    TweenSequenceItem(tween: Tween(begin: .55, end: 1.18).chain(CurveTween(curve: Curves.easeOutBack)), weight: 48),
-    TweenSequenceItem(tween: Tween(begin: 1.18, end: .98).chain(CurveTween(curve: Curves.easeOut)), weight: 28),
-    TweenSequenceItem(tween: Tween(begin: .98, end: 1.0), weight: 24),
-  ]).animate(_controller);
+  late final Animation<double> _scale = widget.reducedMotion
+      ? Tween<double>(begin: .94, end: 1.0)
+          .chain(CurveTween(curve: Curves.easeOutCubic))
+          .animate(_controller)
+      : TweenSequence<double>([
+          TweenSequenceItem(tween: Tween(begin: .55, end: 1.18).chain(CurveTween(curve: Curves.easeOutBack)), weight: 48),
+          TweenSequenceItem(tween: Tween(begin: 1.18, end: .98).chain(CurveTween(curve: Curves.easeOut)), weight: 28),
+          TweenSequenceItem(tween: Tween(begin: .98, end: 1.0), weight: 24),
+        ]).animate(_controller);
 
   late final Animation<double> _opacity = TweenSequence<double>([
     TweenSequenceItem(tween: Tween(begin: 0.0, end: 1.0), weight: 18),

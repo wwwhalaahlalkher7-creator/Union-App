@@ -1,3 +1,4 @@
+import '../../shared/widgets/app_feedback.dart';
 part of 'materials_screen.dart';
 
 class PdfMaterialViewerScreen extends StatefulWidget {
@@ -39,6 +40,7 @@ class _PdfMaterialViewerScreenState extends State<PdfMaterialViewerScreen> {
   @override
   void initState() {
     super.initState();
+    EinoImmersiveSurfaces.enter();
     _loadPdfToDisk();
   }
 
@@ -167,9 +169,7 @@ class _PdfMaterialViewerScreenState extends State<PdfMaterialViewerScreen> {
       );
     } catch (error) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('تعذر تحليل الصفحة بواسطة Eino: $error')),
-        );
+        AppFeedback.show(context, message: 'تعذر تحليل الصفحة بواسطة Eino: $error', type: AppFeedbackType.error);
       }
     } finally {
       if (mounted) setState(() => _askingEinoPage = false);
@@ -245,6 +245,7 @@ class _PdfMaterialViewerScreenState extends State<PdfMaterialViewerScreen> {
   @override
   void dispose() {
     _progressTimer?.cancel();
+    EinoImmersiveSurfaces.leave();
     super.dispose();
   }
 
@@ -271,11 +272,18 @@ class _PdfMaterialViewerScreenState extends State<PdfMaterialViewerScreen> {
         bottom: widget.trackProgress
             ? PreferredSize(
                 preferredSize: const Size.fromHeight(4),
-                child: LinearProgressIndicator(
-                  value: _pageCount > 0
-                      ? (_currentPage / _pageCount).clamp(0.0, 1.0)
-                      : 0.0,
-                  minHeight: 4,
+                child: TweenAnimationBuilder<double>(
+                  tween: Tween<double>(
+                    end: _pageCount > 0
+                        ? (_currentPage / _pageCount).clamp(0.0, 1.0).toDouble()
+                        : 0.0,
+                  ),
+                  duration: const Duration(milliseconds: 180),
+                  curve: Curves.easeOutCubic,
+                  builder: (context, value, _) => LinearProgressIndicator(
+                    value: value,
+                    minHeight: 4,
+                  ),
                 ),
               )
             : null,

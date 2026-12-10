@@ -29,6 +29,16 @@ class _LoginScreenState extends State<LoginScreen> {
   String? _errorMessage;
 
   @override
+  void initState() {
+    super.initState();
+    unawaited(() async {
+      final preferences = AppPreferences();
+      await preferences.init();
+      await preferences.setGuestModeEnabled(false);
+    }());
+  }
+
+  @override
   void dispose() {
     _identifierController.dispose();
     _passwordController.dispose();
@@ -76,6 +86,7 @@ class _LoginScreenState extends State<LoginScreen> {
       final prefs = AppPreferences();
       await prefs.init();
       await prefs.setOnboardingCompleted(true);
+      await prefs.setGuestModeEnabled(false);
 
       if (!mounted) return;
       HapticFeedback.mediumImpact();
@@ -107,7 +118,7 @@ class _LoginScreenState extends State<LoginScreen> {
             if (context.canPop()) {
               context.pop();
             } else {
-              context.go('/home');
+              context.go('/onboarding');
             }
           },
         ),
@@ -293,9 +304,12 @@ class _LoginScreenState extends State<LoginScreen> {
                   // Continue as Guest link
                   Center(
                     child: TextButton(
-                      onPressed: () {
+                      onPressed: () async {
                         HapticFeedback.selectionClick();
-                        context.go('/home');
+                        final prefs = AppPreferences();
+                        await prefs.init();
+                        await prefs.setGuestModeEnabled(true);
+                        if (context.mounted) context.go('/home');
                       },
                       child: Text(
                         l10n.t('continueAsGuest'),

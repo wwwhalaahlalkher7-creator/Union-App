@@ -5,6 +5,8 @@ class AppPreferences {
   static const _themeKey = 'theme_mode';
   static const _localeKey = 'locale';
   static const _onboardingKey = 'onboarding_completed';
+  static const _guestModeKey = 'explicit_guest_mode_enabled';
+  static const _shakeFeedbackHintKey = 'shake_feedback_hint_shown';
   static const _accentKey = 'accent_color_id';
   static const _tutorialCompletedPrefix = 'learning_mode_completed_';
   static const _tutorialPendingPrefix = 'learning_mode_pending_';
@@ -21,6 +23,8 @@ class AppPreferences {
     await _prefs.setString(_accentKey, id);
   }
 
+  bool get hasThemeModePreference => _prefs.containsKey(_themeKey);
+
   ThemeMode get themeMode {
     final value = _prefs.getString(_themeKey);
     return switch (value) {
@@ -28,6 +32,22 @@ class AppPreferences {
       'dark' => ThemeMode.dark,
       _ => ThemeMode.system,
     };
+  }
+
+  bool get guestModeEnabled => _prefs.getBool(_guestModeKey) ?? false;
+
+  Future<void> setGuestModeEnabled(bool value) async {
+    if (value) {
+      await _prefs.setBool(_guestModeKey, true);
+    } else {
+      await _prefs.remove(_guestModeKey);
+    }
+  }
+
+  bool get shakeFeedbackHintShown => _prefs.getBool(_shakeFeedbackHintKey) ?? false;
+
+  Future<void> setShakeFeedbackHintShown() async {
+    await _prefs.setBool(_shakeFeedbackHintKey, true);
   }
 
   Future<void> setThemeMode(ThemeMode mode) async {

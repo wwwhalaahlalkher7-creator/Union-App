@@ -77,8 +77,9 @@ class _ShimmerBoxState extends State<ShimmerBox>
   }
 
   void _syncAnimation() {
-    final shouldAnimate =
-        !MediaQuery.of(context).disableAnimations && TickerMode.of(context);
+    final reduceMotion = MediaQuery.of(context).disableAnimations;
+    _controller.duration = Duration(milliseconds: reduceMotion ? 3000 : 1350);
+    final shouldAnimate = TickerMode.of(context);
     if (shouldAnimate && !_controller.isAnimating) {
       _controller.repeat();
     } else if (!shouldAnimate && _controller.isAnimating) {
@@ -96,16 +97,7 @@ class _ShimmerBoxState extends State<ShimmerBox>
   @override
   Widget build(BuildContext context) {
     final base = Theme.of(context).colorScheme.surfaceContainerHighest;
-    if (MediaQuery.of(context).disableAnimations) {
-      return Container(
-        width: widget.width,
-        height: widget.height,
-        decoration: BoxDecoration(
-          color: base,
-          borderRadius: BorderRadius.circular(widget.radius),
-        ),
-      );
-    }
+    final reduceMotion = MediaQuery.of(context).disableAnimations;
     return AnimatedBuilder(
       animation: _controller,
       builder: (context, _) => ShaderMask(
@@ -113,7 +105,7 @@ class _ShimmerBoxState extends State<ShimmerBox>
         shaderCallback: (bounds) => LinearGradient(
           begin: Alignment(-1.2 + _controller.value * 2.4, 0),
           end: Alignment(-.2 + _controller.value * 2.4, 0),
-          colors: [base, base.withValues(alpha: .42), base],
+          colors: [base, base.withValues(alpha: reduceMotion ? .22 : .42), base],
         ).createShader(bounds),
         child: Container(
           width: widget.width,

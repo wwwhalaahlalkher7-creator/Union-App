@@ -134,6 +134,9 @@ class MoreScreen extends StatelessWidget {
         type: AppFeedbackType.success,
       );
       context.go('/home');
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        guidedTourReplaySignal.value++;
+      });
     } catch (_) {
       if (context.mounted) {
         AppFeedback.show(

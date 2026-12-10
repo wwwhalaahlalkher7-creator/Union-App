@@ -4,6 +4,8 @@ import '../../core/localization/app_localizations.dart';
 
 /// Global anchors are attached to real TRINEX widgets. The tour measures these
 /// widgets at runtime, so the spotlight follows RTL, themes and screen sizes.
+final ValueNotifier<int> guidedTourReplaySignal = ValueNotifier<int>(0);
+
 final GlobalKey guidedTourHomeNavKey = GlobalKey(debugLabel: 'tour-nav-home');
 final GlobalKey guidedTourScheduleKey = GlobalKey(debugLabel: 'tour-home-schedule');
 final GlobalKey guidedTourMaterialsKey = GlobalKey(debugLabel: 'tour-nav-materials');

@@ -15,6 +15,7 @@ import '../../shared/widgets/app_card.dart';
 import '../../shared/widgets/app_state_view.dart';
 import '../../shared/widgets/login_required_card.dart';
 import 'materials_screen.dart' show PdfMaterialViewerScreen;
+import '../../shared/widgets/app_feedback.dart';
 
 class SubjectDetailsScreen extends StatefulWidget {
   const SubjectDetailsScreen({
@@ -92,8 +93,12 @@ class _SubjectDetailsScreenState extends State<SubjectDetailsScreen> {
     final subject = matchingSubjects.isEmpty
         ? <String, dynamic>{'id': widget.subjectId, 'name_ar': ''}
         : matchingSubjects.first;
-    final materials = results[1] as List<MaterialItem>;
-    final exams = results[2] as List<MaterialItem>;
+    final materials = (results[1] as List<MaterialItem>)
+        .where((item) => (item.mimeType ?? '').trim().toLowerCase() == 'application/pdf')
+        .toList(growable: false);
+    final exams = (results[2] as List<MaterialItem>)
+        .where((item) => (item.mimeType ?? '').trim().toLowerCase() == 'application/pdf')
+        .toList(growable: false);
     final scheduleData = results[3] as ScheduleData;
     final progress = results[4] as ProgressSnapshot;
     final downloaded = results[5] as List<DownloadedMaterial>;
@@ -169,15 +174,14 @@ class _SubjectDetailsScreenState extends State<SubjectDetailsScreen> {
       final token = await AppDependencies.instance.authStorage.accessToken;
       if (localFile == null && (token == null || token.isEmpty)) {
         if (!mounted) return;
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(l10n.t('loginToOpenMaterial'))));
+        AppFeedback.show(context, message: l10n.t('loginToOpenMaterial'), type: AppFeedbackType.warning);
         return;
       }
       final mime = (item.mimeType ?? '').toLowerCase();
-      if (mime != 'application/pdf') {
-        if (!mounted) return;
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(l10n.t('notPdf'))));
-        return;
-      }
+      // Unsupported formats are filtered from the subject catalog; keep this
+      // defensive guard silent rather than offering a file the PDF reader
+      // cannot open.
+      if (mime != 'application/pdf') return;
       if (!mounted) return;
       await Navigator.of(context).push(MaterialPageRoute<void>(
         builder: (_) => PdfMaterialViewerScreen(
@@ -194,7 +198,7 @@ class _SubjectDetailsScreenState extends State<SubjectDetailsScreen> {
       if (mounted) await _reload();
     } catch (error) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('${l10n.t('openMaterialFailed')}: $error')));
+      AppFeedback.show(context, message: '${l10n.t('openMaterialFailed')}: $error', type: AppFeedbackType.error);
     }
   }
 

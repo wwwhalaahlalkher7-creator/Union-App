@@ -3,8 +3,8 @@
 class AppVersion {
   const AppVersion._();
 
-  static const name = '2.0.4';
-  static const build = 3;
+  static const name = '2.1.0';
+  static const build = 4;
   static const full = '$name+$build';
   static const version = name;
 }

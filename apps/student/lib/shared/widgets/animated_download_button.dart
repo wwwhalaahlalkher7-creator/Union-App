@@ -71,7 +71,7 @@ class _AnimatedDownloadButtonState extends State<AnimatedDownloadButton> {
 
   void _scheduleSuccessMorphIfNeeded() {
     if (widget.phase != DownloadActionPhase.success) return;
-    _successTimer = Timer(Duration(milliseconds: _reduceMotion ? 0 : 920), () {
+    _successTimer = Timer(Duration(milliseconds: _reduceMotion ? 260 : 920), () {
       if (mounted && widget.phase == DownloadActionPhase.success) {
         widget.onSuccessAnimationComplete();
       }
@@ -88,14 +88,14 @@ class _AnimatedDownloadButtonState extends State<AnimatedDownloadButton> {
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
     final reduceMotion = MediaQuery.of(context).disableAnimations;
-    final animationDuration = reduceMotion ? Duration.zero : const Duration(milliseconds: 390);
-    final switchDuration = reduceMotion ? Duration.zero : const Duration(milliseconds: 220);
+    final animationDuration = reduceMotion ? const Duration(milliseconds: 170) : const Duration(milliseconds: 390);
+    final switchDuration = reduceMotion ? const Duration(milliseconds: 120) : const Duration(milliseconds: 220);
     final phase = widget.phase;
     final isCompact = phase == DownloadActionPhase.idle;
-    final width = isCompact ? 42.0 : 96.0;
+    final isView = phase == DownloadActionPhase.view;
+    final width = (isCompact || isView) ? 42.0 : 96.0;
     final isBusy = phase == DownloadActionPhase.downloading;
     final isSuccess = phase == DownloadActionPhase.success;
-    final isView = phase == DownloadActionPhase.view;
     final isFailed = phase == DownloadActionPhase.failed;
 
     final background = switch (phase) {
@@ -118,7 +118,7 @@ class _AnimatedDownloadButtonState extends State<AnimatedDownloadButton> {
           ? '…'
           : '${(widget.progress!.clamp(0.0, 1.0).toDouble() * 100).round()}%',
       DownloadActionPhase.success => widget.successLabel,
-      DownloadActionPhase.view => widget.viewLabel,
+      DownloadActionPhase.view => '',
       DownloadActionPhase.failed => widget.retryLabel,
     };
     final icon = switch (phase) {
@@ -224,8 +224,8 @@ class _AnimatedDownloadButtonState extends State<AnimatedDownloadButton> {
                                   ),
                                 ],
                               )
-                            : isCompact
-                                ? Icon(icon, key: const ValueKey('download-icon'), size: 20, color: foreground)
+                            : (isCompact || isView)
+                                ? Icon(icon, key: ValueKey(isView ? 'view-icon' : 'download-icon'), size: 20, color: foreground)
                                 : Row(
                                     key: ValueKey('content-$phase'),
                                     mainAxisSize: MainAxisSize.min,

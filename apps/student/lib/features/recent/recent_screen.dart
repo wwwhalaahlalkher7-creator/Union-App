@@ -7,6 +7,7 @@ import '../../core/localization/app_localizations.dart';
 import '../../data/models/material_progress.dart';
 import '../../data/repositories/progress_repository.dart';
 import '../materials/materials_screen.dart';
+import '../../shared/widgets/app_feedback.dart';
 
 class RecentScreen extends StatefulWidget {
   const RecentScreen({super.key});
@@ -38,7 +39,6 @@ class _RecentScreenState extends State<RecentScreen> {
 
   Future<void> _open(MaterialProgress progress) async {
     final l10n = AppLocalizations.of(context);
-    final messenger = ScaffoldMessenger.of(context);
     try {
       // Fetch this exact material by ID so old items remain openable even
       // when they are outside the current semester or the first page of results.
@@ -46,24 +46,18 @@ class _RecentScreenState extends State<RecentScreen> {
       if (!mounted) return;
       final selectedMaterial = material;
       if (selectedMaterial.url?.trim().isEmpty ?? true) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(l10n.t('openMaterialUnavailable'))),
-        );
+        AppFeedback.show(context, message: l10n.t('openMaterialUnavailable'), type: AppFeedbackType.warning);
         return;
       }
 
       final token = await AppDependencies.instance.authStorage.accessToken;
       if (!mounted) return;
       if (token == null || token.isEmpty) {
-        messenger.showSnackBar(
-          SnackBar(content: Text(l10n.t('loginToOpenMaterial'))),
-        );
+        AppFeedback.show(context, message: l10n.t('loginToOpenMaterial'), type: AppFeedbackType.warning);
         return;
       }
       if ((selectedMaterial.mimeType ?? '').toLowerCase() != 'application/pdf') {
-        messenger.showSnackBar(
-          SnackBar(content: Text(l10n.t('notPdf'))),
-        );
+        AppFeedback.show(context, message: l10n.t('notPdf'), type: AppFeedbackType.warning);
         return;
       }
 
@@ -87,13 +81,7 @@ class _RecentScreenState extends State<RecentScreen> {
       if (mounted) await _refresh();
     } catch (error) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(ErrorMessage.from(
-          context,
-          error,
-          fallbackKey: 'openMaterialFailed',
-        ))),
-      );
+      AppFeedback.show(context, message: ErrorMessage.from(context, error, fallbackKey: 'openMaterialFailed'), type: AppFeedbackType.error);
     }
   }
 

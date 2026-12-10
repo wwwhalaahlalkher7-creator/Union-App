@@ -14,7 +14,7 @@ test = (ROOT / 'apps/student/test/study_tutorial_trigger_test.dart').read_text()
 
 checks = {
     'registration response explicitly identifies the first registration transition': "registrationTransition: true" in auth and "identity.registrationTransition === true" in auth and "registrationTransition: true" in auth,
-    'registration schedules the tour only after a confirmed transition': "result['registrationTransition'] == true" in register and "result['registered'] == true" in register and 'setLearningModePendingFor(studentNumber, shouldStartTour)' in register,
+    'successful registration schedules the account-scoped tour without optional transition metadata': 'final result = await repo.register(' in register and 'prefs.learningModeCompletedFor(studentNumber)' in register and 'final shouldStartTour = !tutorialAlreadyCompleted' in register and 'setLearningModePendingFor(studentNumber, shouldStartTour)' in register and "result['registrationTransition'] == true" not in register,
     'tour state is account-scoped and completion is persisted per student': '_tutorialPendingPrefix' in preferences and 'learningModePendingFor(String studentNumber)' in preferences and 'setLearningModeCompletedFor' in preferences,
     'ordinary login does not create a registration tour': 'setLearningModePendingFor' not in login,
     'guest onboarding does not create a registration tour': 'setLearningModePendingFor' not in onboarding,

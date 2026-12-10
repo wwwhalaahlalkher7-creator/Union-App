@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:material_ui/material_ui.dart';
 import '../../design_system/app_feedback.dart';
 import '../../design_system/admin_skeletons.dart';
@@ -225,6 +227,23 @@ class _FeedbackReportsPageState extends State<FeedbackReportsPage> {
                   Text(source == 'chat' ? 'الرسالة المبلّغ عنها' : 'التفاصيل', style: Theme.of(context).textTheme.labelLarge),
                   const SizedBox(height: 4),
                   SelectableText(_message(item)),
+                  if (source != 'chat' && (item['attachmentDataUrl'] ?? '').toString().startsWith('data:image/')) ...[
+                    const SizedBox(height: 14),
+                    Text('الصورة المرفقة', style: Theme.of(context).textTheme.labelLarge),
+                    const SizedBox(height: 6),
+                    Builder(builder: (context) {
+                      try {
+                        final encoded = item['attachmentDataUrl'].toString().split(',').last;
+                        final bytes = base64Decode(encoded);
+                        return ClipRRect(
+                          borderRadius: BorderRadius.circular(12),
+                          child: Image.memory(bytes, height: 260, fit: BoxFit.contain),
+                        );
+                      } catch (_) {
+                        return const Text('تعذر عرض الصورة المرفقة.');
+                      }
+                    }),
+                  ],
                   const SizedBox(height: 14),
                   if (source == 'chat') ...[
                     Text('صاحب الرسالة: ${item['authorName'] ?? 'غير معروف'}'),

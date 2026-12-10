@@ -58,6 +58,14 @@ export function semesterNumberFromName(name) {
   return match ? Number(match[1]) : null;
 }
 
+export function isSupportedStudyPdf(file) {
+  if (!file || file.isExam === true) return false;
+  const mime = String(file.mimeType || file.mime_type || '').split(';')[0].trim().toLowerCase();
+  const name = String(file.name || file.title || '').trim();
+  if (mime) return mime === 'application/pdf';
+  return /\.pdf$/i.test(name);
+}
+
 export function drivePin(description) {
   const value = String(description || '').toLowerCase();
   return ['pinned', 'مثبت', 'مثبّت'].some(k => value.includes(k));
@@ -167,7 +175,7 @@ export async function adminDriveSync(ctx) {
     let foldersSeen = (Array.isArray(index.sections) ? index.sections.reduce((n, s) => n + 1 + (Array.isArray(s.semesters) ? s.semesters.length : 0), 0) : 0) + (Array.isArray(index.folders) ? index.folders.length : 0);
     let filesSeen = index.files.length;
     // Dedicated exam PDFs are managed through /admin/exams and must never leak into study sheets.
-    const studyFiles = index.files.filter(file => file?.isExam !== true);
+    const studyFiles = index.files.filter(isSupportedStudyPdf);
     let upserted = 0;
     let deactivated = 0;
     const activeDriveIds = [];

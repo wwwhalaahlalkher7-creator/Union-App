@@ -89,7 +89,10 @@ class _EinoCircularRouteTransitionState
 
   @override
   Widget build(BuildContext context) {
-    if (MediaQuery.of(context).disableAnimations) return widget.child;
+    if (MediaQuery.of(context).disableAnimations) {
+      final reduced = CurvedAnimation(parent: widget.animation, curve: Curves.easeOutCubic);
+      return FadeTransition(opacity: reduced, child: widget.child);
+    }
 
     final size = MediaQuery.sizeOf(context);
     final center = widget.origin ?? Offset(size.width / 2, size.height / 2);

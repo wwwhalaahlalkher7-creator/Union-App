@@ -3,7 +3,7 @@ main = "src/index.js"
 compatibility_date = "2026-09-10"
 
 [vars]
-APP_VERSION = "2.0.4"
+APP_VERSION = "2.1.0"
 MINIMUM_APP_VERSION = "2.0.0"
 # Eino governance defaults. Override per environment without changing code.
 EINO_STUDENT_DAILY_LIMIT = "100"
@@ -31,7 +31,7 @@ EINO_PDF_INDEX_DAILY_DOCUMENT_LIMIT = "12"
 EINO_PDF_INDEX_QUEUE_MAX = "500"
 EINO_PDF_INDEX_BATCH_SIZE = "1"
 APP_UPDATE_URL = "https://ush-eng.great-site.net/download.html"
-APP_RELEASE_NOTES = "TRINEX 2.0.4 — دمج تجربة Union-App الكاملة لتطبيق الطلاب داخل بنية Monorepo.\nاستعادة طبقات Dependency Injection والشبكة ومعالجة الأخطاء الموحدة.\nاستعادة المحادثة العامة والملف الشخصي العام والتنزيلات وعارض PDF وأدوات الهندسة.\nتوحيد الإشعارات المحلية وFirebase، وإزالة محرك Llama المحلي غير المعتمد.\nالحفاظ على إضافات Monorepo غير المتعارضة وفصل إصدار تطبيق الطلاب عن تطبيق الإدارة.\nلا ينفذ هذا التغيير نشرًا إلى Cloudflare أو تحديثًا لبيئة الإنتاج."
+APP_RELEASE_NOTES = "TRINEX 2.1.0 — تحسين تجربة الدخول والتنقل والقراءة والبلاغات.\nتوحيد مظهر الرسائل ومؤشر الاتصال والثيم واللغة وتحسين التخزين المؤقت للوسائط.\nقصر مزامنة المواد الدراسية على ملفات PDF المدعومة وإرفاق الصور بالبلاغات."
 API_VERSION = "v1"
 CF_ANALYTICS_SCRIPT_NAME = "leo-association-api"
 # Optional self-hosted Chroma. Keep empty until a Chroma server is provisioned.

@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter/gestures.dart' show PointerDownEvent;
 import 'package:go_router/go_router.dart';
 import 'package:http/http.dart' as http;
 import 'package:pdfrx/pdfrx.dart';
@@ -26,6 +27,7 @@ import '../../shared/widgets/app_state_view.dart';
 import '../../shared/widgets/responsive_content.dart';
 import '../../shared/widgets/list_skeleton.dart';
 import '../../shared/widgets/app_feedback.dart';
+import '../../shared/widgets/eino_navigation_scope.dart';
 
 part 'material_row.dart';
 part 'pdf_material_viewer.dart';
@@ -46,6 +48,9 @@ class _MaterialsScreenState extends State<MaterialsScreen> {
   List<Map<String, dynamic>> _semesters = [];
   String? _semesterId;
   String _query = '';
+  final TextEditingController _searchController = TextEditingController();
+  final FocusNode _searchFocusNode = FocusNode();
+  int _searchOutsideTapCount = 0;
   bool _searchExpanded = false;
   bool _examMode = false;
   Future<List<MaterialItem>>? _examFuture;
@@ -68,6 +73,49 @@ class _MaterialsScreenState extends State<MaterialsScreen> {
     _examMode = widget.initialExamMode;
     _future = _load();
     _downloadsLoadFuture = _loadDownloadedMaterials();
+  }
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    _searchFocusNode.dispose();
+    super.dispose();
+  }
+
+  void _collapseSearch() {
+    _searchOutsideTapCount = 0;
+    _searchFocusNode.unfocus();
+    _searchController.clear();
+    if (_searchExpanded || _query.isNotEmpty) {
+      setState(() {
+        _searchExpanded = false;
+        _query = '';
+      });
+    }
+  }
+
+  void _onSearchTapOutside(PointerDownEvent event) {
+    if (!_searchExpanded) return;
+    _searchOutsideTapCount++;
+    if (_searchOutsideTapCount >= 3) _collapseSearch();
+  }
+
+  void _changeSemester(String value) {
+    if (value == _semesterId) return;
+    _searchFocusNode.unfocus();
+    _searchController.clear();
+    final repository = AppDependencies.instance.materials;
+    setState(() {
+      _searchOutsideTapCount = 0;
+      _searchExpanded = false;
+      _query = '';
+      _semesterId = value;
+      // Keep both lists as futures per active semester. Switching back and
+      // forth between Materials/Exams does not rebuild the rest of the screen
+      // or repeat the request.
+      _future = repository.list(semesterId: value, subjectId: widget.initialSubjectId);
+      _examFuture = repository.exams(semesterId: value, subjectId: widget.initialSubjectId);
+    });
   }
 
   Future<String> _currentOwnerKey() async {
@@ -209,12 +257,7 @@ class _MaterialsScreenState extends State<MaterialsScreen> {
   Future<void> _openMaterial(MaterialItem material, {bool allowOutdatedLocalCopy = false}) async {
     final l10n = AppLocalizations.of(context);
 
-    if ((material.mimeType ?? '').toLowerCase() != 'application/pdf') {
-      if (mounted) {
-        AppFeedback.show(context, message: l10n.t('notPdf'), type: AppFeedbackType.warning);
-      }
-      return;
-    }
+    if ((material.mimeType ?? '').trim().toLowerCase() != 'application/pdf') return;
 
     try {
       final downloaded = await _findDownloadedMaterial(material.id);
@@ -294,10 +337,9 @@ class _MaterialsScreenState extends State<MaterialsScreen> {
 
   Future<void> _openExam(MaterialItem exam, {bool allowOutdatedLocalCopy = false}) async {
     final l10n = AppLocalizations.of(context);
-    if ((exam.mimeType ?? '').toLowerCase() != 'application/pdf') {
-      if (mounted) AppFeedback.show(context, message: l10n.t('notPdf'), type: AppFeedbackType.warning);
-      return;
-    }
+    // Unsupported formats never enter the reader; keep a silent guard for
+    // stale or malformed API records.
+    if ((exam.mimeType ?? '').trim().toLowerCase() != 'application/pdf') return;
 
     final downloaded = await _findDownloadedMaterial(exam.id);
     if (!allowOutdatedLocalCopy && _isMaterialUpdateAvailable(exam, downloaded)) {
@@ -542,7 +584,6 @@ class _MaterialsScreenState extends State<MaterialsScreen> {
   }) async {
     if (_downloadingIds.contains(material.id)) return;
     final l10n = AppLocalizations.of(context);
-    final messenger = ScaffoldMessenger.of(context);
     await _ensureDownloadsLoaded();
     if (!mounted || _downloadingIds.contains(material.id)) return;
 
@@ -768,7 +809,7 @@ class _MaterialsScreenState extends State<MaterialsScreen> {
         final message = saved.savedToPublicDownloads
             ? l10n.t('downloadSavedPublic', {'name': material.name})
             : l10n.t('downloadSavedOffline', {'name': material.name});
-        if (messenger.mounted) AppFeedback.show(context, message: message, type: AppFeedbackType.success);
+        if (mounted) AppFeedback.show(context, message: message, type: AppFeedbackType.success);
       }
     } catch (e) {
       if (!mounted) return;
@@ -787,7 +828,7 @@ class _MaterialsScreenState extends State<MaterialsScreen> {
         _downloadPhases[material.id] = DownloadActionPhase.failed;
         _downloadProgress.remove(material.id);
       });
-      if (showFeedback && messenger.mounted) {
+      if (showFeedback && mounted) {
         final message = e is Exception && e.toString().contains('HTTP')
             ? e.toString().replaceFirst('Exception: ', '')
             : e.toString().replaceFirst('Exception: ', '').isNotEmpty
@@ -826,7 +867,7 @@ class _MaterialsScreenState extends State<MaterialsScreen> {
         child: FutureBuilder<List<MaterialItem>>(
         future: _examMode ? (_examFuture ??= AppDependencies.instance.materials.exams(semesterId: _semesterId, subjectId: widget.initialSubjectId)) : _future,
         builder: (context, snapshot) {
-          if (snapshot.connectionState == ConnectionState.waiting) {
+          if (snapshot.connectionState == ConnectionState.waiting && !snapshot.hasData) {
             return ListView(
               physics: const AlwaysScrollableScrollPhysics(),
               padding: const EdgeInsetsDirectional.fromSTEB(14, 14, 14, 30),
@@ -852,7 +893,9 @@ class _MaterialsScreenState extends State<MaterialsScreen> {
             );
           }
 
-          final all = snapshot.data ?? const <MaterialItem>[];
+          final all = (snapshot.data ?? const <MaterialItem>[])
+              .where((material) => (material.mimeType ?? '').trim().toLowerCase() == 'application/pdf')
+              .toList(growable: false);
 
           final filtered = all
               .where(
@@ -889,6 +932,8 @@ class _MaterialsScreenState extends State<MaterialsScreen> {
               92,
             ),
             children: [
+              if (snapshot.connectionState == ConnectionState.waiting)
+                const LinearProgressIndicator(minHeight: 2),
               Text(
                 l10n.t(_examMode ? 'previousExamsTitle' : 'materialsTitle'),
                 textAlign: TextAlign.end,
@@ -907,108 +952,159 @@ class _MaterialsScreenState extends State<MaterialsScreen> {
                 ),
               ),
               const SizedBox(height: 14),
-              // Search sits on its own row above the semester/mode controls.
-              // The compact state is a circular icon; tapping it expands into
-              // a real search field without stealing space from the controls.
+              // Semester selector and search share a row. The search field
+              // expands over the selector, while batch download occupies the
+              // selector's former position in the controls row below.
               LayoutBuilder(
                 builder: (context, constraints) {
-                  final expandedWidth = constraints.maxWidth;
-                  return Row(
-                    mainAxisAlignment: MainAxisAlignment.end,
-                    children: [
-                      ClipRect(
-                        child: AnimatedContainer(
-                        duration: const Duration(milliseconds: 260),
-                        curve: Curves.easeOutCubic,
-                        width: _searchExpanded ? expandedWidth : 48,
-                        height: 48,
-                        decoration: BoxDecoration(
-                          color: context.colors.surfaceContainerLow,
-                          borderRadius: BorderRadius.circular(_searchExpanded ? 16 : 24),
-                          border: Border.all(color: context.colors.outlineVariant),
-                        ),
-                        child: _searchExpanded
-                            ? Row(
-                                children: [
-                                  const SizedBox(width: 14),
-                                  Icon(Icons.search_rounded, color: context.colors.onSurfaceVariant),
-                                  const SizedBox(width: 8),
+                  final width = constraints.maxWidth;
+                  return TapRegion(
+                    onTapOutside: _onSearchTapOutside,
+                    child: SizedBox(
+                      height: 54,
+                      width: width,
+                      child: Stack(
+                        clipBehavior: Clip.none,
+                        children: [
+                          Positioned.fill(
+                            child: Row(
+                              children: [
+                                if (_semesters.isNotEmpty)
                                   Expanded(
-                                    child: TextField(
-                                      autofocus: true,
-                                      onChanged: (value) => setState(() => _query = value),
-                                      textInputAction: TextInputAction.search,
-                                      decoration: InputDecoration(
-                                        hintText: l10n.t('search'),
-                                        border: InputBorder.none,
-                                        enabledBorder: InputBorder.none,
-                                        focusedBorder: InputBorder.none,
-                                        isDense: true,
-                                        contentPadding: EdgeInsets.zero,
+                                    child: Padding(
+                                      padding: const EdgeInsetsDirectional.only(end: 58),
+                                      child: DropdownButtonFormField<String>(
+                                        initialValue: _semesterId,
+                                        isExpanded: true,
+                                        alignment: Alignment.centerRight,
+                                        icon: const Icon(Icons.expand_more_rounded, size: 24),
+                                        items: [
+                                          for (final semester in _semesters)
+                                            DropdownMenuItem(
+                                              value: semester['id']?.toString(),
+                                              child: Text(
+                                                semester['name_ar']?.toString() ?? l10n.t('semester'),
+                                                textAlign: TextAlign.start,
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
+                                              ),
+                                            ),
+                                        ],
+                                        onChanged: (value) {
+                                          if (value != null) _changeSemester(value);
+                                        },
+                                        decoration: InputDecoration(
+                                          labelText: l10n.t('semester'),
+                                          contentPadding: const EdgeInsetsDirectional.fromSTEB(14, 14, 10, 14),
+                                          border: OutlineInputBorder(borderRadius: BorderRadius.circular(16)),
+                                        ),
                                       ),
                                     ),
-                                  ),
-                                  IconButton(
-                                    tooltip: l10n.t('cancel'),
-                                    visualDensity: VisualDensity.compact,
-                                    onPressed: () => setState(() {
-                                      _searchExpanded = false;
-                                      _query = '';
-                                    }),
-                                    icon: const Icon(Icons.close_rounded),
-                                  ),
-                                ],
-                              )
-                            : IconButton(
-                                tooltip: l10n.t('search'),
-                                onPressed: () => setState(() => _searchExpanded = true),
-                                icon: const Icon(Icons.search_rounded),
+                                  )
+                                else
+                                  const Spacer(),
+                              ],
+                            ),
+                          ),
+                          AnimatedPositionedDirectional(
+                            duration: const Duration(milliseconds: 250),
+                            curve: Curves.easeInOutCubic,
+                            end: 0,
+                            top: 3,
+                            width: _searchExpanded ? width : 48,
+                            height: 48,
+                            child: AnimatedContainer(
+                              duration: const Duration(milliseconds: 250),
+                              curve: Curves.easeInOutCubic,
+                              decoration: BoxDecoration(
+                                color: context.colors.surfaceContainerLow,
+                                borderRadius: BorderRadius.circular(_searchExpanded ? 16 : 24),
+                                border: Border.all(color: context.colors.outlineVariant),
                               ),
-                        ),
+                              child: _searchExpanded
+                                  ? Row(
+                                      children: [
+                                        const SizedBox(width: 14),
+                                        Icon(Icons.search_rounded, color: context.colors.onSurfaceVariant),
+                                        const SizedBox(width: 8),
+                                        Expanded(
+                                          child: TextField(
+                                            controller: _searchController,
+                                            focusNode: _searchFocusNode,
+                                            autofocus: true,
+                                            onTap: () => _searchOutsideTapCount = 0,
+                                            onChanged: (value) => setState(() => _query = value),
+                                            textInputAction: TextInputAction.search,
+                                            decoration: InputDecoration(
+                                              hintText: l10n.t('search'),
+                                              filled: true,
+                                              fillColor: context.colors.surfaceContainerLow,
+                                              border: InputBorder.none,
+                                              enabledBorder: InputBorder.none,
+                                              focusedBorder: InputBorder.none,
+                                              isDense: true,
+                                              contentPadding: EdgeInsets.zero,
+                                            ),
+                                          ),
+                                        ),
+                                        IconButton(
+                                          tooltip: l10n.t('cancel'),
+                                          visualDensity: VisualDensity.compact,
+                                          onPressed: _collapseSearch,
+                                          icon: const Icon(Icons.close_rounded),
+                                        ),
+                                      ],
+                                    )
+                                  : IconButton(
+                                      tooltip: l10n.t('search'),
+                                      onPressed: () {
+                                        setState(() {
+                                          _searchExpanded = true;
+                                          _searchOutsideTapCount = 0;
+                                        });
+                                        WidgetsBinding.instance.addPostFrameCallback((_) {
+                                          if (mounted) _searchFocusNode.requestFocus();
+                                        });
+                                      },
+                                      icon: const Icon(Icons.search_rounded),
+                                    ),
+                            ),
+                          ),
+                        ],
                       ),
-                    ],
+                    ),
                   );
                 },
               ),
               const SizedBox(height: 10),
               Row(
                 children: [
-                  if (_semesters.isNotEmpty)
-                    Expanded(
-                      flex: 6,
-                      child: SizedBox(
-                        height: 54,
-                        child: DropdownButtonFormField<String>(
-                          initialValue: _semesterId,
-                          isExpanded: true,
-                          alignment: Alignment.centerRight,
-                          icon: const Icon(Icons.expand_more_rounded, size: 24),
-                          items: [
-                            for (final semester in _semesters)
-                              DropdownMenuItem(
-                                value: semester['id']?.toString(),
-                                child: Text(
-                                  semester['name_ar']?.toString() ?? l10n.t('semester'),
-                                  textAlign: TextAlign.start,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                              ),
-                          ],
-                          onChanged: (value) {
-                            if (value == null) return;
-                            setState(() => _semesterId = value);
-                            _reload();
-                          },
-                          decoration: InputDecoration(
-                            labelText: l10n.t('semester'),
-                            contentPadding: const EdgeInsetsDirectional.fromSTEB(14, 14, 10, 14),
-                            border: OutlineInputBorder(borderRadius: BorderRadius.circular(16)),
-                          ),
+                  Expanded(
+                    flex: 6,
+                    child: SizedBox(
+                      height: 54,
+                      child: OutlinedButton.icon(
+                        style: OutlinedButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(horizontal: 10),
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                          side: BorderSide(color: context.colors.outlineVariant),
+                        ),
+                        onPressed: _examMode || _batchDownloading
+                            ? null
+                            : () => _downloadSemesterMaterials(all),
+                        icon: Icon(_batchDownloading ? Icons.downloading_rounded : Icons.download_for_offline_rounded, size: 19),
+                        label: Text(
+                          _batchDownloading
+                              ? l10n.t('batchDownloadingProgress', {'done': '$_batchCompleted', 'total': '$_batchTotal'})
+                              : l10n.t('batchDownload'),
+                          maxLines: 2,
+                          textAlign: TextAlign.center,
+                          overflow: TextOverflow.ellipsis,
                         ),
                       ),
                     ),
-                  if (_semesters.isNotEmpty) const SizedBox(width: 10),
+                  ),
+                  const SizedBox(width: 10),
                   Expanded(
                     flex: 5,
                     child: SizedBox(
@@ -1020,10 +1116,19 @@ class _MaterialsScreenState extends State<MaterialsScreen> {
                           side: BorderSide(color: context.colors.outlineVariant),
                         ),
                         onPressed: () {
+                          _searchController.clear();
+                          _searchFocusNode.unfocus();
                           setState(() {
-                            _examMode = !_examMode;
+                            _searchExpanded = false;
+                            _searchOutsideTapCount = 0;
                             _query = '';
-                            if (_examMode) _examFuture = AppDependencies.instance.materials.exams(semesterId: _semesterId, subjectId: widget.initialSubjectId);
+                            _examMode = !_examMode;
+                            if (_examMode) {
+                              _examFuture ??= AppDependencies.instance.materials.exams(
+                                semesterId: _semesterId,
+                                subjectId: widget.initialSubjectId,
+                              );
+                            }
                           });
                         },
                         icon: Icon(_examMode ? Icons.menu_book_rounded : Icons.assignment_rounded, size: 19),
@@ -1038,32 +1143,14 @@ class _MaterialsScreenState extends State<MaterialsScreen> {
                   ),
                 ],
               ),
-              if (!_examMode) ...[
-                const SizedBox(height: 10),
-                SizedBox(
-                  height: 46,
-                  width: double.infinity,
-                  child: OutlinedButton.icon(
-                    onPressed: _batchDownloading ? null : () => _downloadSemesterMaterials(all),
-                    icon: Icon(_batchDownloading ? Icons.downloading_rounded : Icons.download_for_offline_rounded),
-                    label: Text(
-                      _batchDownloading
-                          ? l10n.t('batchDownloadingProgress', {
-                              'done': '$_batchCompleted',
-                              'total': '$_batchTotal',
-                            })
-                          : l10n.t('batchDownload'),
-                    ),
-                  ),
+              if (_batchDownloading && !_examMode) ...[
+                const SizedBox(height: 7),
+                LinearProgressIndicator(
+                  value: _batchTotal == 0 ? null : _batchCompleted / _batchTotal,
+                  minHeight: 5,
                 ),
-                if (_batchDownloading) ...[
-                  const SizedBox(height: 7),
-                  LinearProgressIndicator(
-                    value: _batchTotal == 0 ? null : _batchCompleted / _batchTotal,
-                    minHeight: 5,
-                  ),
-                ],
               ],
+              const SizedBox(height: 12),
               const SizedBox(height: 12),
               if (groups.isEmpty)
                 AppCard(

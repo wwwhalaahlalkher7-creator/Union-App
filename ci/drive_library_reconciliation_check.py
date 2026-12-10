@@ -24,9 +24,9 @@ checks = {
     'Drive file and folder deletion': "action === 'deleteFiles'" in apps_script and "action === 'deleteFolders'" in apps_script and 'deleteDriveFoldersViaAppsScript' in admin,
     'guard against incomplete sync deactivation': 'أُوقفت مزامنة الحذف لحماية البيانات الحالية' in drive,
     'native admin academic UI uses canonical API field names': all(key in academic_ui for key in ('department_id', 'semester_id', 'subject_id', 'day_of_week', 'start_time', 'end_time')),
-    'tutorial triggered only after first-time registration': "result['registrationTransition'] == true" in register and 'setLearningModePendingFor(studentNumber, shouldStartTour)' in register and 'registrationTransition: true' in (ROOT / 'services/api/src/auth.js').read_text(),
+    'successful registration schedules the first account-scoped tour': 'final result = await repo.register(' in register and 'prefs.learningModeCompletedFor(studentNumber)' in register and 'setLearningModePendingFor(studentNumber, shouldStartTour)' in register,
     'tutorial is an in-app guided spotlight, not pre-login onboarding': 'GuidedTourOverlay' in shell and 'guidedTourSteps' in tutorial and 'CustomPaint' in tutorial,
-    'personal study center stays on profile': 'personalStudyCenter' in profile and "context.go('/progress')" in profile,
+    'personal study center remains on profile without a dead progress route': 'personalStudyCenter' in profile and "context.go('/tools')" in profile and "context.go('/notifications')" in profile and "context.go('/progress')" not in profile,
     'exam API safely isolates the dedicated exam library': "action === 'exams'" in apps_script and 'export async function adminExams' in drive and "path === '/admin/exams'" in index,
     'offline banner replaced with compact Wi-Fi states': 'Icons.wifi_off_rounded' in offline_widget and 'Icons.wifi_rounded' in offline_widget and 'StackFit.expand' in offline_widget,
 }

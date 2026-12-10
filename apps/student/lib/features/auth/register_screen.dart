@@ -11,6 +11,7 @@ import '../../core/di/app_dependencies.dart';
 import '../../features/eino/eino_face.dart';
 import '../../shared/widgets/app_card.dart';
 import '../../shared/utils/academic_labels.dart';
+import '../../shared/widgets/app_feedback.dart';
 
 class RegisterScreen extends StatefulWidget {
   const RegisterScreen({super.key});
@@ -129,26 +130,18 @@ class _RegisterScreenState extends State<RegisterScreen> {
       final prefs = AppPreferences();
       await prefs.init();
       await prefs.setOnboardingCompleted(true);
-      // Start the walkthrough only when the backend confirms the actual
-      // unregistered -> registered transition for this successful new account.
-      // Ordinary login never reaches this code path, and a profile-only status
-      // of registered is not enough to replay the tour.
-      final registrationTransition = result['registrationTransition'] == true;
-      final registered = result['registered'] == true;
+      await prefs.setGuestModeEnabled(false);
+      // A successful registration schedules the first tour for this account.
+      // Ordinary login never reaches this code path, and a completed tour is
+      // not replayed unless the student explicitly requests it from More.
       final tutorialAlreadyCompleted =
           prefs.learningModeCompletedFor(studentNumber);
-      final shouldStartTour = registrationTransition && registered &&
-          !tutorialAlreadyCompleted;
+      final shouldStartTour = !tutorialAlreadyCompleted;
       await prefs.setLearningModePendingFor(studentNumber, shouldStartTour);
 
       if (!mounted) return;
       HapticFeedback.mediumImpact();
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(l10n.t('registerSuccess')),
-          backgroundColor: Theme.of(context).colorScheme.primary,
-        ),
-      );
+      AppFeedback.show(context, message: l10n.t('registerSuccess'), type: AppFeedbackType.success);
       // The guided tour is an overlay on the real application UI, not a
       // separate tutorial page. The shell starts it only for this pending
       // newly registered account; guest and returning sign-ins bypass it.

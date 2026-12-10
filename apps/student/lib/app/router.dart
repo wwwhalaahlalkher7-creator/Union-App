@@ -41,6 +41,7 @@ GoRouter buildRouter({
   required Future<void> startupFuture,
   required Future<void> Function() onRetryStartup,
   required bool Function() onboardingCompleted,
+  Future<String> Function()? resolveInitialDestination,
   ValueChanged<String>? onAccentColorChanged,
   String Function()? accentColorId,
   String initialLocation = '/splash',
@@ -52,6 +53,7 @@ GoRouter buildRouter({
         startupFuture: startupFuture,
         onRetryStartup: onRetryStartup,
         onboardingCompleted: onboardingCompleted,
+        resolveInitialDestination: resolveInitialDestination,
       ),
     ),
     GoRoute(path: '/onboarding', builder: (_, _) => const OnboardingScreen()),
@@ -92,7 +94,14 @@ GoRouter buildRouter({
         semesterId: state.uri.queryParameters['semesterId'],
       )),
       GoRoute(path: '/downloads', builder: (_, _) => const DownloadsScreen()),
-      GoRoute(path: '/feedback', builder: (_, _) => const FeedbackScreen()),
+      GoRoute(path: '/feedback', builder: (_, state) {
+        final extra = state.extra is Map ? state.extra! as Map : const <Object?, Object?>{};
+        return FeedbackScreen(
+          openedByShake: extra['openedByShake'] == true,
+          initialCategory: extra['initialCategory']?.toString(),
+          initialAttachmentPath: extra['attachmentPath']?.toString(),
+        );
+      }),
       GoRoute(path: '/more', builder: (_, _) => const MoreScreen()),
       GoRoute(path: '/media', builder: (_, state) {
         final rawTab = int.tryParse(state.uri.queryParameters['tab'] ?? '0') ?? 0;

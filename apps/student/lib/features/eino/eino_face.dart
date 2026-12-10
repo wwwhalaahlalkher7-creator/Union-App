@@ -94,12 +94,7 @@ class _EinoFaceState extends State<EinoFace> with TickerProviderStateMixin, Widg
     final reduceMotion = MediaQuery.of(context).disableAnimations;
     if (_reduceMotion == reduceMotion) return;
     _reduceMotion = reduceMotion;
-    if (_reduceMotion) {
-      _idleTimer?.cancel();
-      _idlePulseTimer?.cancel();
-      _controller.stop(canceled: false);
-      _sleepController.stop(canceled: false);
-    } else if (_lifecycleState == AppLifecycleState.resumed) {
+    if (_lifecycleState == AppLifecycleState.resumed) {
       _scheduleIdle();
     }
   }
@@ -163,7 +158,7 @@ class _EinoFaceState extends State<EinoFace> with TickerProviderStateMixin, Widg
     _idleTimer?.cancel();
     _idlePulseTimer?.cancel();
     if (_pausedForChat || (widget.suspendWhileChatOpen && EinoMotionSession.chatOpen) ||
-        _reduceMotion || _lifecycleState != AppLifecycleState.resumed) {
+        _lifecycleState != AppLifecycleState.resumed) {
       _controller.stop(canceled: false);
       _sleepController.stop(canceled: false);
       return;
@@ -179,10 +174,11 @@ class _EinoFaceState extends State<EinoFace> with TickerProviderStateMixin, Widg
       }
       setState(() => _lowActivity = false);
     }
-    _controller.duration = const Duration(milliseconds: 4200);
+    _controller.duration = Duration(milliseconds: _reduceMotion ? 9800 : 4200);
     if (!_controller.isAnimating) {
       _controller.repeat();
     }
+    if (_reduceMotion) return;
     if (widget.motionBoost > .01 ||
         widget.talking ||
         widget.mood == EinoMood.thinking ||
@@ -256,7 +252,7 @@ class _EinoFaceState extends State<EinoFace> with TickerProviderStateMixin, Widg
   void didChangeAppLifecycleState(AppLifecycleState state) {
     _lifecycleState = state;
     if (state == AppLifecycleState.resumed) {
-      if (!_reduceMotion) _scheduleIdle();
+      _scheduleIdle();
     } else {
       _idleTimer?.cancel();
       _idlePulseTimer?.cancel();
@@ -307,7 +303,7 @@ class _EinoFaceState extends State<EinoFace> with TickerProviderStateMixin, Widg
         child: AnimatedBuilder(
           animation: Listenable.merge([_controller, _sleepController]),
           builder: (context, _) {
-            final t = reduceMotion ? 0.28 : _controller.value;
+            final t = reduceMotion ? _controller.value * 0.34 : _controller.value;
             return SizedBox(
               width: widget.size,
               height: widget.size,

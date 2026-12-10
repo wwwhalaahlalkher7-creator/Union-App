@@ -34,6 +34,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
       final prefs = AppPreferences();
       await prefs.init();
       await prefs.setOnboardingCompleted(true);
+      await prefs.setGuestModeEnabled(path == '/home');
       if (!mounted) return;
       context.go(path);
     } catch (_) {

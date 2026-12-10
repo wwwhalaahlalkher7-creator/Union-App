@@ -60,12 +60,14 @@ export async function submitStudentFeedback(ctx) {
   const title = String(body.title || '').trim().slice(0, 160);
   const details = String(body.details || '').trim().slice(0, 5000);
   const screen = String(body.screen || '').trim().slice(0, 120) || null;
+  const attachmentDataUrl = body.attachmentDataUrl == null ? null : String(body.attachmentDataUrl);
+  if (attachmentDataUrl != null && (!/^data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(attachmentDataUrl) || attachmentDataUrl.length > 1_200_000)) return error('FEEDBACK_ATTACHMENT_INVALID', 'الصورة المرفقة غير صالحة أو أكبر من الحد المسموح.', 400, ctx.requestId, ctx.cors);
   if (!['suggestion', 'bug', 'content', 'other', 'report'].includes(sourceCategory)) return error('FEEDBACK_CATEGORY_INVALID', 'نوع البلاغ غير صالح.', 400, ctx.requestId, ctx.cors);
   if (!details) return error('FEEDBACK_DETAILS_REQUIRED', 'اكتب تفاصيل المقترح أو البلاغ.', 400, ctx.requestId, ctx.cors);
   const id = makeId('feedback');
   await ctx.env.DB.prepare(`INSERT INTO feedback_reports
-    (id, student_id, category, title, details, screen, status, source_category)
-    VALUES (?, ?, ?, ?, ?, ?, 'open', ?)`).bind(id, a.session.student_id, category, title || null, details, screen, sourceCategory).run();
+    (id, student_id, category, title, details, screen, status, source_category, attachment_data_url)
+    VALUES (?, ?, ?, ?, ?, ?, 'open', ?, ?)`).bind(id, a.session.student_id, category, title || null, details, screen, sourceCategory, attachmentDataUrl).run();
   return ok(ctx, { id, status: 'open' }, null, 201);
 }
 
@@ -113,7 +115,7 @@ export async function adminModerationInbox(ctx) {
   const limit = clampInt(ctx.url.searchParams.get('limit'), 200, 1, 500);
   const [feedback, chats] = await Promise.all([
     queryAll(ctx.env, `SELECT f.id, 'feedback' AS source, COALESCE(f.source_category, f.category) AS category, f.title, f.details, f.screen,
-      f.status, f.admin_notes AS adminNotes, f.created_at AS createdAt, f.updated_at AS updatedAt,
+      f.status, f.attachment_data_url AS attachmentDataUrl, f.admin_notes AS adminNotes, f.created_at AS createdAt, f.updated_at AS updatedAt,
       s.full_name AS studentName, s.student_number AS studentNumber
       FROM feedback_reports f JOIN students s ON s.id=f.student_id
       ORDER BY f.created_at DESC LIMIT ?`, limit),

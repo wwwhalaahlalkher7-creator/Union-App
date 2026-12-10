@@ -1,10 +1,15 @@
 import 'dart:async';
 import 'dart:math' as math;
+import 'dart:io';
+import 'dart:typed_data' show ByteData;
+import 'dart:ui' show ImageByteFormat;
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/rendering.dart' show ScrollDirection;
 import 'package:go_router/go_router.dart';
 import 'package:sensors_plus/sensors_plus.dart';
+import 'package:path_provider/path_provider.dart';
+import 'package:flutter/rendering.dart' show RenderRepaintBoundary;
 
 import '../../core/localization/app_localizations.dart';
 import '../../core/theme/design_tokens.dart';
@@ -40,6 +45,7 @@ class _TrinexShellState extends State<TrinexShell>
     duration: const Duration(seconds: 3),
   )..repeat();
   final GlobalKey _einoButtonKey = GlobalKey();
+  final GlobalKey _screenCaptureKey = GlobalKey();
   bool _einoTransitionRunning = false;
   bool _einoRouteActive = false;
   bool _reduceMotion = false;
@@ -58,19 +64,32 @@ class _TrinexShellState extends State<TrinexShell>
   bool _guidedTourCheckRunning = false;
   bool _guidedTourCheckRequested = false;
   bool _navigationHidden = false;
-  Timer? _navigationIdleTimer;
+  int _shakePeakCount = 0;
+  DateTime _lastShakePeakAt = DateTime.fromMillisecondsSinceEpoch(0);
+  double _gravityX = 0, _gravityY = 0, _gravityZ = 0;
+  bool _gravityInitialized = false;
+  double _edgeDragDistance = 0;
+  double _edgeDragVerticalDistance = 0;
 
-  bool get _readingMode => widget.location == '/media/detail';
+  bool get _readingMode =>
+      widget.location == '/media/detail' ||
+      widget.location.startsWith('/materials/subject/') ||
+      EinoImmersiveSurfaces.activeCount.value > 0;
 
-  bool get _hideFloatingEino => widget.location.startsWith('/student') || widget.location.startsWith('/eino');
+  bool get _hideFloatingEino =>
+      widget.location.startsWith('/student') ||
+      widget.location.startsWith('/eino') ||
+      _readingMode;
 
   void _schedulePulseIdle() {
     _pulseIdleTimer?.cancel();
-    if (_reduceMotion) {
-      _pulse.stop(canceled: false);
-      return;
-    }
+    // Reduced-motion devices keep the assistant's subtle life-like presence,
+    // but with a slower cycle instead of removing motion altogether.
+    _pulse.duration = _reduceMotion
+        ? const Duration(seconds: 7)
+        : const Duration(seconds: 3);
     _pulse.repeat();
+    if (_reduceMotion) return;
     _pulseIdleTimer = Timer(const Duration(seconds: 30), () {
       if (mounted) _pulse.stop(canceled: false);
     });
@@ -117,11 +136,13 @@ class _TrinexShellState extends State<TrinexShell>
   }
 
   void _playEinoMotion({required bool returning}) {
-    if (!mounted || _reduceMotion) return;
+    if (!mounted) return;
     _einoMotionTimer?.cancel();
-    setState(() => _einoMotionBoost = returning ? 1.0 : 0.86);
+    setState(() => _einoMotionBoost = _reduceMotion
+        ? 0.18
+        : (returning ? 1.0 : 0.86));
     _einoMotionTimer = Timer(
-      Duration(milliseconds: returning ? 1450 : 1150),
+      Duration(milliseconds: _reduceMotion ? 620 : (returning ? 1450 : 1150)),
       () {
         if (!mounted) return;
         setState(() => _einoMotionBoost = 0);
@@ -135,6 +156,17 @@ class _TrinexShellState extends State<TrinexShell>
     if (!mounted || widget.location.startsWith('/eino')) return;
     if (!EinoMotionSession.consumeReturnAnimation()) return;
     _playEinoMotion(returning: true);
+  }
+
+  void _handleImmersiveSurfaceChange() {
+    if (!mounted) return;
+    final shouldHide = EinoImmersiveSurfaces.activeCount.value > 0;
+    if (shouldHide && _einoVisible) {
+      setState(() => _einoVisible = false);
+    } else if (!shouldHide && !_hideFloatingEino &&
+        MediaQuery.viewInsetsOf(context).bottom == 0) {
+      setState(() => _einoVisible = true);
+    }
   }
 
   void _handleEinoMotionSessionChange() {
@@ -240,17 +272,11 @@ class _TrinexShellState extends State<TrinexShell>
     final keyboardVisible = MediaQuery.viewInsetsOf(context).bottom > 0;
     if (keyboardVisible && _navigationHidden) {
       _navigationHidden = false;
-      _navigationIdleTimer?.cancel();
     }
     final reduceMotion = MediaQuery.of(context).disableAnimations;
     if (_reduceMotion == reduceMotion) return;
     _reduceMotion = reduceMotion;
-    if (_reduceMotion) {
-      _pulseIdleTimer?.cancel();
-      _pulse.stop(canceled: false);
-    } else if (mounted) {
-      _schedulePulseIdle();
-    }
+    _schedulePulseIdle();
   }
 
   @override
@@ -258,6 +284,8 @@ class _TrinexShellState extends State<TrinexShell>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     EinoMotionSession.changes.addListener(_handleEinoMotionSessionChange);
+    EinoImmersiveSurfaces.activeCount.addListener(_handleImmersiveSurfaceChange);
+    guidedTourReplaySignal.addListener(_handleGuidedTourReplayRequest);
     _startShakeDetection();
     _notificationSubscription = PushNotificationService.instance.notificationArrived.listen((_) => _handleNotificationArrived());
     _einoVisible = !_readingMode && !_hideFloatingEino;
@@ -265,6 +293,13 @@ class _TrinexShellState extends State<TrinexShell>
     _refreshUnreadNotifications();
     _schedulePulseIdle();
     _checkPendingGuidedTour();
+  }
+
+  void _handleGuidedTourReplayRequest() {
+    if (!mounted) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) unawaited(_checkPendingGuidedTour());
+    });
   }
 
   Future<void> _checkPendingGuidedTour() async {
@@ -403,7 +438,6 @@ class _TrinexShellState extends State<TrinexShell>
       _playPendingEinoReturn();
     }
     if (oldWidget.location != widget.location) {
-      _navigationIdleTimer?.cancel();
       _navigationHidden = false;
     }
     if (oldWidget.location != widget.location && widget.location == '/home' && _guidedTourStep == null) {
@@ -467,7 +501,7 @@ class _TrinexShellState extends State<TrinexShell>
   void _startShakeDetection() {
     if (_shakeSubscription != null) return;
     _shakeSubscription = accelerometerEventStream(
-      samplingPeriod: const Duration(milliseconds: 200),
+      samplingPeriod: const Duration(milliseconds: 90),
     ).listen(
       _handleAccelerometerEvent,
       onError: (_) => _stopShakeDetection(),
@@ -485,30 +519,101 @@ class _TrinexShellState extends State<TrinexShell>
 
   void _handleAccelerometerEvent(AccelerometerEvent event) {
     if (!mounted || _feedbackOpening) return;
-    final magnitude = math.sqrt(
-      event.x * event.x + event.y * event.y + event.z * event.z,
+    if (!_gravityInitialized) {
+      _gravityX = event.x;
+      _gravityY = event.y;
+      _gravityZ = event.z;
+      _gravityInitialized = true;
+      return;
+    }
+    // Remove the slowly changing gravity vector first; raw accelerometer
+    // magnitude misses useful shakes depending on device orientation.
+    const gravitySmoothing = 0.82;
+    _gravityX = gravitySmoothing * _gravityX + (1 - gravitySmoothing) * event.x;
+    _gravityY = gravitySmoothing * _gravityY + (1 - gravitySmoothing) * event.y;
+    _gravityZ = gravitySmoothing * _gravityZ + (1 - gravitySmoothing) * event.z;
+    final linearMagnitude = math.sqrt(
+      math.pow(event.x - _gravityX, 2) +
+      math.pow(event.y - _gravityY, 2) +
+      math.pow(event.z - _gravityZ, 2),
     );
-    // A brisk movement beyond gravity is enough; the cooldown prevents a
-    // single shake from pushing multiple feedback routes.
-    if (magnitude < 18) return;
+    // Require two clearly intentional acceleration peaks; small hand motion,
+    // desk bumps and a single tap do not open the report composer.
+    if (linearMagnitude < 10.8) return;
     final now = DateTime.now();
-    if (now.difference(_lastShakeAt) < const Duration(seconds: 2)) return;
+    if (now.difference(_lastShakeAt) < const Duration(seconds: 3)) return;
+    if (now.difference(_lastShakePeakAt) > const Duration(milliseconds: 900)) {
+      _shakePeakCount = 0;
+    }
+    if (now.difference(_lastShakePeakAt) < const Duration(milliseconds: 110)) {
+      return;
+    }
+    _lastShakePeakAt = now;
+    _shakePeakCount++;
+    if (_shakePeakCount < 2) return;
+    _shakePeakCount = 0;
     _lastShakeAt = now;
     _feedbackOpening = true;
-    unawaited(
-      context.push('/feedback').then<void>(
-        (_) => _feedbackOpening = false,
-        onError: (Object _) => _feedbackOpening = false,
-      ),
-    );
+    unawaited(_openFeedbackFromShake());
+  }
+
+  Future<String?> _captureCurrentScreen() async {
+    try {
+      await WidgetsBinding.instance.endOfFrame;
+      final object = _screenCaptureKey.currentContext?.findRenderObject();
+      if (object is! RenderRepaintBoundary || !object.attached || !object.hasSize) {
+        return null;
+      }
+      // Flutter's ui.Image encoder supports PNG (not JPEG). Render at a
+      // reduced pixel ratio and retry smaller sizes to stay below the report
+      // attachment budget while keeping the relevant UI readable.
+      ByteData? encoded;
+      for (final pixelRatio in const <double>[0.72, 0.58, 0.46, 0.36]) {
+        final image = await object.toImage(pixelRatio: pixelRatio);
+        try {
+          encoded = await image.toByteData(format: ImageByteFormat.png);
+        } finally {
+          image.dispose();
+        }
+        if (encoded != null && encoded.lengthInBytes <= 850 * 1024) break;
+      }
+      if (encoded == null || encoded.lengthInBytes > 850 * 1024) return null;
+      final directory = await getTemporaryDirectory();
+      final file = File('${directory.path}/trinex-feedback-${DateTime.now().millisecondsSinceEpoch}.png');
+      await file.writeAsBytes(encoded.buffer.asUint8List(), flush: true);
+      return file.path;
+    } catch (error, stackTrace) {
+      debugPrint('Could not capture shake feedback screenshot: $error\n$stackTrace');
+      return null;
+    }
+  }
+
+  Future<void> _openFeedbackFromShake() async {
+    try {
+      final screenshotPath = await _captureCurrentScreen();
+      if (!mounted) return;
+      await context.push<void>(
+        '/feedback',
+        extra: <String, Object?>{
+          'openedByShake': true,
+          'initialCategory': 'bug',
+          if (screenshotPath != null) 'attachmentPath': screenshotPath,
+        },
+      );
+    } catch (error, stackTrace) {
+      debugPrint('Could not open shake feedback form: $error\n$stackTrace');
+    } finally {
+      _feedbackOpening = false;
+    }
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     EinoMotionSession.changes.removeListener(_handleEinoMotionSessionChange);
+    EinoImmersiveSurfaces.activeCount.removeListener(_handleImmersiveSurfaceChange);
+    guidedTourReplaySignal.removeListener(_handleGuidedTourReplayRequest);
     _einoMotionTimer?.cancel();
-    _navigationIdleTimer?.cancel();
     _stopShakeDetection();
     _notificationSubscription?.cancel();
     FocusManager.instance.removeListener(_handleFocusChange);
@@ -526,7 +631,6 @@ class _TrinexShellState extends State<TrinexShell>
 
     final keyboardVisible = MediaQuery.viewInsetsOf(context).bottom > 0;
     if (keyboardVisible) {
-      _navigationIdleTimer?.cancel();
       return false;
     }
 
@@ -539,28 +643,16 @@ class _TrinexShellState extends State<TrinexShell>
       keyboardVisible: keyboardVisible,
     );
 
-    if (direction == ScrollDirection.idle) {
-      _navigationIdleTimer?.cancel();
-      if (_navigationHidden) {
-        _navigationIdleTimer = Timer(const Duration(milliseconds: 900), () {
-          if (mounted && _navigationHidden) {
-            setState(() => _navigationHidden = false);
-          }
-        });
-      }
-    } else {
-      _navigationIdleTimer?.cancel();
+    if (direction != ScrollDirection.idle) {
       if (hide && !_navigationHidden) {
         setState(() => _navigationHidden = true);
       } else if (direction == ScrollDirection.forward && _navigationHidden) {
+        // Keep the bar hidden while scrolling down or resting; restore it only
+        // after the student intentionally scrolls upward.
         setState(() => _navigationHidden = false);
       }
     }
 
-    if (notification.metrics.pixels <= 16 && _navigationHidden) {
-      _navigationIdleTimer?.cancel();
-      setState(() => _navigationHidden = false);
-    }
     return false;
   }
 
@@ -582,7 +674,9 @@ class _TrinexShellState extends State<TrinexShell>
       body: Stack(
         fit: StackFit.expand,
         children: [
-          SafeArea(
+          RepaintBoundary(
+            key: _screenCaptureKey,
+            child: SafeArea(
             bottom: false,
             child: Column(
           children: [
@@ -642,25 +736,60 @@ class _TrinexShellState extends State<TrinexShell>
                         ),
                       ),
                     ),
-                  // A narrow edge gesture lets the student summon Eino again
-                  // without adding another permanent button to the UI.
-                  PositionedDirectional(
-                    start: 0,
-                    top: 0,
-                    bottom: 0,
-                    width: 24,
-                    child: GestureDetector(
-                      behavior: HitTestBehavior.translucent,
-                      onHorizontalDragEnd: (details) {
-                        final rtl = Directionality.of(context) == TextDirection.rtl;
-                        final velocity = details.primaryVelocity ?? 0;
-                        final summoned = rtl ? velocity < -350 : velocity > 350;
-                        if (summoned && !_einoVisible && mounted) {
-                          setState(() => _einoVisible = true);
-                        }
-                      },
+                  // In focused reading screens, Eino leaves the canvas but
+                  // leaves a slim handle exactly at the edge where its orb
+                  // normally rests. The wider gesture target tolerates Android
+                  // edge-navigation gestures without requiring a precise swipe.
+                  if (_readingMode && !_einoVisible)
+                    PositionedDirectional(
+                      // Keep a small inset so Android's system edge-back
+                      // gesture has priority while the handle stays reachable.
+                      end: 12,
+                      bottom: 18,
+                      width: 58,
+                      height: 86,
+                      child: GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTap: () => setState(() => _einoVisible = true),
+                        onPanStart: (_) {
+                          _edgeDragDistance = 0;
+                          _edgeDragVerticalDistance = 0;
+                        },
+                        onPanUpdate: (details) {
+                          _edgeDragDistance += details.delta.dx;
+                          _edgeDragVerticalDistance += details.delta.dy;
+                        },
+                        onPanEnd: (_) {
+                          final rtl = Directionality.of(context) == TextDirection.rtl;
+                          final movedInward = rtl ? _edgeDragDistance > 20 : _edgeDragDistance < -20;
+                          final mostlyHorizontal = _edgeDragDistance.abs() > _edgeDragVerticalDistance.abs() * .72;
+                          _edgeDragDistance = 0;
+                          _edgeDragVerticalDistance = 0;
+                          if (movedInward && mostlyHorizontal && mounted) {
+                            setState(() => _einoVisible = true);
+                          }
+                        },
+                        child: Align(
+                          alignment: AlignmentDirectional.centerEnd,
+                          child: AnimatedContainer(
+                            duration: const Duration(milliseconds: 340),
+                            curve: Curves.easeOutCubic,
+                            width: 13,
+                            height: 76,
+                            decoration: BoxDecoration(
+                              color: Theme.of(context).colorScheme.primary.withValues(alpha: .70),
+                              borderRadius: BorderRadius.circular(13),
+                              boxShadow: [
+                                BoxShadow(
+                                  color: Theme.of(context).colorScheme.primary.withValues(alpha: .18),
+                                  blurRadius: 10,
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
                     ),
-                  ),
                 ],
               ),
             ),
@@ -682,6 +811,7 @@ class _TrinexShellState extends State<TrinexShell>
             ),
           ],
             ),
+          ),
           ),
           if (_guidedTourStep != null)
             Positioned.fill(

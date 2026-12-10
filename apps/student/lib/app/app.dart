@@ -53,6 +53,7 @@ class _TrinexAppState extends State<TrinexApp> {
       startupFuture: _preferencesFuture,
       onRetryStartup: _retryBootstrap,
       onboardingCompleted: () => _preferences.onboardingCompleted,
+      resolveInitialDestination: _resolveInitialDestination,
       onThemeModeChanged: setThemeMode,
       onLocaleChanged: setLocale,
       onAccentColorChanged: setAccentColor,
@@ -149,6 +150,15 @@ class _TrinexAppState extends State<TrinexApp> {
 
   Future<void> _loadPreferences() async {
     await _preferences.init();
+    // Detect the device theme once on the first run, then persist an explicit
+    // light/dark choice so later OS theme changes do not move the app.
+    if (!_preferences.hasThemeModePreference ||
+        _preferences.themeMode == ThemeMode.system) {
+      final systemBrightness = WidgetsBinding.instance.platformDispatcher.platformBrightness;
+      await _preferences.setThemeMode(
+        systemBrightness == Brightness.dark ? ThemeMode.dark : ThemeMode.light,
+      );
+    }
     if (!mounted) return;
     setState(() {
       _themeMode = _preferences.themeMode;
@@ -218,6 +228,13 @@ class _TrinexAppState extends State<TrinexApp> {
     );
   }
 
+  Future<String> _resolveInitialDestination() async {
+    final authenticated = await AppDependencies.instance.authStorage.isLoggedIn;
+    if (authenticated) return '/home';
+    if (_preferences.guestModeEnabled) return '/home';
+    return _preferences.onboardingCompleted ? '/login' : '/onboarding';
+  }
+
   Future<void> setThemeMode(ThemeMode mode) async {
     await _preferences.setThemeMode(mode);
     if (!mounted) return;
@@ -253,6 +270,8 @@ class _TrinexAppState extends State<TrinexApp> {
       theme: AppTheme.light(accent: accent),
       darkTheme: AppTheme.dark(accent: accent),
       themeMode: _themeMode,
+      themeAnimationDuration: const Duration(milliseconds: 680),
+      themeAnimationCurve: Curves.easeInOutCubic,
       locale: _locale,
       supportedLocales: AppLocalizations.supportedLocales,
       localizationsDelegates: AppLocalizations.localizationsDelegates,

@@ -60,8 +60,8 @@ class _AppCardState extends State<AppCard> {
       button: true,
       label: widget.semanticLabel,
       child: AnimatedScale(
-        scale: _pressed ? .985 : 1,
-        duration: reduceMotion ? Duration.zero : DesignTokens.fast,
+        scale: _pressed ? (reduceMotion ? .996 : .985) : 1,
+        duration: reduceMotion ? const Duration(milliseconds: 180) : DesignTokens.fast,
         curve: Curves.easeOut,
         child: Material(
           color: Colors.transparent,

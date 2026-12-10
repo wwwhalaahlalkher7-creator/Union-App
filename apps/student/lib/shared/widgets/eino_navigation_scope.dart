@@ -1,5 +1,14 @@
 import 'package:flutter/widgets.dart';
 
+class EinoImmersiveSurfaces {
+  EinoImmersiveSurfaces._();
+
+  static final ValueNotifier<int> activeCount = ValueNotifier<int>(0);
+
+  static void enter() => activeCount.value = activeCount.value + 1;
+  static void leave() => activeCount.value = (activeCount.value - 1).clamp(0, 20).toInt();
+}
+
 typedef EinoNavigationHandler = Future<void> Function({
   BuildContext? sourceContext,
   required String source,

@@ -11,12 +11,14 @@ class SplashScreen extends StatefulWidget {
     required this.startupFuture,
     required this.onRetryStartup,
     required this.onboardingCompleted,
+    this.resolveInitialDestination,
     super.key,
   });
 
   final Future<void> startupFuture;
   final Future<void> Function() onRetryStartup;
   final bool Function() onboardingCompleted;
+  final Future<String> Function()? resolveInitialDestination;
 
   @override
   State<SplashScreen> createState() => _SplashScreenState();
@@ -84,10 +86,19 @@ class _SplashScreenState extends State<SplashScreen> with SingleTickerProviderSt
 
     _navigated = true;
     _retrying = false;
-    if (completed) {
-      context.go('/home');
+    if (widget.resolveInitialDestination != null) {
+      try {
+        final destination = await widget.resolveInitialDestination!();
+        if (!mounted) return;
+        context.go(destination);
+      } catch (error, stackTrace) {
+        debugPrint('Could not resolve initial destination: $error\n$stackTrace');
+        if (!mounted) return;
+        context.go(completed ? '/login' : '/onboarding');
+      }
     } else {
-      context.go('/onboarding');
+      // Compatibility for isolated splash tests and legacy construction.
+      context.go(completed ? '/login' : '/onboarding');
     }
   }
 

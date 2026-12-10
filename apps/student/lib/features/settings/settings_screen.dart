@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
+import 'package:flutter/foundation.dart' show defaultTargetPlatform, kIsWeb;
 
 import '../../core/app_version.dart';
 import '../../core/localization/app_localizations.dart';
@@ -7,8 +8,11 @@ import '../../core/di/app_dependencies.dart';
 import '../../core/update/update_service.dart';
 import '../../core/notifications/push_notification_service.dart';
 import '../../core/theme/design_tokens.dart';
+import '../../core/storage/app_preferences.dart';
+import '../../data/repositories/downloaded_materials_store.dart';
 import 'settings_widgets.dart';
 import '../../shared/widgets/app_feedback.dart';
+import '../../shared/widgets/list_skeleton.dart';
 
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({
@@ -37,6 +41,9 @@ class _SettingsScreenState extends State<SettingsScreen>
   bool _checkingUpdate = false;
   bool _loggingOut = false;
   bool _changingLanguage = false;
+  bool _loadingDownloadPreferences = true;
+  bool _wifiOnly = false;
+  bool _exportPublic = false;
   late String _selectedAccentId;
   late String _selectedLanguageCode;
   late ThemeMode _selectedThemeMode;
@@ -53,6 +60,7 @@ class _SettingsScreenState extends State<SettingsScreen>
     _selectedAccentId = AppAccentColor.fromId(widget.accentColorId).id;
     _selectedLanguageCode = widget.locale?.languageCode ?? 'ar';
     _selectedThemeMode = widget.currentThemeMode;
+    _loadDownloadPreferences();
   }
 
   @override
@@ -81,10 +89,10 @@ class _SettingsScreenState extends State<SettingsScreen>
 
     // Let the user see a deliberate transition before Flutter flips the
     // entire text direction and rebuilds the localized tree.
-    await Future<void>.delayed(const Duration(milliseconds: 140));
+    await Future<void>.delayed(const Duration(milliseconds: 360));
     if (!mounted) return;
     widget.onLocaleChanged(locale);
-    await Future<void>.delayed(const Duration(milliseconds: 420));
+    await Future<void>.delayed(const Duration(milliseconds: 620));
     if (mounted) setState(() => _changingLanguage = false);
   }
 
@@ -102,7 +110,7 @@ class _SettingsScreenState extends State<SettingsScreen>
   }
 
   void _playAccentRipple(String colorId, BuildContext sourceContext) {
-    if (MediaQuery.of(context).disableAnimations) return;
+    final reduceMotion = MediaQuery.of(context).disableAnimations;
 
     try {
       final overlay = Overlay.of(context, rootOverlay: true);
@@ -124,6 +132,7 @@ class _SettingsScreenState extends State<SettingsScreen>
       final color = isDark ? accent.primaryDark : accent.primary;
 
       _removeAccentRippleEntry();
+      _accentRippleController.duration = Duration(milliseconds: reduceMotion ? 760 : 440);
       _accentRippleController.stop();
       _accentRippleController.value = 0;
 
@@ -171,6 +180,33 @@ class _SettingsScreenState extends State<SettingsScreen>
     super.dispose();
   }
 
+  Future<void> _loadDownloadPreferences() async {
+    try {
+      final values = await Future.wait([
+        DownloadPreferences.wifiOnly,
+        DownloadPreferences.exportToPublicDownloads,
+      ]);
+      if (!mounted) return;
+      setState(() {
+        _wifiOnly = values[0] as bool;
+        _exportPublic = values[1] as bool;
+        _loadingDownloadPreferences = false;
+      });
+    } catch (_) {
+      if (mounted) setState(() => _loadingDownloadPreferences = false);
+    }
+  }
+
+  Future<void> _setWifiOnly(bool value) async {
+    await DownloadPreferences.setWifiOnly(value);
+    if (mounted) setState(() => _wifiOnly = value);
+  }
+
+  Future<void> _setExportPublic(bool value) async {
+    await DownloadPreferences.setExportToPublicDownloads(value);
+    if (mounted) setState(() => _exportPublic = value);
+  }
+
   Future<void> _checkForUpdate() async {
     if (_checkingUpdate) return;
     setState(() => _checkingUpdate = true);
@@ -205,6 +241,9 @@ class _SettingsScreenState extends State<SettingsScreen>
         } catch (_) {}
       }
       await storage.clear();
+      final preferences = AppPreferences();
+      await preferences.init();
+      await preferences.setGuestModeEnabled(false);
       if (mounted) context.go('/login');
     } finally {
       if (mounted) setState(() => _loggingOut = false);
@@ -256,20 +295,6 @@ class _SettingsScreenState extends State<SettingsScreen>
                     SettingsHeader(title: l10n.t('settings'), subtitle: l10n.t('settingsSubtitle')),
                     const SizedBox(height: 16),
                     SettingsSection(
-                      title: l10n.t('appearanceMode'),
-                      icon: Icons.brightness_6_outlined,
-                      child: SettingsModeSelector(
-                        current: _selectedThemeMode,
-                        onChanged: _changeTheme,
-                        labels: {
-                          ThemeMode.system: l10n.t('system'),
-                          ThemeMode.light: l10n.t('light'),
-                          ThemeMode.dark: l10n.t('dark'),
-                        },
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                    SettingsSection(
                       title: l10n.t('accentColor'),
                       icon: Icons.palette_outlined,
                       child: LayoutBuilder(
@@ -309,11 +334,85 @@ class _SettingsScreenState extends State<SettingsScreen>
                     SettingsSection(
                       title: l10n.t('language'),
                       icon: Icons.translate_rounded,
-                      child: SettingsLanguageSelector(
-                        current: languageCode,
-                        onChanged: (locale) {
-                          if (locale != null) _changeLanguage(locale);
-                        },
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: SettingsLanguageSelector(
+                              current: languageCode,
+                              onChanged: (locale) {
+                                if (locale != null) _changeLanguage(locale);
+                              },
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Tooltip(
+                            message: _selectedThemeMode == ThemeMode.dark ? l10n.t('light') : l10n.t('dark'),
+                            child: Material(
+                              color: context.colors.primaryContainer,
+                              shape: const CircleBorder(),
+                              child: InkWell(
+                                customBorder: const CircleBorder(),
+                                onTap: () => _changeTheme(
+                                  _selectedThemeMode == ThemeMode.dark ? ThemeMode.light : ThemeMode.dark,
+                                ),
+                                child: SizedBox(
+                                  width: 52,
+                                  height: 52,
+                                  child: Center(
+                                    child: AnimatedSwitcher(
+                                      duration: const Duration(milliseconds: 420),
+                                      transitionBuilder: (child, animation) => RotationTransition(
+                                        turns: Tween<double>(begin: .78, end: 1).animate(animation),
+                                        child: FadeTransition(opacity: animation, child: child),
+                                      ),
+                                      child: Icon(
+                                        _selectedThemeMode == ThemeMode.dark ? Icons.dark_mode_rounded : Icons.light_mode_rounded,
+                                        key: ValueKey(_selectedThemeMode),
+                                        color: context.colors.onPrimaryContainer,
+                                        size: 24,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    SettingsSection(
+                      title: l10n.t('downloadsTitle'),
+                      icon: Icons.download_for_offline_outlined,
+                      child: Column(
+                        children: [
+                          SwitchListTile.adaptive(
+                            contentPadding: EdgeInsets.zero,
+                            value: _wifiOnly,
+                            onChanged: _loadingDownloadPreferences || kIsWeb || defaultTargetPlatform != TargetPlatform.android
+                                ? null
+                                : _setWifiOnly,
+                            title: Text(l10n.t('downloadWifiOnly'), textAlign: TextAlign.end,
+                                style: const TextStyle(fontWeight: FontWeight.w800)),
+                            subtitle: Text(
+                              !kIsWeb && defaultTargetPlatform == TargetPlatform.android
+                                  ? l10n.t('downloadWifiOnlySubtitle')
+                                  : l10n.t('downloadWifiUnavailable'),
+                              textAlign: TextAlign.end,
+                            ),
+                          ),
+                          const Divider(height: 1),
+                          SwitchListTile.adaptive(
+                            contentPadding: EdgeInsets.zero,
+                            value: _exportPublic,
+                            onChanged: _loadingDownloadPreferences || kIsWeb || defaultTargetPlatform != TargetPlatform.android
+                                ? null
+                                : _setExportPublic,
+                            title: Text(l10n.t('downloadExportPublic'), textAlign: TextAlign.end,
+                                style: const TextStyle(fontWeight: FontWeight.w800)),
+                            subtitle: Text(l10n.t('downloadExportPublicSubtitle'), textAlign: TextAlign.end),
+                          ),
+                        ],
                       ),
                     ),
                     const SizedBox(height: 12),
@@ -403,17 +502,26 @@ class _SettingsScreenState extends State<SettingsScreen>
                   color: Colors.black.withValues(alpha: .30),
                   child: Center(
                     child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 18),
+                      width: 300,
+                      padding: const EdgeInsets.all(20),
                       decoration: BoxDecoration(
                         color: Theme.of(context).colorScheme.surface,
-                        borderRadius: BorderRadius.circular(18),
+                        borderRadius: BorderRadius.circular(20),
                         border: Border.all(color: context.colors.primary.withValues(alpha: .35)),
                         boxShadow: [BoxShadow(color: context.colors.primary.withValues(alpha: .18), blurRadius: 24)],
                       ),
-                      child: const SizedBox(
-                        width: 26,
-                        height: 26,
-                        child: CircularProgressIndicator(strokeWidth: 2.6),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: const [
+                          ShimmerBox(width: 150, height: 17),
+                          SizedBox(height: 17),
+                          ShimmerBox(width: double.infinity, height: 42),
+                          SizedBox(height: 12),
+                          ShimmerBox(width: double.infinity, height: 18),
+                          SizedBox(height: 8),
+                          ShimmerBox(width: 210, height: 12),
+                        ],
                       ),
                     ),
                   ),
