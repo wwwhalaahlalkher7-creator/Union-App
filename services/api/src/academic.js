@@ -2,7 +2,7 @@ import {
   headers, json, ok, databaseErrorResponse, error, parseJson, clampInt, queryAll, queryOne, rowMap,
   parseJsonValue, currentQuotaMonth, bearer, sha256, token, pbkdf2Hash, timingSafeEqualHex, makeId, sqlValue, positiveInt,
   PUBLIC_MAX, AUTH_ACCESS_TTL, AUTH_REFRESH_TTL, AUTH_MAX_FAILED, AUTH_LOCK_SECONDS, AUTH_IP_WINDOW_SECONDS,
-  AUTH_IP_LOGIN_LIMIT, AUTH_IP_REFRESH_LIMIT, PBKDF2_ITERATIONS, XP_DAILY_CAP, XP_LEVEL_BASE,
+  AUTH_IP_LOGIN_LIMIT, AUTH_IP_REFRESH_LIMIT, PBKDF2_ITERATIONS, XP_DAILY_CAP, XP_LEVEL_BASE, PDF_MATERIAL_MAX_XP,
   EINO_MAX_MESSAGE, EINO_MAX_CONTEXT, EINO_WINDOW_SECONDS, EINO_WINDOW_LIMIT,
   EINO_STUDENT_DAILY_LIMIT_DEFAULT, EINO_GUEST_DAILY_LIMIT_DEFAULT, EINO_GLOBAL_DAILY_LIMIT_DEFAULT,
   R2_MAX_OBJECT_BYTES, R2_MAX_STORAGE_BYTES, R2_MAX_CLASS_A_MONTHLY, R2_MAX_UPLOAD_FILES_PER_REQUEST, R2_ALLOWED_TYPES,
@@ -71,7 +71,8 @@ export async function materials(ctx) {
   if (semester.error) return semester.error;
   const rows = await queryAll(ctx.env, `SELECT m.id, m.subject_id, m.title, m.description, m.mime_type, m.size_bytes, m.pinned, m.sort_order, m.created_at, m.updated_at, m.drive_modified_at, COALESCE(m.drive_modified_at, m.updated_at, m.created_at) AS modified_at, s.code AS subject_code, s.name_ar AS subject_name, s.name_en AS subject_name_en, s.semester_id, s.department_id
     FROM materials m JOIN subjects s ON s.id = m.subject_id
-    WHERE m.active = 1 AND COALESCE(m.content_type, 'material') = 'material' AND s.active = 1 AND s.department_id = ?
+    WHERE m.active = 1 AND lower(trim(COALESCE(m.mime_type, ''))) = 'application/pdf'
+      AND COALESCE(m.content_type, 'material') = 'material' AND s.active = 1 AND s.department_id = ?
       AND (? IS NULL OR s.semester_id = ?)
       AND (? IS NULL OR m.subject_id = ?)
     ORDER BY m.pinned DESC, s.sort_order, s.name_ar, m.sort_order, m.title LIMIT ?`,
@@ -94,7 +95,8 @@ export async function exams(ctx) {
       m.created_at, m.updated_at, m.drive_modified_at, COALESCE(m.drive_modified_at, m.updated_at, m.created_at) AS modified_at,
       s.code AS subject_code, s.name_ar AS subject_name, s.name_en AS subject_name_en, s.semester_id, s.department_id
     FROM materials m JOIN subjects s ON s.id=m.subject_id
-    WHERE m.active=1 AND COALESCE(m.content_type,'material')='exam' AND s.active=1 AND s.department_id=?
+    WHERE m.active=1 AND lower(trim(COALESCE(m.mime_type,'')))='application/pdf'
+      AND COALESCE(m.content_type,'material')='exam' AND s.active=1 AND s.department_id=?
       AND (? IS NULL OR s.semester_id=?) AND (? IS NULL OR m.subject_id=?)
     ORDER BY s.sort_order, s.name_ar, m.sort_order, m.title LIMIT ?`,
     a.session.department_id, semester.id, semester.id, subjectId, subjectId, limit);
@@ -104,7 +106,7 @@ export async function exams(ctx) {
 
 export async function materialById(ctx, id) {
   const a = await studentAuth(ctx); if (a.response) return a.response;
-  const row = await queryOne(ctx.env, 'SELECT m.*, s.name_ar AS subject_name, s.name_en AS subject_name_en, s.code AS subject_code, s.semester_id, s.department_id FROM materials m JOIN subjects s ON s.id = m.subject_id WHERE m.id = ? AND m.active = 1 AND s.active = 1 AND s.department_id = ?', id, a.session.department_id);
+  const row = await queryOne(ctx.env, `SELECT m.*, s.name_ar AS subject_name, s.name_en AS subject_name_en, s.code AS subject_code, s.semester_id, s.department_id FROM materials m JOIN subjects s ON s.id = m.subject_id WHERE m.id = ? AND m.active = 1 AND lower(trim(COALESCE(m.mime_type, ''))) = 'application/pdf' AND s.active = 1 AND s.department_id = ?`, id, a.session.department_id);
   if (!row) return error('MATERIAL_NOT_FOUND', 'المادة غير موجودة أو غير متاحة لهذا الطالب.', 404, ctx.requestId, ctx.cors);
   delete row.drive_file_id;
   delete row.drive_url;
@@ -125,6 +127,9 @@ export async function materialFile(ctx, id) {
   `, id, a.session.department_id);
 
   if (!row) return error('MATERIAL_NOT_FOUND', 'الملف غير موجود أو غير متاح لهذا الطالب.', 404, ctx.requestId, ctx.cors);
+  if (String(row.mime_type || '').trim().toLowerCase() !== 'application/pdf') {
+    return error('MATERIAL_FORMAT_UNSUPPORTED', 'يدعم تطبيق الطلاب ملفات PDF فقط.', 415, ctx.requestId, ctx.cors);
+  }
 
   let upstreamUrl = null;
   const driveFileId = row.drive_file_id ? encodeURIComponent(row.drive_file_id) : null;
@@ -245,14 +250,19 @@ export async function progress(ctx) {
     FROM material_progress mp
     JOIN materials m ON m.id = mp.material_id
     JOIN subjects s ON s.id = m.subject_id
-    WHERE mp.student_id = ?
+    WHERE mp.student_id = ? AND m.active = 1 AND s.active = 1
+      AND lower(trim(COALESCE(m.mime_type, ''))) = 'application/pdf'
     ORDER BY mp.last_opened_at DESC LIMIT 100`, a.session.student_id);
   const summary = await queryOne(ctx.env, `SELECT
       COUNT(*) AS started,
       SUM(CASE WHEN progress_percent >= 100 THEN 1 ELSE 0 END) AS completed,
-      COALESCE(SUM(active_seconds), 0) AS active_seconds,
+      0 AS active_seconds,
       COALESCE(MAX(progress_percent), 0) AS max_progress
-    FROM material_progress WHERE student_id = ?`, a.session.student_id);
+    FROM material_progress mp
+    JOIN materials m ON m.id = mp.material_id
+    JOIN subjects s ON s.id = m.subject_id
+    WHERE mp.student_id = ? AND m.active = 1 AND s.active = 1
+      AND lower(trim(COALESCE(m.mime_type, ''))) = 'application/pdf'`, a.session.student_id);
   return ok(ctx, rows, { summary: summary || { started: 0, completed: 0, active_seconds: 0, max_progress: 0 } });
 }
 
@@ -296,8 +306,8 @@ export async function badges(ctx) {
   const metrics = await queryOne(ctx.env, `
     SELECT
       (SELECT COALESCE(SUM(xp),0) FROM xp_events WHERE student_id=?) AS xp_total,
-      (SELECT COUNT(*) FROM material_progress_events WHERE student_id=?) AS progress_events,
-      (SELECT COUNT(*) FROM material_progress WHERE student_id=? AND progress_percent>=100) AS completed_materials
+      (SELECT COUNT(*) FROM material_progress_events e JOIN materials m ON m.id=e.material_id JOIN subjects s ON s.id=m.subject_id WHERE e.student_id=? AND m.active=1 AND s.active=1 AND lower(trim(COALESCE(m.mime_type,'')))='application/pdf') AS progress_events,
+      (SELECT COUNT(*) FROM material_progress mp JOIN materials m ON m.id=mp.material_id JOIN subjects s ON s.id=m.subject_id WHERE mp.student_id=? AND mp.progress_percent>=100 AND m.active=1 AND s.active=1 AND lower(trim(COALESCE(m.mime_type,'')))='application/pdf') AS completed_materials
   `, a.session.student_id, a.session.student_id, a.session.student_id);
   const xpTotal = Number(metrics?.xp_total || 0);
   const values = {
@@ -349,23 +359,27 @@ export async function materialProgress(ctx, materialId) {
   const a = await studentAuth(ctx); if (a.response) return a.response;
   const body = await parseJson(ctx.request) || {};
   const eventType = String(body.eventType || 'progress').trim().toLowerCase();
-  const requested = Number.parseInt(body.progressPercent, 10);
-  const percent = Number.isFinite(requested) ? Math.min(100, Math.max(0, requested)) : 0;
+  if (!['open', 'progress', 'complete'].includes(eventType)) {
+    return error('PROGRESS_EVENT_INVALID', 'نوع تقدم غير صالح.', 400, ctx.requestId, ctx.cors);
+  }
+  const requestedPage = Number.parseInt(body.pageNumber, 10);
+  const requestedPageCount = Number.parseInt(body.pageCount, 10);
+  let percent = 0;
+  if (eventType !== 'open') {
+    if (!Number.isFinite(requestedPage) || !Number.isFinite(requestedPageCount) || requestedPageCount < 1 || requestedPage < 1) {
+      return error('PROGRESS_PDF_PAGES_REQUIRED', 'يلزم إرسال رقم الصفحة وعدد صفحات ملف PDF.', 400, ctx.requestId, ctx.cors);
+    }
+    percent = Math.round((Math.min(requestedPage, requestedPageCount) / requestedPageCount) * 100);
+  }
   const material = await queryOne(ctx.env, `SELECT m.id FROM materials m
     JOIN subjects s ON s.id = m.subject_id
-    WHERE m.id = ? AND m.active = 1 AND s.active = 1 AND s.department_id = ?`, materialId, a.session.department_id);
+    WHERE m.id = ? AND m.active = 1 AND s.active = 1 AND s.department_id = ?
+      AND lower(trim(COALESCE(m.mime_type, ''))) = 'application/pdf'`, materialId, a.session.department_id);
   if (!material) return error('MATERIAL_NOT_FOUND', 'المادة غير موجودة أو غير متاحة لهذا الطالب.', 404, ctx.requestId, ctx.cors);
 
   const existing = await queryOne(ctx.env, 'SELECT * FROM material_progress WHERE student_id = ? AND material_id = ?', a.session.student_id, materialId);
   const now = Date.now();
-  const lastOpened = existing?.last_opened_at ? new Date(existing.last_opened_at).getTime() : null;
   const lastProgress = existing?.last_progress_at ? new Date(existing.last_progress_at).getTime() : null;
-  const elapsedSinceOpen = lastOpened ? Math.max(0, Math.floor((now - lastOpened) / 1000)) : 0;
-  const boundedElapsed = Math.min(elapsedSinceOpen, 300);
-
-  if (!['open', 'progress', 'complete'].includes(eventType)) {
-    return error('PROGRESS_EVENT_INVALID', 'نوع تقدم غير صالح.', 400, ctx.requestId, ctx.cors);
-  }
 
   if (eventType !== 'open' && !existing) {
     return error('PROGRESS_OPEN_REQUIRED', 'افتح الملف أولًا قبل تسجيل التقدم.', 409, ctx.requestId, ctx.cors);
@@ -380,18 +394,16 @@ export async function materialProgress(ctx, materialId) {
     nextPercent = nextPercent;
   } else {
     if (percent < nextPercent) {
-      return ok(ctx, { materialId, progressPercent: nextPercent, completed: nextPercent >= 100, activeSeconds: existing?.active_seconds || 0, accepted: false, reason: 'progress_cannot_decrease', xpAwarded: 0 });
+      return ok(ctx, { materialId, progressPercent: nextPercent, completed: nextPercent >= 100, activeSeconds: 0, accepted: false, reason: 'progress_cannot_decrease', xpAwarded: 0 });
     }
-    if (percent > nextPercent + 25) {
-      return error('PROGRESS_STEP_TOO_LARGE', 'لا يمكن القفز في التقدم بهذه السرعة. سجّل المراحل تدريجيًا.', 422, ctx.requestId, ctx.cors);
-    }
-    if (percent >= 100 && (existing?.active_seconds || 0) + boundedElapsed < 45) {
-      return error('PROGRESS_COMPLETION_TOO_EARLY', 'أكمل وقتًا كافيًا في الملف قبل تسجيل الإكمال.', 422, ctx.requestId, ctx.cors);
-    }
+    // Completion and XP are based only on the highest verified PDF page reached,
+    // never on elapsed reading time or a caller-supplied percentage.
     nextPercent = Math.max(nextPercent, percent);
   }
 
-  const activeSeconds = Math.min((existing?.active_seconds || 0) + boundedElapsed, 8 * 60 * 60);
+  // Reading progress and XP are page-based only. Keep the legacy column at zero
+  // so elapsed time cannot influence completion, rewards, or progress summaries.
+  const activeSeconds = 0;
   const completed = nextPercent >= 100;
   if (existing) {
     await ctx.env.DB.prepare(`UPDATE material_progress SET progress_percent = ?, active_seconds = ?, last_opened_at = CURRENT_TIMESTAMP,
@@ -409,9 +421,9 @@ export async function materialProgress(ctx, materialId) {
   await ctx.env.DB.prepare(`INSERT INTO material_progress_events
     (id, student_id, material_id, event_type, progress_percent, active_seconds)
     VALUES (?, ?, ?, ?, ?, ?)`)
-    .bind(crypto.randomUUID(), a.session.student_id, materialId, eventType, nextPercent, boundedElapsed).run();
+    .bind(crypto.randomUUID(), a.session.student_id, materialId, eventType, nextPercent, 0).run();
 
-  const xpAwarded = await awardProgressXp(ctx, a.session.student_id, materialId, existing?.progress_percent || 0, nextPercent);
+  const xpAwarded = await awardProgressXp(ctx, a.session.student_id, materialId, nextPercent);
   const newlyAwardedBadges = await evaluateBadges(ctx, a.session.student_id);
   return ok(ctx, { materialId, progressPercent: nextPercent, completed, activeSeconds, accepted: true, xpAwarded, newlyAwardedBadges });
 }
@@ -421,46 +433,59 @@ export function calculateLevel(totalXp) {
   return Math.floor(safe / XP_LEVEL_BASE) + 1;
 }
 
-export async function awardProgressXp(ctx, studentId, materialId, previousPercent, nextPercent) {
-  if (nextPercent <= previousPercent) return 0;
+export function calculateMaterialXpTarget(progressPercent) {
+  const percent = Math.min(100, Math.max(0, Number(progressPercent) || 0));
+  return Math.floor((percent * PDF_MATERIAL_MAX_XP) / 100);
+}
 
-  const milestones = [
-    { percent: 25, xp: 10, eventType: 'material_progress_25' },
-    { percent: 50, xp: 10, eventType: 'material_progress_50' },
-    { percent: 75, xp: 15, eventType: 'material_progress_75' },
-    { percent: 100, xp: 25, eventType: 'material_complete' },
-  ];
-  const crossed = milestones.filter((m) => previousPercent < m.percent && nextPercent >= m.percent);
-  if (!crossed.length) return 0;
+export async function awardProgressXp(ctx, studentId, materialId, nextPercent) {
 
-  // The INSERT ... SELECT condition is evaluated inside the same D1 batch
-  // transaction as the milestone inserts. This makes the daily cap an
-  // atomic database rule instead of a read-then-write race in JavaScript.
-  const statements = crossed.map((milestone) => ctx.env.DB.prepare(`
+  // Keep the historical per-PDF maximum (60 XP), but award it proportionally
+  // to verified page progress instead of four coarse reading milestones.
+  // Existing milestone awards are deducted from the new target so students
+  // never receive duplicate XP during this transition.
+  const targetTotalXp = calculateMaterialXpTarget(nextPercent);
+  if (targetTotalXp <= 0) return 0;
+  const legacyAwards = await queryOne(ctx.env, `
+    SELECT COALESCE(SUM(xp), 0) AS xp_total
+      FROM xp_events
+     WHERE student_id = ? AND source_id = ?
+       AND event_type IN ('material_progress_25', 'material_progress_50', 'material_progress_75', 'material_complete')
+  `, studentId, materialId);
+  const desiredProgressXp = Math.max(0, targetTotalXp - Number(legacyAwards?.xp_total || 0));
+  if (desiredProgressXp <= 0) return 0;
+
+  const eventType = 'material_reading_progress';
+  const existingAward = await queryOne(ctx.env,
+    'SELECT xp FROM xp_events WHERE student_id=? AND event_type=? AND source_id=?',
+    studentId, eventType, materialId);
+  const previousProgressXp = Math.max(0, Number(existingAward?.xp || 0));
+  if (desiredProgressXp <= previousProgressXp) return 0;
+
+  // This upsert is monotonic and idempotent. The daily cap charges only the
+  // difference from the current per-material award; a later page update can
+  // retry any increase that was blocked by the cap earlier in the day.
+  await ctx.env.DB.prepare(`
     INSERT INTO xp_events (id, student_id, event_type, source_id, xp)
     SELECT ?, ?, ?, ?, ?
-    WHERE (
-      SELECT COALESCE(SUM(xp), 0)
-      FROM xp_events
-      WHERE student_id = ? AND created_at >= date('now')
-    ) + ? <= ?
-    ON CONFLICT(student_id, event_type, source_id) DO NOTHING
+     WHERE (
+       SELECT COALESCE(SUM(xp), 0) FROM xp_events
+        WHERE student_id = ? AND created_at >= date('now')
+     ) + MAX(0, ? - COALESCE((
+       SELECT xp FROM xp_events
+        WHERE student_id = ? AND event_type = ? AND source_id = ?
+     ), 0)) <= ?
+    ON CONFLICT(student_id, event_type, source_id)
+    DO UPDATE SET xp = MAX(xp, excluded.xp)
   `).bind(
-    crypto.randomUUID(),
-    studentId,
-    milestone.eventType,
-    materialId,
-    milestone.xp,
-    studentId,
-    milestone.xp,
-    XP_DAILY_CAP,
-  ));
+    crypto.randomUUID(), studentId, eventType, materialId, desiredProgressXp,
+    studentId, desiredProgressXp, studentId, eventType, materialId, XP_DAILY_CAP,
+  ).run();
 
-  const results = await ctx.env.DB.batch(statements);
-  const awarded = crossed.reduce((sum, milestone, index) => {
-    const changed = Number(results[index]?.meta?.changes || 0);
-    return sum + (changed > 0 ? milestone.xp : 0);
-  }, 0);
+  const updatedAward = await queryOne(ctx.env,
+    'SELECT xp FROM xp_events WHERE student_id=? AND event_type=? AND source_id=?',
+    studentId, eventType, materialId);
+  const awarded = Math.max(0, Number(updatedAward?.xp || 0) - previousProgressXp);
   if (awarded <= 0) return 0;
 
   const total = await queryOne(ctx.env, 'SELECT COALESCE(SUM(xp),0) AS xp_total FROM xp_events WHERE student_id=?', studentId);
@@ -484,8 +509,8 @@ export async function evaluateBadges(ctx, studentId) {
     SELECT
       COALESCE((SELECT xp_total FROM student_stats WHERE student_id=?), 0) AS xp_total,
       COALESCE((SELECT level FROM student_stats WHERE student_id=?), 0) AS level,
-      (SELECT COUNT(*) FROM material_progress_events WHERE student_id=?) AS progress_events,
-      (SELECT COUNT(*) FROM material_progress WHERE student_id=? AND progress_percent>=100) AS completed_materials
+      (SELECT COUNT(*) FROM material_progress_events e JOIN materials m ON m.id=e.material_id JOIN subjects s ON s.id=m.subject_id WHERE e.student_id=? AND m.active=1 AND s.active=1 AND lower(trim(COALESCE(m.mime_type,'')))='application/pdf') AS progress_events,
+      (SELECT COUNT(*) FROM material_progress mp JOIN materials m ON m.id=mp.material_id JOIN subjects s ON s.id=m.subject_id WHERE mp.student_id=? AND mp.progress_percent>=100 AND m.active=1 AND s.active=1 AND lower(trim(COALESCE(m.mime_type,'')))='application/pdf') AS completed_materials
   `, studentId, studentId, studentId, studentId);
   const xpTotal = Number(valuesRow?.xp_total || 0);
   const values = {

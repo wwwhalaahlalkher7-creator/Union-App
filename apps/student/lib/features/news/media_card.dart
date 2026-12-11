@@ -6,11 +6,13 @@ import '../../shared/widgets/app_state_view.dart';
 import '../../data/models/content_item.dart';
 import '../../core/di/app_dependencies.dart';
 import '../../shared/widgets/action_feedback.dart';
+import '../../shared/widgets/like_action_icon.dart';
 import '../../shared/widgets/app_feedback.dart';
 import '../../shared/widgets/app_card.dart';
 import '../../shared/widgets/app_network_image.dart';
 import 'content_detail_screen.dart';
 import 'media_hero.dart';
+import 'media_category_style.dart';
 
 class MediaCard extends StatefulWidget {
   const MediaCard({super.key, required this.item, required this.type, required this.label, required this.onDetails});
@@ -87,7 +89,17 @@ class _MediaCardState extends State<MediaCard> {
             ),
           ),
         ),
-        PositionedDirectional(top: 10, start: 10, child: IgnorePointer(child: Container(padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4), decoration: BoxDecoration(color: cs.primaryContainer, borderRadius: BorderRadius.circular(8)), child: Text((widget.type == 'achievement' && widget.item.badge?.trim().isNotEmpty == true) ? widget.item.badge! : (widget.item.category?.trim().isNotEmpty == true ? widget.item.category! : widget.label), style: TextStyle(color: cs.onPrimaryContainer, fontSize: 9, fontWeight: FontWeight.w800))))),
+        PositionedDirectional(
+          top: 10,
+          start: 10,
+          child: IgnorePointer(
+            child: MediaCategoryChip(
+              type: widget.type,
+              category: widget.item.category,
+              fallback: widget.label,
+            ),
+          ),
+        ),
       ]),
       Padding(padding: const EdgeInsets.fromLTRB(13, 11, 13, 9), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         GestureDetector(
@@ -134,7 +146,7 @@ class _MediaCardState extends State<MediaCard> {
           ),
         ),
         const SizedBox(height: 9),
-        Row(children: [if (widget.type != 'activity') Text(_date(widget.item.eventAt ?? widget.item.createdAt), style: TextStyle(fontSize: 9, color: cs.onSurfaceVariant)), const Spacer(), IconButton(visualDensity: VisualDensity.compact, onPressed: _busy ? null : _like, icon: Icon(_liked ? Icons.thumb_up_rounded : Icons.thumb_up_alt_outlined, size: 18, color: _liked ? cs.primary : cs.onSurfaceVariant)), Text('$_likeCount', style: TextStyle(fontSize: 9.5, color: cs.onSurfaceVariant)), const SizedBox(width: 4), IconButton(visualDensity: VisualDensity.compact, onPressed: () => _openComments(context), icon: Icon(Icons.chat_bubble_outline_rounded, size: 18, color: cs.onSurfaceVariant)), Text('$_commentCount', style: TextStyle(fontSize: 9.5, color: cs.onSurfaceVariant))])
+        Row(children: [if (widget.type != 'activity') Text(_date(widget.item.eventAt ?? widget.item.createdAt), style: TextStyle(fontSize: 9, color: cs.onSurfaceVariant)), const Spacer(), LikeActionIcon(isLiked: _liked, onPressed: _busy ? null : _like, size: 18, color: _liked ? cs.primary : cs.onSurfaceVariant), Text('$_likeCount', style: TextStyle(fontSize: 9.5, color: cs.onSurfaceVariant)), const SizedBox(width: 4), IconButton(visualDensity: VisualDensity.compact, onPressed: () => _openComments(context), icon: Icon(Icons.chat_bubble_outline_rounded, size: 18, color: cs.onSurfaceVariant)), Text('$_commentCount', style: TextStyle(fontSize: 9.5, color: cs.onSurfaceVariant))])
       ]))
     ]));
   }

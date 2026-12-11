@@ -86,6 +86,7 @@ class _SpecialtyToolsTabState extends State<_SpecialtyToolsTab> {
               final b = double.tryParse(second.text.trim().replaceAll(',', '.'));
               final c = double.tryParse(third.text.trim().replaceAll(',', '.'));
               String output;
+              try {
               if (a == null || !a.isFinite) {
                 output = 'أدخل قيمة رقمية صحيحة.';
               } else if (usesUnitPicker) {
@@ -121,17 +122,20 @@ class _SpecialtyToolsTabState extends State<_SpecialtyToolsTab> {
                   output = 'المساحة = ${shape.area.toStringAsPrecision(7)} م²\nالمحيط = ${shape.perimeter.toStringAsPrecision(7)} م';
                 }
               } else if (title == 'حاسبة الميل') {
-                output = b == 0 ? 'المسافة الأفقية لا يمكن أن تكون صفرًا.' : 'الميل = ${EngineeringCalculations.slopePercent(a, b).toStringAsPrecision(6)}%';
+                output = b <= 0 ? 'المسافة الأفقية يجب أن تكون أكبر من صفر.' : 'الميل = ${EngineeringCalculations.slopePercent(a, b).toStringAsPrecision(6)}%';
               } else if (title == 'مقياس الرسم') {
-                if (b <= 0) {
-                  output = 'مقام المقياس يجب أن يكون أكبر من صفر.';
+                if (a < 0 || b <= 0) {
+                  output = 'طول الرسم لا يمكن أن يكون سالبًا، ومقام المقياس يجب أن يكون أكبر من صفر.';
                 } else {
                   output = 'الطول الحقيقي = ${EngineeringCalculations.scaledLength(a, b).toStringAsPrecision(7)} (بنفس وحدة الرسم)';
                 }
               } else if (title == 'نسبة الأبعاد') {
-                output = b == 0 ? 'الارتفاع لا يمكن أن يكون صفرًا.' : 'نسبة العرض إلى الارتفاع = ${EngineeringCalculations.aspectRatio(a, b).toStringAsPrecision(6)} : 1';
+                output = b <= 0 ? 'الارتفاع يجب أن يكون أكبر من صفر.' : (a < 0 ? 'العرض لا يمكن أن يكون سالبًا.' : 'نسبة العرض إلى الارتفاع = ${EngineeringCalculations.aspectRatio(a, b).toStringAsPrecision(6)} : 1');
               } else {
                 output = 'الناتج = ${(a * b).toStringAsPrecision(7)}';
+              }
+              } on ArgumentError {
+                output = 'تحقق من القيم والوحدات المدخلة ثم أعد المحاولة.';
               }
               setDialogState(() => result = output);
             }, child: const Text('احسب')),
@@ -272,13 +276,6 @@ class _SpecialtyToolsTabState extends State<_SpecialtyToolsTab> {
                   ),
                 ),
               const SizedBox(height: 8),
-              Text(
-                'تنبيه: نتائج هذه الأدوات للتعلم والتقدير الأولي، ولا تُغني عن مراجعة المعايير الهندسية أو المختصين في القرارات التنفيذية.',
-                style: Theme.of(context)
-                    .textTheme
-                    .bodySmall
-                    ?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
-              ),
             ],
           ),
         );

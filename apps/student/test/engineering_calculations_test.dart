@@ -33,5 +33,15 @@ void main() {
       expect(EngineeringCalculations.convertCurrent(1000, 'mA', 'A'), 1);
       expect(EngineeringCalculations.convertDataSize(1, 'MB', 'KB'), 1000);
     });
+
+    test('rejects invalid or overflowing engineering inputs', () {
+      expect(() => EngineeringCalculations.resistanceFromVoltageCurrent(12, double.infinity), throwsArgumentError);
+      expect(() => EngineeringCalculations.concreteVolume(-1, 2, 3), throwsArgumentError);
+      expect(() => EngineeringCalculations.slopePercent(2, 0), throwsArgumentError);
+      expect(() => EngineeringCalculations.scaledLength(2, -100), throwsArgumentError);
+      expect(() => EngineeringCalculations.aspectRatio(2, 0), throwsArgumentError);
+      expect(() => EngineeringCalculations.convertDataSize(-1, 'MB', 'KB'), throwsArgumentError);
+      expect(() => EngineeringCalculations.electricalPower(1e308, 1e308), throwsArgumentError);
+    });
   });
 }

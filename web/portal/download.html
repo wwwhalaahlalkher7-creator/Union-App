@@ -55,6 +55,10 @@
         <i class="fas fa-file-zipper" aria-hidden="true"></i>
         تحميل ZIP
       </a>
+      <button class="btn-secondary download-button" id="checkUpdatesButton" type="button">
+        <i class="fas fa-rotate" aria-hidden="true"></i>
+        التحقق من التحديثات
+      </button>
     </div>
 
     <div class="release-meta" aria-label="معلومات الإصدار">
@@ -96,6 +100,8 @@
   const downloadButton = document.getElementById('downloadButton');
   const downloadZipButton = document.getElementById('downloadZipButton');
   const releaseCard = document.querySelector('.release-card');
+  const checkUpdatesButton = document.getElementById('checkUpdatesButton');
+  const UPDATE_MANIFEST_API = 'https://leo-association-api.www-halaahlalkher7.workers.dev/api/v1/app/update';
 
   function formatBytes(bytes) {
     if (!Number.isFinite(bytes) || bytes <= 0) return '';
@@ -133,19 +139,33 @@
     }
   }
 
-  async function loadLatestRelease() {
+  async function loadLatestRelease({manual = false} = {}) {
+    if (checkUpdatesButton) {
+      checkUpdatesButton.disabled = true;
+      checkUpdatesButton.dataset.originalText ||= checkUpdatesButton.textContent.trim();
+      checkUpdatesButton.textContent = manual ? 'جارٍ التحقق...' : checkUpdatesButton.dataset.originalText;
+    }
     try {
+      const manifestRequest = fetch(UPDATE_MANIFEST_API, {cache: 'no-store'}).then(async response => {
+        if (!response.ok) throw new Error(`Update manifest: ${response.status}`);
+        return response.json();
+      });
       const response = await fetch(RELEASE_API, {
         headers: { Accept: 'application/vnd.github+json' },
         cache: 'no-store'
       });
       if (!response.ok) throw new Error(`GitHub Releases: ${response.status}`);
 
-      const release = await response.json();
+      const [release, manifestPayload] = await Promise.all([response.json(), manifestRequest]);
+      const manifest = manifestPayload && typeof manifestPayload.data === 'object' ? manifestPayload.data : null;
       const version = String(release.tag_name || '').replace(/^v/i, '').trim();
       if (!version) throw new Error('The latest release has no version tag.');
 
       versionEl.textContent = `الإصدار ${version}`;
+      if (manifest && manifest.latestVersion && String(manifest.latestVersion).replace(/^v/i, '').trim() !== version) {
+        throw new Error('Release and update manifest versions do not match.');
+      }
+      if (manual) errorEl.textContent = `تم التحقق بنجاح. أحدث إصدار متاح: ${version}`;
 
       const notes = String(release.body || '').trim();
       notesEl.textContent = notes;
@@ -178,15 +198,21 @@
       versionEl.textContent = '';
       notesEl.textContent = '';
       releaseCard.hidden = true;
-      errorEl.textContent = 'تعذر تحميل معلومات الإصدار الرسمية حالياً. يرجى المحاولة لاحقاً.';
+      errorEl.textContent = manual ? 'تعذر التحقق من التحديثات حالياً. حاول مرة أخرى.' : 'تعذر تحميل معلومات الإصدار الرسمية حالياً. يرجى المحاولة لاحقاً.';
       setDownloadButton(downloadButton, '');
       setDownloadButton(downloadZipButton, '');
+    } finally {
+      if (checkUpdatesButton) {
+        checkUpdatesButton.disabled = false;
+        checkUpdatesButton.textContent = checkUpdatesButton.dataset.originalText || 'التحقق من التحديثات';
+      }
     }
   }
 
   setDownloadButton(downloadButton, '');
   setDownloadButton(downloadZipButton, '');
   loadLatestRelease();
+  checkUpdatesButton?.addEventListener('click', () => loadLatestRelease({manual: true}));
 
   // The download page has no page-specific navigation handler, so wire the
   // responsive menu here and keep its accessible state/icon in sync.

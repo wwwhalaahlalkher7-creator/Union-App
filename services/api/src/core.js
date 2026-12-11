@@ -21,6 +21,7 @@ export const PBKDF2_MAX_ITERATIONS = 100000;
 export const PBKDF2_ALGORITHM = `pbkdf2-sha256-${PBKDF2_ITERATIONS}`;
 export const XP_DAILY_CAP = 500;
 export const XP_LEVEL_BASE = 100;
+export const PDF_MATERIAL_MAX_XP = 60;
 export const EINO_MAX_MESSAGE = 4000;
 export const EINO_MAX_CONTEXT = 6000;
 export const EINO_WINDOW_SECONDS = 10 * 60;

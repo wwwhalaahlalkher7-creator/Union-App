@@ -26,20 +26,25 @@ class _ResistorCalculatorTabState extends State<_ResistorCalculatorTab> {
     {'name': 'resistorWhite', 'color': Colors.white, 'val': 9},
   ];
 
+
+  static const List<Map<String, dynamic>> _multipliers = [
+    {'name': 'resistorBlack', 'color': Colors.black, 'factor': 1.0},
+    {'name': 'resistorBrown', 'color': Color(0xFF8D6E63), 'factor': 10.0},
+    {'name': 'resistorRed', 'color': Colors.red, 'factor': 100.0},
+    {'name': 'resistorOrange', 'color': Colors.orange, 'factor': 1000.0},
+    {'name': 'resistorYellow', 'color': Colors.amber, 'factor': 10000.0},
+    {'name': 'resistorGreen', 'color': Colors.green, 'factor': 100000.0},
+    {'name': 'resistorBlue', 'color': Colors.blue, 'factor': 1000000.0},
+    {'name': 'resistorViolet', 'color': Colors.purple, 'factor': 10000000.0},
+    {'name': 'resistorGray', 'color': Colors.grey, 'factor': 100000000.0},
+    {'name': 'resistorWhite', 'color': Colors.white, 'factor': 1000000000.0},
+    {'name': 'resistorGold', 'color': Color(0xFFFFD700), 'factor': 0.1},
+    {'name': 'resistorSilver', 'color': Color(0xFFC0C0C0), 'factor': 0.01},
+  ];
+
   String get _resistanceString {
     final base = (_band1 * 10) + _band2;
-    final multiplier = [
-      1,
-      10,
-      100,
-      1000,
-      10000,
-      100000,
-      1000000,
-      10000000,
-      100000000,
-      1000000000
-    ][_multiplierIndex];
+    final multiplier = _multipliers[_multiplierIndex]['factor'] as double;
     final total = base * multiplier;
 
     if (total >= 1000000) {
@@ -76,7 +81,7 @@ class _ResistorCalculatorTabState extends State<_ResistorCalculatorTab> {
                   children: [
                     _stripeWidget(_colors[_band1]['color'] as Color),
                     _stripeWidget(_colors[_band2]['color'] as Color),
-                    _stripeWidget(_colors[_multiplierIndex]['color'] as Color),
+                    _stripeWidget(_multipliers[_multiplierIndex]['color'] as Color),
                     const SizedBox(width: 16),
                     _stripeWidget(_tolerance == 5.0 ? const Color(0xFFFFD700) : const Color(0xFFC0C0C0)),
                   ],
@@ -99,6 +104,7 @@ class _ResistorCalculatorTabState extends State<_ResistorCalculatorTab> {
         _buildColorDropdown(
           label: l10n.t('resistorBand1'),
           value: _band1,
+          excludeBlack: true,
           onChanged: (v) => setState(() => _band1 = v),
         ),
         const SizedBox(height: 12),
@@ -112,7 +118,7 @@ class _ResistorCalculatorTabState extends State<_ResistorCalculatorTab> {
         const SizedBox(height: 12),
 
         // Multiplier
-        _buildColorDropdown(
+        _buildMultiplierDropdown(
           label: l10n.t('resistorMultiplier'),
           value: _multiplierIndex,
           onChanged: (v) => setState(() => _multiplierIndex = v),
@@ -153,6 +159,7 @@ class _ResistorCalculatorTabState extends State<_ResistorCalculatorTab> {
     required String label,
     required int value,
     required ValueChanged<int> onChanged,
+    bool excludeBlack = false,
   }) {
     final l10n = AppLocalizations.of(context);
 
@@ -164,30 +171,45 @@ class _ResistorCalculatorTabState extends State<_ResistorCalculatorTab> {
           labelText: label,
           border: InputBorder.none,
         ),
-        items: List.generate(_colors.length, (i) {
+        items: List.generate(_colors.length, (i) => i)
+            .where((i) => !excludeBlack || i != 0)
+            .map((i) {
           final c = _colors[i];
           return DropdownMenuItem<int>(
             value: i,
-            child: Row(
-              children: [
-                Container(
-                  width: 18,
-                  height: 18,
-                  decoration: BoxDecoration(
-                    color: c['color'] as Color,
-                    shape: BoxShape.circle,
-                    border: Border.all(color: Colors.black26),
-                  ),
-                ),
-                const SizedBox(width: 10),
-                Text(l10n.t(c['name'] as String)),
-              ],
-            ),
+            child: Row(children: [
+              Container(width: 18, height: 18, decoration: BoxDecoration(color: c['color'] as Color, shape: BoxShape.circle, border: Border.all(color: Colors.black26))),
+              const SizedBox(width: 10),
+              Text(l10n.t(c['name'] as String)),
+            ]),
           );
-        }),
+        }).toList(),
         onChanged: (v) {
           if (v != null) onChanged(v);
         },
+      ),
+    );
+  }
+
+  Widget _buildMultiplierDropdown({required String label, required int value, required ValueChanged<int> onChanged}) {
+    final l10n = AppLocalizations.of(context);
+    return AppCard(
+      padding: const EdgeInsets.symmetric(horizontal: 12.88, vertical: 7.36),
+      child: DropdownButtonFormField<int>(
+        initialValue: value,
+        decoration: InputDecoration(labelText: label, border: InputBorder.none),
+        items: List.generate(_multipliers.length, (i) {
+          final item = _multipliers[i];
+          return DropdownMenuItem<int>(
+            value: i,
+            child: Row(children: [
+              Container(width: 18, height: 18, decoration: BoxDecoration(color: item['color'] as Color, shape: BoxShape.circle, border: Border.all(color: Colors.black26))),
+              const SizedBox(width: 10),
+              Text(l10n.t(item['name'] as String)),
+            ]),
+          );
+        }),
+        onChanged: (v) { if (v != null) onChanged(v); },
       ),
     );
   }

@@ -18,6 +18,7 @@ import '../../data/models/material_progress.dart';
 import '../../data/models/student_profile.dart';
 import '../../data/repositories/progress_repository.dart';
 import '../../data/repositories/downloaded_materials_store.dart';
+import '../../data/repositories/material_download_runtime.dart';
 import '../../core/di/app_dependencies.dart';
 import '../../shared/widgets/app_card.dart';
 import '../../shared/widgets/login_required_card.dart';
@@ -71,10 +72,12 @@ class _MaterialsScreenState extends State<MaterialsScreen> {
     _examMode = widget.initialExamMode;
     _future = _load();
     _downloadsLoadFuture = _loadDownloadedMaterials();
+    MaterialDownloadRuntime.instance.addListener(_onDownloadRuntimeChanged);
   }
 
   @override
   void dispose() {
+    MaterialDownloadRuntime.instance.removeListener(_onDownloadRuntimeChanged);
     _searchController.dispose();
     _searchFocusNode.dispose();
     super.dispose();
@@ -141,10 +144,54 @@ class _MaterialsScreenState extends State<MaterialsScreen> {
             _downloadPhases[item.materialId] = DownloadActionPhase.view;
           }
         }
+        for (final task in MaterialDownloadRuntime.instance.tasksForOwner(ownerKey)) {
+          _downloadingIds.add(task.materialId);
+          _downloadPhases[task.materialId] = DownloadActionPhase.downloading;
+          _downloadProgress[task.materialId] = task.progress;
+        }
       });
     } catch (_) {
       // A storage read failure should not block opening online material.
     }
+  }
+
+  void _onDownloadRuntimeChanged() {
+    if (!mounted || _downloadOwnerKey == null) return;
+    final previousActive = _downloadingIds.toSet();
+    final tasks = MaterialDownloadRuntime.instance.tasksForOwner(_downloadOwnerKey!);
+    setState(() {
+      for (final task in tasks) {
+        _downloadingIds.add(task.materialId);
+        _downloadPhases[task.materialId] = DownloadActionPhase.downloading;
+        _downloadProgress[task.materialId] = task.progress;
+      }
+      final activeIds = tasks.map((task) => task.materialId).toSet();
+      for (final id in _downloadingIds.toList()) {
+        if (!activeIds.contains(id) && !MaterialDownloadRuntime.instance.isActive(id)) {
+          _downloadingIds.remove(id);
+          _downloadProgress.remove(id);
+          _downloadPhases[id] = _downloadedMaterials.containsKey(id)
+              ? DownloadActionPhase.view
+              : DownloadActionPhase.idle;
+        }
+      }
+    });
+    final currentActive = tasks.map((task) => task.materialId).toSet();
+    final finished = previousActive.difference(currentActive);
+    if (finished.isNotEmpty) {
+      _downloadsLoadFuture = _loadDownloadedMaterials();
+    }
+  }
+
+  Future<void> _toggleDownloadPause(String materialId) async {
+    await MaterialDownloadRuntime.instance.togglePause(materialId);
+    if (!mounted) return;
+    final paused = MaterialDownloadRuntime.instance.isPaused(materialId);
+    AppFeedback.show(
+      context,
+      message: paused ? 'تم إيقاف التنزيل مؤقتًا.' : 'استؤنف التنزيل.',
+      type: AppFeedbackType.info,
+    );
   }
 
   Future<void> _ensureDownloadsLoaded() async {
@@ -254,7 +301,16 @@ class _MaterialsScreenState extends State<MaterialsScreen> {
     if ((material.mimeType ?? '').trim().toLowerCase() != 'application/pdf') return;
 
     try {
-      final downloaded = await _findDownloadedMaterial(material.id);
+      if (MaterialDownloadRuntime.instance.isActive(material.id) &&
+          !MaterialDownloadRuntime.instance.isPaused(material.id)) {
+        AppFeedback.show(context, message: 'هذا الملف قيد التنزيل. أوقف التنزيل مؤقتًا قبل فتح نسخة الخادم.', type: AppFeedbackType.warning);
+        return;
+      }
+      // When an existing transfer is paused, open the server copy rather than
+      // a stale/partial local copy. A complete download is not an active task.
+      final pausedTransfer = MaterialDownloadRuntime.instance.isActive(material.id) &&
+          MaterialDownloadRuntime.instance.isPaused(material.id);
+      final downloaded = pausedTransfer ? null : await _findDownloadedMaterial(material.id);
       if (!allowOutdatedLocalCopy && _isMaterialUpdateAvailable(material, downloaded)) {
         await _downloadMaterial(material, openWhenAlreadyDownloaded: false);
         if (!mounted) return;
@@ -605,6 +661,13 @@ class _MaterialsScreenState extends State<MaterialsScreen> {
     try {
       final ownerKey = await _currentOwnerKey();
       startedOwnerKey = ownerKey;
+      MaterialDownloadRuntime.instance.start(
+        materialId: material.id,
+        title: material.name,
+        ownerKey: ownerKey,
+        totalBytes: material.size,
+        progress: 0,
+      );
       final token = await AppDependencies.instance.authStorage.accessToken;
       if (token == null || token.isEmpty) throw Exception(l10n.t('loginToOpenMaterial'));
       if ((material.mimeType ?? '').toLowerCase() != 'application/pdf') {
@@ -643,9 +706,10 @@ class _MaterialsScreenState extends State<MaterialsScreen> {
         partialMetadata = null;
       }
       var offset = await partialFile.exists() ? await partialFile.length() : 0;
-      if (offset > 0 && mounted && material.size != null && material.size! > 0) {
-        setState(() => _downloadProgress[material.id] =
-            (offset / material.size!).clamp(0.0, 1.0).toDouble());
+      if (offset > 0 && material.size != null && material.size! > 0) {
+        final ratio = (offset / material.size!).clamp(0.0, 1.0).toDouble();
+        MaterialDownloadRuntime.instance.update(material.id, progress: ratio, totalBytes: material.size);
+        if (mounted) setState(() => _downloadProgress[material.id] = ratio);
       }
 
       final uri = Uri.parse(
@@ -742,17 +806,21 @@ class _MaterialsScreenState extends State<MaterialsScreen> {
       var receivedThisRequest = 0;
       var lastShownPercent = -1;
       try {
-        await for (final chunk in response.stream.timeout(const Duration(minutes: 3))) {
+        await for (final chunk in response.stream) {
+          await MaterialDownloadRuntime.instance.waitUntilResumed(material.id);
           await output.writeFrom(chunk);
           receivedThisRequest += chunk.length;
           final currentBytes = offset + receivedThisRequest;
           final totalBytes = expectedTotal ?? material.size;
-          if (mounted && totalBytes != null && totalBytes > 0) {
+          if (totalBytes != null && totalBytes > 0) {
             final ratio = (currentBytes / totalBytes).clamp(0.0, 1.0).toDouble();
             final shownPercent = (ratio * 100).round();
             if (shownPercent != lastShownPercent) {
               lastShownPercent = shownPercent;
-              setState(() => _downloadProgress[material.id] = ratio);
+              // Runtime progress survives page navigation; only widget-local
+              // rendering is conditional on this MaterialsScreen still mounted.
+              MaterialDownloadRuntime.instance.update(material.id, progress: ratio, totalBytes: totalBytes);
+              if (mounted) setState(() => _downloadProgress[material.id] = ratio);
             }
           } else if (mounted && _downloadProgress[material.id] != null) {
             setState(() => _downloadProgress[material.id] = null);
@@ -787,6 +855,7 @@ class _MaterialsScreenState extends State<MaterialsScreen> {
         sourceSizeBytes: material.size,
         exportToPublicDownloads: await DownloadPreferences.exportToPublicDownloads,
       );
+      MaterialDownloadRuntime.instance.finish(material.id);
       if (!mounted) return;
       final activeOwnerKey = await _currentOwnerKey();
       if (activeOwnerKey != ownerKey) {
@@ -806,6 +875,7 @@ class _MaterialsScreenState extends State<MaterialsScreen> {
         if (mounted) AppFeedback.show(context, message: message, type: AppFeedbackType.success);
       }
     } catch (e) {
+      MaterialDownloadRuntime.instance.finish(material.id);
       if (!mounted) return;
       var ownerStillActive = true;
       try {
@@ -831,6 +901,7 @@ class _MaterialsScreenState extends State<MaterialsScreen> {
         AppFeedback.show(context, message: message, type: AppFeedbackType.error);
       }
     } finally {
+      MaterialDownloadRuntime.instance.finish(material.id);
       client.close();
       if (mounted) {
         setState(() {
@@ -1208,6 +1279,8 @@ class _MaterialsScreenState extends State<MaterialsScreen> {
                               onView: () => _examMode ? _openExam(material) : _openMaterial(material),
                               downloadPhase: _materialDownloadPhase(material),
                               downloadProgress: _downloadProgress[material.id],
+                              downloadPaused: MaterialDownloadRuntime.instance.isPaused(material.id),
+                              onProgressTap: MaterialDownloadRuntime.instance.isActive(material.id) ? () => _toggleDownloadPause(material.id) : null,
                               onSuccessAnimationComplete: () => _finishSuccessAnimation(material.id),
                             ),
                         ],

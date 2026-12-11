@@ -34,7 +34,7 @@ class ProgressSnapshot {
 }
 
 class ProgressUpdate {
-  const ProgressUpdate({required this.percent, required this.completed, required this.activeSeconds, required this.accepted, this.pageNumber = 0, this.pageCount = 0, this.xpAwarded = 0});
+  const ProgressUpdate({required this.percent, required this.completed, required this.activeSeconds, required this.accepted, this.pageNumber = 0, this.pageCount = 0, this.xpAwarded = 0, this.newlyAwardedBadges = const []});
   final int percent;
   final bool completed;
   final int activeSeconds;
@@ -42,6 +42,7 @@ class ProgressUpdate {
   final int pageNumber;
   final int pageCount;
   final int xpAwarded;
+  final List<String> newlyAwardedBadges;
 
   factory ProgressUpdate.fromJson(Map<String, dynamic> json) => ProgressUpdate(
     percent: RepositoryParser.integer(json['progressPercent']),
@@ -51,5 +52,8 @@ class ProgressUpdate {
     pageNumber: RepositoryParser.integer(json['pageNumber']),
     pageCount: RepositoryParser.integer(json['pageCount']),
     xpAwarded: RepositoryParser.integer(json['xpAwarded']),
+    newlyAwardedBadges: json['newlyAwardedBadges'] is List
+        ? (json['newlyAwardedBadges'] as List).map((value) => value.toString()).toList(growable: false)
+        : const [],
   );
 }

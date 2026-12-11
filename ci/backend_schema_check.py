@@ -28,6 +28,7 @@ required_tables = {
     "notification_dispatch_queue", "comments", "comment_replies", "reactions",
     "comment_reactions", "market_items", "material_progress", "material_progress_events",
     "xp_events", "student_stats", "badges", "student_badges", "eino_memories",
+    "student_chat_report_notifications",
 }
 tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
 missing = sorted(required_tables - tables)
@@ -44,6 +45,7 @@ required_indexes = {
     "idx_subjects_department_semester_active",
     "idx_schedules_department_semester_active_time",
     "idx_notification_targets_student_read",
+    "idx_student_chat_report_notifications_moderator",
 }
 indexes = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='index'")}
 missing_indexes = sorted(required_indexes - indexes)
@@ -77,7 +79,10 @@ checks = {
     "external timeout helper": "async function fetchWithTimeout",
     "atomic student auth lock": "failed_login_attempts = failed_login_attempts + 1",
     "atomic staff auth lock": "UPDATE staff_users\n      SET failed_login_attempts = failed_login_attempts + 1",
-    "set based notification read": "UPDATE notification_targets\n     SET read_at = COALESCE(read_at, ?)",
+    "set based notification read": "UPDATE notification_targets SET read_at = COALESCE(read_at, ?)",
+    "student chat report moderator notifications": "INSERT OR IGNORE INTO student_chat_report_notifications",
+    "student chat report notification read": "UPDATE student_chat_report_notifications SET read_at = COALESCE(read_at, CURRENT_TIMESTAMP)",
+    "PDF-only academic list": "lower(trim(COALESCE(m.mime_type, ''))) = 'application/pdf'",
 }
 for name, needle in checks.items():
     if needle not in INDEX_JS:

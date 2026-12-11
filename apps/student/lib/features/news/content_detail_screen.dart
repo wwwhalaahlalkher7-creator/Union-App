@@ -7,10 +7,12 @@ import '../../data/models/comment_item.dart';
 import '../../data/models/content_item.dart';
 import '../../core/di/app_dependencies.dart';
 import '../../shared/widgets/action_feedback.dart';
+import '../../shared/widgets/like_action_icon.dart';
 import '../../shared/widgets/app_feedback.dart';
 import '../../shared/widgets/app_state_view.dart';
 import '../../shared/widgets/app_network_image.dart';
 import 'media_hero.dart';
+import 'media_category_style.dart';
 
 part 'content_detail_widgets.dart';
 part 'content_comments_sheet.dart';
@@ -184,6 +186,17 @@ class _ContentDetailScreenState extends State<ContentDetailScreen> {
                     Text('${l10n.t('eventEnd')}: ${item.endAt != null ? _date(item.endAt) : l10n.t('eventEndNotSet')}', style: TextStyle(fontSize: 10, color: cs.onSurfaceVariant)),
                   ] else
                     Text(_date(item.eventAt ?? item.createdAt), style: TextStyle(fontSize: 9.5, color: cs.onSurfaceVariant)),
+                  if (item.category?.trim().isNotEmpty == true) ...[
+                    const SizedBox(height: 7),
+                    Align(
+                      alignment: AlignmentDirectional.centerStart,
+                      child: MediaCategoryChip(
+                        type: widget.type,
+                        category: item.category,
+                        fallback: label,
+                      ),
+                    ),
+                  ],
                   if (item.location?.trim().isNotEmpty == true) ...[
                     const SizedBox(height: 5),
                     Text(item.location!, style: TextStyle(fontSize: 10.5, color: cs.onSurfaceVariant)),
@@ -213,10 +226,13 @@ class _ContentDetailScreenState extends State<ContentDetailScreen> {
                     spacing: 8,
                     runSpacing: 8,
                     children: [
-                      FilledButton.icon(
+                      FilledButton(
                         onPressed: _busy ? null : _like,
-                        icon: Icon(_liked ? Icons.thumb_up_rounded : Icons.thumb_up_alt_outlined, size: 16),
-                        label: Text('${_liked ? l10n.t('liked') : l10n.t('like')} $_likeCount'),
+                        child: Row(mainAxisSize: MainAxisSize.min, children: [
+                          LikeActionIcon(isLiked: _liked, onPressed: null, size: 16, color: cs.onPrimary),
+                          const SizedBox(width: 4),
+                          Text('${_liked ? l10n.t('liked') : l10n.t('like')} $_likeCount'),
+                        ]),
                       ),
                       OutlinedButton.icon(
                         onPressed: () => _openComments(context, item),

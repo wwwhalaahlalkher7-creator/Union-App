@@ -26,6 +26,9 @@ allow = {
     # Connection status follows the OS brightness, with fixed accessible colors
     # independent of the app's selected accent color.
     Path('apps/student/lib/shared/widgets/offline_banner.dart'),
+    # Media taxonomy chips use fixed category colors so each content category
+    # remains visually identifiable across accent palettes and theme changes.
+    Path('apps/student/lib/features/news/media_category_style.dart'),
 }
 hex_re = re.compile(r'\b(?:const\s+)?Color\(0x[0-9A-Fa-f]{8}\)')
 violations = []

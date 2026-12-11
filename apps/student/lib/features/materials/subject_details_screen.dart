@@ -231,7 +231,6 @@ class _SubjectDetailsScreenState extends State<SubjectDetailsScreen> {
           final avgProgress = data.progress.isEmpty
               ? 0
               : (data.progress.fold<int>(0, (sum, item) => sum + item.percent) / data.progress.length).round();
-          final code = (data.subject['code'] ?? (data.materials.isEmpty ? null : data.materials.first.subjectCode) ?? '').toString();
           final subjectSavedFiles = data.downloadedFiles
               .where((item) => data.materials.any((material) => material.id == item.materialId) ||
                   data.exams.any((exam) => exam.id == item.materialId))
@@ -246,10 +245,6 @@ class _SubjectDetailsScreenState extends State<SubjectDetailsScreen> {
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       Text(subjectName, textAlign: TextAlign.end, style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w900)),
-                      if (code.isNotEmpty) ...[
-                        const SizedBox(height: 4),
-                        Text(code, textAlign: TextAlign.end, style: TextStyle(color: context.colors.onSurfaceVariant)),
-                      ],
                       const SizedBox(height: 14),
                       Wrap(
                         alignment: WrapAlignment.spaceBetween,

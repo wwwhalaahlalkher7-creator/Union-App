@@ -35,31 +35,6 @@ void main() {
       );
     });
 
-    test('API weekday values map to the expected calendar dates', () {
-      const sundayLecture = ScheduleItem(
-        id: 'sun',
-        departmentId: 'dept',
-        semesterId: 'semester',
-        dayOfWeek: 0,
-        startTime: '09:00',
-        endTime: '10:00',
-        subjectName: 'Sunday class',
-      );
-      const saturdayLecture = ScheduleItem(
-        id: 'sat',
-        departmentId: 'dept',
-        semesterId: 'semester',
-        dayOfWeek: 6,
-        startTime: '10:00',
-        endTime: '11:00',
-        subjectName: 'Saturday class',
-      );
-
-      expect(ScheduleCalendar.hasLectures(DateTime(2026, 12, 13), [sundayLecture]), isTrue);
-      expect(ScheduleCalendar.hasLectures(DateTime(2026, 12, 12), [saturdayLecture]), isTrue);
-      expect(ScheduleCalendar.hasLectures(DateTime(2026, 12, 12), [sundayLecture]), isFalse);
-    });
-
     test('selected-date lectures are sorted by clock time numerically', () {
       const nine = ScheduleItem(
         id: 'nine', departmentId: 'd', semesterId: 's', dayOfWeek: 1,

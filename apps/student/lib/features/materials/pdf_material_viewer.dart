@@ -222,10 +222,8 @@ class _PdfMaterialViewerScreenState extends State<PdfMaterialViewerScreen> {
 
   void _startProgressTracking() {
     _progressTimer?.cancel();
-    // The first progress/XP update is intentionally delayed until about one
-    // minute of verified time in the material. After that, the current page is
-    // periodically reported so the backend can accumulate active time and
-    // award XP only for newly reached pages.
+    // Progress and XP follow the highest PDF page actually reached. Reading
+    // duration is not part of completion or XP eligibility.
     _progressTimer = Timer.periodic(const Duration(seconds: 15), (_) {
       if (!mounted || _pageCount <= 0) return;
       _sendPageProgress();
@@ -253,13 +251,36 @@ class _PdfMaterialViewerScreenState extends State<PdfMaterialViewerScreen> {
         return;
       }
       final percent = (((_currentPage / _pageCount) * 100).round()).clamp(0, 100).toInt();
-      await AppDependencies.instance.progress.record(
+      final update = await AppDependencies.instance.progress.record(
         materialId: widget.materialId,
         eventType: percent >= 100 ? 'complete' : 'progress',
         progressPercent: percent,
         pageNumber: _currentPage,
         pageCount: _pageCount,
       );
+      if (update.newlyAwardedBadges.isNotEmpty && mounted) {
+        try {
+          final snapshot = await AppDependencies.instance.badges.getBadges();
+          final language = AppLocalizations.of(context).locale.languageCode;
+          final names = <String>[];
+          for (final id in update.newlyAwardedBadges) {
+            final badge = snapshot.badges.where((item) => item.id == id).firstOrNull;
+            if (badge == null) continue;
+            final name = badge.localizedName(language).trim();
+            if (name.isNotEmpty && !names.contains(name)) names.add(name);
+          }
+          if (mounted && names.isNotEmpty) {
+            final label = names.length == 1 ? 'شارة جديدة: ' : 'شارات جديدة: ';
+            AppFeedback.showBadge(
+              context,
+              message: '$label${names.join('، ')}',
+              icon: Icons.workspace_premium_rounded,
+            );
+          }
+        } catch (_) {
+          // Badge toast is supplementary; progress and XP remain saved.
+        }
+      }
     } catch (_) {
       // Progress is auxiliary; a temporary network failure must never close the PDF.
     }
@@ -381,4 +402,3 @@ class _PdfMaterialViewerScreenState extends State<PdfMaterialViewerScreen> {
   }
 
 }
-

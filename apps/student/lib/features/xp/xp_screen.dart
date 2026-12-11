@@ -130,8 +130,6 @@ class _XpScreenState extends State<XpScreen> {
           ),
           children: [
             _XpHero(snapshot: data, progress: progress),
-            const SizedBox(height: DesignTokens.space16),
-            _NextMilestone(snapshot: data),
             const SizedBox(height: DesignTokens.space24),
             _BadgeCollection(
               snapshot: _badgeSnapshot,
@@ -170,8 +168,6 @@ class _XpHero extends StatelessWidget {
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final l10n = AppLocalizations.of(context);
-    final remaining = (snapshot.nextLevelXp - snapshot.levelXp).clamp(0, snapshot.nextLevelXp);
-
     return AppCard(
       padding: const EdgeInsets.all(DesignTokens.space20),
       borderColor: cs.primary.withValues(alpha: .25),
@@ -221,12 +217,6 @@ class _XpHero extends StatelessWidget {
                       ),
               ),
             ],
-          ),
-          const SizedBox(height: 18),
-          _XpProgressBar(
-            progress: progress,
-            targetLabel: '${snapshot.nextLevelXp} XP',
-            remainingLabel: l10n.t('xpRemaining', {'value': '$remaining'}),
           ),
         ],
       ),
@@ -545,62 +535,6 @@ class _BadgeCategoryCard extends StatelessWidget {
               remainingLabel: l10n.t('badgeRemaining', {'value': '${category.remaining}'}),
             ),
           ],
-        ],
-      ),
-    );
-  }
-}
-
-class _NextMilestone extends StatelessWidget {
-  const _NextMilestone({required this.snapshot});
-  final XpSnapshot snapshot;
-
-  @override
-  Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    final l10n = AppLocalizations.of(context);
-    final remaining = (snapshot.nextLevelXp - snapshot.levelXp).clamp(0, snapshot.nextLevelXp);
-    final progress = snapshot.nextLevelXp <= 0
-        ? 0.0
-        : (snapshot.levelXp / snapshot.nextLevelXp).clamp(0.0, 1.0).toDouble();
-    final isComplete = remaining == 0;
-
-    return AppCard(
-      padding: const EdgeInsets.all(DesignTokens.space16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
-            children: [
-              Container(
-                width: 44,
-                height: 44,
-                decoration: BoxDecoration(
-                  color: cs.secondaryContainer,
-                  shape: BoxShape.circle,
-                ),
-                child: Icon(
-                  isComplete ? Icons.check_rounded : Icons.flag_rounded,
-                  color: cs.onSecondaryContainer,
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Text(
-                  isComplete ? l10n.t('levelReady') : l10n.t('nextLevelGoal'),
-                  style: const TextStyle(fontWeight: FontWeight.w900),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          _XpProgressBar(
-            progress: progress,
-            targetLabel: '${snapshot.nextLevelXp} XP',
-            remainingLabel: isComplete
-                ? l10n.t('levelReadySubtitle')
-                : l10n.t('xpRemaining', {'value': '$remaining'}),
-          ),
         ],
       ),
     );

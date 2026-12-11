@@ -12,6 +12,8 @@ class _MaterialRow extends StatelessWidget {
     required this.onView,
     required this.downloadPhase,
     required this.downloadProgress,
+    this.downloadPaused = false,
+    this.onProgressTap,
     required this.onSuccessAnimationComplete,
   });
 
@@ -25,6 +27,8 @@ class _MaterialRow extends StatelessWidget {
   final VoidCallback onView;
   final DownloadActionPhase downloadPhase;
   final double? downloadProgress;
+  final bool downloadPaused;
+  final VoidCallback? onProgressTap;
   final VoidCallback onSuccessAnimationComplete;
 
   @override
@@ -117,20 +121,31 @@ class _MaterialRow extends StatelessWidget {
                 Row(
                   children: [
                     Expanded(
-                      child: ClipRRect(
-                        borderRadius: BorderRadius.circular(99),
-                        child: TweenAnimationBuilder<double>(
-                          tween: Tween(begin: 0, end: percent / 100),
-                          duration: const Duration(milliseconds: 420),
-                          curve: Curves.easeOutCubic,
-                          builder: (context, value, _) => LinearProgressIndicator(
-                            value: value,
-                            minHeight: 5,
-                            backgroundColor: cs.surfaceContainerHighest,
+                      child: GestureDetector(
+                        onTap: onProgressTap,
+                        child: Tooltip(
+                          message: downloadPaused ? 'استئناف التنزيل' : 'إيقاف التنزيل مؤقتًا',
+                          child: ClipRRect(
+                            borderRadius: BorderRadius.circular(99),
+                            child: TweenAnimationBuilder<double>(
+                              tween: Tween(begin: 0, end: percent / 100),
+                              duration: const Duration(milliseconds: 420),
+                              curve: Curves.easeOutCubic,
+                              builder: (context, value, _) => LinearProgressIndicator(
+                                value: downloadProgress ?? value,
+                                minHeight: 7,
+                                backgroundColor: cs.surfaceContainerHighest,
+                                color: downloadPaused ? cs.tertiary : cs.primary,
+                              ),
+                            ),
                           ),
                         ),
                       ),
                     ),
+                    if (onProgressTap != null) ...[
+                      const SizedBox(width: 6),
+                      Icon(downloadPaused ? Icons.play_circle_outline_rounded : Icons.pause_circle_outline_rounded, size: 17, color: cs.primary),
+                    ],
                     const SizedBox(width: 8),
                     TweenAnimationBuilder<double>(
                       tween: Tween(begin: 0, end: percent.toDouble()),

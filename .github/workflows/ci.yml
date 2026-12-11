@@ -152,6 +152,7 @@ jobs:
               ci/flutter_secure_storage_check.py|\
               ci/offline_cache_check.py|\
               ci/material_downloads_check.py|\
+              ci/release_211_check.py|\
               ci/academic_experience_check.py|\
               ci/color_theme_check.py|\
               ci/release_check.py|\
@@ -301,6 +302,7 @@ jobs:
           python3 ci/flutter_secure_storage_check.py
           python3 ci/offline_cache_check.py
           python3 ci/material_downloads_check.py
+          python3 ci/release_211_check.py
           python3 ci/academic_experience_check.py
           python3 ci/color_theme_check.py
           python3 ci/version_consistency_check.py
@@ -438,6 +440,7 @@ jobs:
         working-directory: .
         run: |
           python3 ci/backend_schema_check.py
+          node --test services/api/test/*.test.mjs
           python3 ci/push_dispatch_check.py
           python3 ci/backend_schema_audit.py
           python3 ci/backend_api_integrity_check.py

@@ -62,7 +62,6 @@ class _ContentCommentsSheetState extends State<ContentCommentsSheet> {
           _replyingTo = null;
         });
         widget.onCommentCountChanged?.call(_commentCount);
-        ActionFeedback.show(context, type: target == null ? ActionFeedbackType.comment : ActionFeedbackType.reply);
       }
       if (target == null) {
         _load();
@@ -94,13 +93,11 @@ class _ContentCommentsSheetState extends State<ContentCommentsSheet> {
         await repo.unreactComment(comment.id);
         if (mounted) {
           _replaceComment(comment.copyWith(liked: false, reactionCount: comment.reactionCount > 0 ? comment.reactionCount - 1 : 0));
-          ActionFeedback.show(context, type: ActionFeedbackType.unlike);
         }
       } else {
         await repo.reactComment(comment.id, 'like');
         if (mounted) {
           _replaceComment(comment.copyWith(liked: true, reactionCount: comment.reactionCount + 1));
-          ActionFeedback.show(context, type: ActionFeedbackType.like);
         }
       }
     } catch (e) {

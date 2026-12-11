@@ -4,18 +4,26 @@ class EngineeringCalculations {
   const EngineeringCalculations._();
 
   static double resistanceFromVoltageCurrent(double voltage, double current) {
+    if (!voltage.isFinite || !current.isFinite) {
+      throw ArgumentError('Voltage and current must be finite numbers.');
+    }
     if (current == 0) {
       throw ArgumentError.value(current, 'current', 'Current cannot be zero.');
     }
-    return voltage / current;
+    return _finiteResult(voltage / current, 'Resistance');
   }
 
-  static double electricalPower(double voltage, double current) => voltage * current;
+  static double electricalPower(double voltage, double current) {
+    if (!voltage.isFinite || !current.isFinite) {
+      throw ArgumentError('Voltage and current must be finite numbers.');
+    }
+    return _finiteResult(voltage * current, 'Electrical power');
+  }
 
   static double seriesResistance(double first, double second) {
     _nonNegative(first, 'first');
     _nonNegative(second, 'second');
-    return first + second;
+    return _finiteResult(first + second, 'Series resistance');
   }
 
   static double parallelResistance(double first, double second) {
@@ -25,41 +33,50 @@ class EngineeringCalculations {
     if (sum == 0) {
       throw ArgumentError('Parallel resistance is undefined when both resistances are zero.');
     }
-    return first * second / sum;
+    return _finiteResult(first * second / sum, 'Parallel resistance');
   }
 
   static double concreteVolume(double length, double width, double height) {
     _nonNegative(length, 'length');
     _nonNegative(width, 'width');
     _nonNegative(height, 'height');
-    return length * width * height;
+    return _finiteResult(length * width * height, 'Concrete volume');
   }
 
   static ({double area, double perimeter}) rectangle(double length, double width) {
     _nonNegative(length, 'length');
     _nonNegative(width, 'width');
-    return (area: length * width, perimeter: 2 * (length + width));
+    return (
+      area: _finiteResult(length * width, 'Area'),
+      perimeter: _finiteResult(2 * (length + width), 'Perimeter'),
+    );
   }
 
   static double slopePercent(double rise, double horizontalDistance) {
-    if (horizontalDistance == 0) {
+    if (!rise.isFinite || !horizontalDistance.isFinite) {
+      throw ArgumentError('Slope dimensions must be finite numbers.');
+    }
+    if (horizontalDistance <= 0) {
       throw ArgumentError.value(horizontalDistance, 'horizontalDistance', 'Distance cannot be zero.');
     }
-    return rise / horizontalDistance * 100;
+    return _finiteResult(rise / horizontalDistance * 100, 'Slope');
   }
 
   static double scaledLength(double drawingLength, double scaleDenominator) {
-    if (scaleDenominator <= 0) {
+    _nonNegative(drawingLength, 'drawingLength');
+    if (scaleDenominator <= 0 || !scaleDenominator.isFinite) {
       throw ArgumentError.value(scaleDenominator, 'scaleDenominator', 'Scale denominator must be positive.');
     }
-    return drawingLength * scaleDenominator;
+    return _finiteResult(drawingLength * scaleDenominator, 'Scaled length');
   }
 
   static double aspectRatio(double width, double height) {
+    _nonNegative(width, 'width');
+    _nonNegative(height, 'height');
     if (height == 0) {
       throw ArgumentError.value(height, 'height', 'Height cannot be zero.');
     }
-    return width / height;
+    return _finiteResult(width / height, 'Aspect ratio');
   }
 
   static double convertStress(double value, String from, String to) {
@@ -78,6 +95,7 @@ class EngineeringCalculations {
   }
 
   static double convertDataSize(double value, String from, String to) {
+    _nonNegative(value, 'value');
     // Decimal units (KB = 1000 bytes), matching SI storage-unit notation.
     const factors = <String, double>{'bit': 1, 'B': 8, 'KB': 8000, 'MB': 8000000, 'GB': 8000000000};
     return _convert(value, from, to, factors);
@@ -89,7 +107,15 @@ class EngineeringCalculations {
     if (source == null || target == null) {
       throw ArgumentError('Unsupported unit conversion: $from to $to.');
     }
-    return value * source / target;
+    if (!value.isFinite) throw ArgumentError.value(value, 'value', 'Value must be finite.');
+    return _finiteResult(value * source / target, 'Converted value');
+  }
+
+  static double _finiteResult(double value, String name) {
+    if (!value.isFinite) {
+      throw ArgumentError.value(value, name, 'Calculation result is outside the supported numeric range.');
+    }
+    return value;
   }
 
   static void _nonNegative(double value, String name) {

@@ -194,7 +194,6 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
                   visibleMonth: _visibleMonth,
                   selectedDate: _selectedDate,
                   today: ScheduleCalendar.dateOnly(DateTime.now()),
-                  items: data.items,
                   onSelected: _selectDate,
                 ),
               ],
@@ -382,7 +381,6 @@ class _MonthGrid extends StatelessWidget {
     required this.visibleMonth,
     required this.selectedDate,
     required this.today,
-    required this.items,
     required this.onSelected,
   });
 
@@ -390,7 +388,6 @@ class _MonthGrid extends StatelessWidget {
   final DateTime visibleMonth;
   final DateTime selectedDate;
   final DateTime today;
-  final List<ScheduleItem> items;
   final ValueChanged<DateTime> onSelected;
 
   @override
@@ -439,7 +436,6 @@ class _MonthGrid extends StatelessWidget {
               final inMonth = date.month == visibleMonth.month && date.year == visibleMonth.year;
               final selected = ScheduleCalendar.sameDay(date, selectedDate);
               final isToday = ScheduleCalendar.sameDay(date, today);
-              final hasLectures = ScheduleCalendar.hasLectures(date, items);
               final textColor = selected
                   ? context.colors.onPrimary
                   : inMonth
@@ -461,33 +457,14 @@ class _MonthGrid extends StatelessWidget {
                             ? Border.all(color: context.colors.primary, width: 1.2)
                             : null,
                       ),
-                      child: Stack(
-                        alignment: Alignment.center,
-                        children: [
-                          Padding(
-                            padding: const EdgeInsets.only(bottom: 5),
-                            child: Text(
-                              '${date.day}',
-                              style: TextStyle(
-                                color: textColor,
-                                fontSize: 11,
-                                fontWeight: selected || isToday ? FontWeight.w900 : FontWeight.w600,
-                              ),
-                            ),
-                          ),
-                          if (hasLectures)
-                            Positioned(
-                              bottom: 4,
-                              child: Container(
-                                width: 3.5,
-                                height: 3.5,
-                                decoration: BoxDecoration(
-                                  color: selected ? context.colors.onPrimary : context.colors.primary,
-                                  shape: BoxShape.circle,
-                                ),
-                              ),
-                            ),
-                        ],
+                      alignment: Alignment.center,
+                      child: Text(
+                        '${date.day}',
+                        style: TextStyle(
+                          color: textColor,
+                          fontSize: 11,
+                          fontWeight: selected || isToday ? FontWeight.w900 : FontWeight.w600,
+                        ),
                       ),
                     ),
                   ),
@@ -547,7 +524,6 @@ class _Lecture extends StatelessWidget {
     final l10n = AppLocalizations.of(context);
     final isRtl = l10n.locale.languageCode == 'ar';
     final details = <String>[
-      if (item.subjectCode?.trim().isNotEmpty == true) item.subjectCode!.trim(),
       if (item.room?.trim().isNotEmpty == true) '${l10n.t('room')} ${item.room!.trim()}',
       if (item.lecturer?.trim().isNotEmpty == true) item.lecturer!.trim(),
     ];

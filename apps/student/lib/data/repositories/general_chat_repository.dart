@@ -5,8 +5,11 @@ class GeneralChatRepository {
   GeneralChatRepository(this._client);
   final ApiClient _client;
 
-  Future<List<Map<String, dynamic>>> messages({int limit = 50}) async {
-    final response = await _client.getJson('/api/v1/chat/messages', query: {'limit': '$limit'}, forceRefresh: true);
+  Future<List<Map<String, dynamic>>> messages({int limit = 50, String? aroundMessageId}) async {
+    final response = await _client.getJson('/api/v1/chat/messages', query: {
+      'limit': '$limit',
+      if (aroundMessageId != null && aroundMessageId.isNotEmpty) 'around': aroundMessageId,
+    }, forceRefresh: true);
     return RepositoryParser.maps(response);
   }
 

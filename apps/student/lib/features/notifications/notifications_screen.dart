@@ -70,6 +70,10 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
 
 
   void _openNotification(NotificationItem item) {
+    if ((item.contentType == 'chat_message' || item.category == 'chat_report') && (item.contentId?.isNotEmpty ?? false)) {
+      context.push('/general-chat?messageId=${Uri.encodeComponent(item.contentId!)}');
+      return;
+    }
     if (item.contentType == 'achievement' && (item.contentId?.isNotEmpty ?? false)) {
       context.push('/media/detail?type=achievement&id=${Uri.encodeComponent(item.contentId!)}');
       return;
@@ -241,6 +245,13 @@ class _NotificationCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
+    final l10n = AppLocalizations.of(context);
+    final title = item.category == 'chat_report'
+        ? l10n.t('chatReportNotificationTitle')
+        : item.title;
+    final body = item.category == 'chat_report'
+        ? l10n.t('chatReportNotificationBody')
+        : item.body;
     return AppCard(
       padding: const EdgeInsets.all(13.8),
       child: Row(
@@ -254,8 +265,8 @@ class _NotificationCard extends StatelessWidget {
               borderRadius: BorderRadius.circular(12.6),
             ),
             child: Icon(
-              item.category == 'schedule' ? Icons.calendar_month_rounded : item.category == 'material' ? Icons.menu_book_rounded : item.category == 'achievement' ? Icons.emoji_events_rounded : (item.isRead ? Icons.notifications_none_rounded : Icons.campaign_rounded),
-              color: item.category == 'schedule' ? cs.primary : item.category == 'material' ? cs.tertiary : item.category == 'achievement' ? cs.secondary : cs.onSurfaceVariant,
+              item.category == 'chat_report' ? Icons.flag_rounded : item.category == 'schedule' ? Icons.calendar_month_rounded : item.category == 'material' ? Icons.menu_book_rounded : item.category == 'achievement' ? Icons.emoji_events_rounded : (item.isRead ? Icons.notifications_none_rounded : Icons.campaign_rounded),
+              color: item.category == 'chat_report' ? cs.error : item.category == 'schedule' ? cs.primary : item.category == 'material' ? cs.tertiary : item.category == 'achievement' ? cs.secondary : cs.onSurfaceVariant,
             ),
           ),
           const SizedBox(width: 12),
@@ -265,11 +276,11 @@ class _NotificationCard extends StatelessWidget {
               children: [
                 Row(
                   children: [
-                    Expanded(child: Text(item.title, style: const TextStyle(fontWeight: FontWeight.w700))),
+                    Expanded(child: Text(title, style: const TextStyle(fontWeight: FontWeight.w700))),
                   ],
                 ),
                 const SizedBox(height: 6),
-                Text(item.body, maxLines: 4, overflow: TextOverflow.ellipsis, style: Theme.of(context).textTheme.bodyMedium),
+                Text(body, maxLines: 4, overflow: TextOverflow.ellipsis, style: Theme.of(context).textTheme.bodyMedium),
                 if (item.publishAt?.isNotEmpty == true) ...[
                   const SizedBox(height: 7),
                   Text('النشر: ${_formatDateTime(item.publishAt!)}', style: Theme.of(context).textTheme.bodySmall),

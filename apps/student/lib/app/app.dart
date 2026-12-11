@@ -1,4 +1,8 @@
 import 'dart:async';
+import 'dart:io';
+import 'dart:math' as math;
+import 'dart:typed_data' show ByteData;
+import 'dart:ui' show ImageByteFormat;
 
 import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
@@ -15,6 +19,9 @@ import '../core/update/update_info.dart';
 import '../core/startup_preloader.dart';
 import '../core/notifications/push_notification_service.dart';
 import 'package:url_launcher/url_launcher.dart';
+import 'package:path_provider/path_provider.dart';
+import 'package:sensors_plus/sensors_plus.dart';
+import 'package:flutter/rendering.dart' show RenderRepaintBoundary;
 import 'router.dart';
 
 class TrinexApp extends StatefulWidget {
@@ -36,17 +43,24 @@ class TrinexApp extends StatefulWidget {
 /// Backwards-compatible name for existing tests and integrations.
 typedef LeoAssociationApp = TrinexApp;
 
-class _TrinexAppState extends State<TrinexApp> {
+class _TrinexAppState extends State<TrinexApp> with WidgetsBindingObserver {
   final AppPreferences _preferences = AppPreferences();
   ThemeMode _themeMode = ThemeMode.system;
   Locale? _locale;
   String _accentColorId = 'amber';
   late Future<void> _preferencesFuture;
   late final GoRouter _router;
+  final GlobalKey _appScreenCaptureKey = GlobalKey();
+  StreamSubscription<AccelerometerEvent>? _shakeSubscription;
+  bool _feedbackOpening = false;
+  bool _shakeReady = false;
+  bool _gravityInitialized = false;
+  double _gravityX = 0, _gravityY = 0, _gravityZ = 0;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _preferencesFuture = _bootstrap();
     _router = buildRouter(
       startupFuture: _preferencesFuture,
@@ -66,6 +80,123 @@ class _TrinexAppState extends State<TrinexApp> {
     if (widget.enableStartupUpdateCheck) _checkForUpdate();
   }
 
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && _shakeReady) {
+      _startShakeDetection();
+    } else {
+      _stopShakeDetection();
+    }
+  }
+
+  void _startShakeDetection() {
+    if (!_shakeReady || _shakeSubscription != null) return;
+    _shakeSubscription = accelerometerEventStream(
+      samplingPeriod: const Duration(milliseconds: 90),
+    ).listen(
+      _handleAccelerometerEvent,
+      onError: (_) => _stopShakeDetection(),
+      cancelOnError: true,
+    );
+  }
+
+  void _stopShakeDetection() {
+    final subscription = _shakeSubscription;
+    _shakeSubscription = null;
+    if (subscription != null) unawaited(subscription.cancel());
+  }
+
+  void _handleAccelerometerEvent(AccelerometerEvent event) {
+    if (!mounted || _feedbackOpening) return;
+    if (!_gravityInitialized) {
+      _gravityX = event.x;
+      _gravityY = event.y;
+      _gravityZ = event.z;
+      _gravityInitialized = true;
+      return;
+    }
+    const gravitySmoothing = 0.82;
+    _gravityX = gravitySmoothing * _gravityX + (1 - gravitySmoothing) * event.x;
+    _gravityY = gravitySmoothing * _gravityY + (1 - gravitySmoothing) * event.y;
+    _gravityZ = gravitySmoothing * _gravityZ + (1 - gravitySmoothing) * event.z;
+    final linearMagnitude = math.sqrt(
+      math.pow(event.x - _gravityX, 2) +
+      math.pow(event.y - _gravityY, 2) +
+      math.pow(event.z - _gravityZ, 2),
+    );
+    // No route gate, debounce window, or cooldown: one strong shake is enough.
+    if (linearMagnitude < 20.0) return;
+    _feedbackOpening = true;
+    unawaited(_openFeedbackFromShake());
+  }
+
+  Future<String?> _captureCurrentScreen() async {
+    try {
+      await WidgetsBinding.instance.endOfFrame;
+      final object = _appScreenCaptureKey.currentContext?.findRenderObject();
+      if (object is! RenderRepaintBoundary || !object.attached || !object.hasSize) return null;
+      ByteData? encoded;
+      for (final pixelRatio in const <double>[0.72, 0.58, 0.46, 0.36]) {
+        final image = await object.toImage(pixelRatio: pixelRatio);
+        try {
+          encoded = await image.toByteData(format: ImageByteFormat.png);
+        } finally {
+          image.dispose();
+        }
+        if (encoded != null && encoded.lengthInBytes <= 850 * 1024) break;
+      }
+      if (encoded == null || encoded.lengthInBytes > 850 * 1024) return null;
+      final directory = await getTemporaryDirectory();
+      final cache = Directory('${directory.path}/trinex_feedback_attachments');
+      if (!await cache.exists()) await cache.create(recursive: true);
+      final file = File('${cache.path}/capture-${DateTime.now().millisecondsSinceEpoch}.tmp');
+      await file.writeAsBytes(encoded.buffer.asUint8List(), flush: true);
+      return file.path;
+    } catch (error, stackTrace) {
+      debugPrint('Could not capture shake feedback screenshot: $error\n$stackTrace');
+      return null;
+    }
+  }
+
+  Future<void> _openFeedbackFromShake() async {
+    try {
+      final screenshotPath = await _captureCurrentScreen();
+      if (!mounted) return;
+      await _router.push<void>(
+        '/feedback',
+        extra: <String, Object?>{
+          'openedByShake': true,
+          'initialCategory': 'bug',
+          'attachmentPath': ?screenshotPath,
+        },
+      );
+    } catch (error, stackTrace) {
+      debugPrint('Could not open shake feedback form: $error\n$stackTrace');
+    } finally {
+      _feedbackOpening = false;
+    }
+  }
+
+
+  Future<void> _cleanupAbandonedFeedbackAttachments() async {
+    try {
+      final directory = await getTemporaryDirectory();
+      final cache = Directory('${directory.path}/trinex_feedback_attachments');
+      if (!await cache.exists()) return;
+      await for (final entity in cache.list(followLinks: false)) {
+        if (entity is File) {
+          try {
+            await entity.delete();
+          } catch (_) {
+            // A stale temporary attachment must never block app startup.
+          }
+        }
+      }
+    } catch (_) {
+      // Cache cleanup is best-effort and must not block app startup.
+    }
+  }
+
   void _trackCurrentRoute() {
     final path = _router.routeInformationProvider.value.uri.path;
     unawaited(_preferencesFuture.then((_) async {
@@ -83,6 +214,7 @@ class _TrinexAppState extends State<TrinexApp> {
   }
 
   Future<void> _bootstrap() async {
+    await _runStartupStage('temporary feedback attachment cleanup', _cleanupAbandonedFeedbackAttachments);
     // Run startup stages separately so a device-only failure can be traced to
     // the exact plugin/service instead of being hidden by Future.wait.
     await _runStartupStage('preferences', _loadPreferences);
@@ -98,6 +230,12 @@ class _TrinexAppState extends State<TrinexApp> {
       'dependency container / secure storage',
       AppDependencies.instance.initialize,
     );
+    // Keep shake-to-report active across every router destination, not only
+    // while the student happens to be inside the main ShellRoute.
+    _shakeReady = true;
+    if (WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed) {
+      _startShakeDetection();
+    }
 
     unawaited(
       StartupPreloader(AppDependencies.instance.apiClient)
@@ -254,6 +392,8 @@ class _TrinexAppState extends State<TrinexApp> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _stopShakeDetection();
     _router.routeInformationProvider.removeListener(_trackCurrentRoute);
     AppDependencies.instance.dispose();
     _router.dispose();
@@ -278,7 +418,10 @@ class _TrinexAppState extends State<TrinexApp> {
       builder: (context, child) {
         final appContent = MediaQuery(
           data: MediaQuery.of(context).copyWith(textScaler: TextScaler.noScaling),
-          child: child ?? const SizedBox.shrink(),
+          child: RepaintBoundary(
+            key: _appScreenCaptureKey,
+            child: child ?? const SizedBox.shrink(),
+          ),
         );
         // Keep third-party widgets that still use Flutter's legacy Material
         // library compatible while the dependency ecosystem completes migration.

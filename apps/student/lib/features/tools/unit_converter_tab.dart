@@ -15,12 +15,14 @@ class _UnitConverterTabState extends State<_UnitConverterTab> {
     'Length' => l10n.t('unitLength'),
     'Force' => l10n.t('unitForce'),
     'Pressure / Stress' => l10n.t('unitPressureStress'),
-    'Energy / Power' => l10n.t('unitEnergyPower'),
+    'Energy' => l10n.t('unitEnergy'),
+    'Power' => l10n.t('unitPower'),
     _ => category,
   };
   String _fromUnit = 'm';
   String _toUnit = 'cm';
   double _result = 100.0;
+  bool _inputValid = true;
 
   final Map<String, Map<String, double>> _conversionFactors = {
     'Length': {
@@ -43,14 +45,18 @@ class _UnitConverterTabState extends State<_UnitConverterTab> {
       'bar': 100000.0,
       'psi': 6894.757293168,
     },
-    'Energy / Power': {
+    'Energy': {
       'J': 1.0,
       'kJ': 1000.0,
       'cal': 4.184,
       'kcal': 4184.0,
       'Wh': 3600.0,
       'kWh': 3600000.0,
-      'hp': 745.7,
+    },
+    'Power': {
+      'W': 1.0,
+      'kW': 1000.0,
+      'hp': 745.699871582,
     },
   };
 
@@ -67,14 +73,14 @@ class _UnitConverterTabState extends State<_UnitConverterTab> {
   }
 
   void _recalculate() {
-    final val = double.tryParse(_inputController.text) ?? 0.0;
+    final val = double.tryParse(_inputController.text.trim().replaceAll(',', '.'));
     final factors = _conversionFactors[_category]!;
     final fromFactor = factors[_fromUnit] ?? 1.0;
     final toFactor = factors[_toUnit] ?? 1.0;
-
-    final inBase = val * fromFactor;
+    final converted = val == null ? double.nan : (val * fromFactor) / toFactor;
     setState(() {
-      _result = inBase / toFactor;
+      _inputValid = val != null && val.isFinite && converted.isFinite;
+      _result = _inputValid ? converted : 0.0;
     });
   }
 
@@ -202,13 +208,16 @@ class _UnitConverterTabState extends State<_UnitConverterTab> {
                       ),
                     ),
                     const SizedBox(height: 4),
-                    SelectableText(
-                      '${_result.toStringAsPrecision(6).replaceAll(RegExp(r'0+$'), '').replaceAll(RegExp(r'\.$'), '')} $_toUnit',
-                      style: theme.textTheme.headlineMedium?.copyWith(
-                        fontWeight: FontWeight.w900,
-                        color: theme.colorScheme.primary,
-                      ),
-                    ),
+                    if (_inputValid)
+                      SelectableText(
+                        '${_result.toStringAsPrecision(6).replaceAll(RegExp(r'0+$'), '').replaceAll(RegExp(r'\.$'), '')} $_toUnit',
+                        style: theme.textTheme.headlineMedium?.copyWith(
+                          fontWeight: FontWeight.w900,
+                          color: theme.colorScheme.primary,
+                        ),
+                      )
+                    else
+                      Text(l10n.t('unitEnterValidNumber'), style: TextStyle(color: theme.colorScheme.error, fontWeight: FontWeight.w700)),
                   ],
                 ),
               ),

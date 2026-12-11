@@ -49,11 +49,6 @@ class ScheduleCalendar {
       left.month == right.month &&
       left.day == right.day;
 
-  static bool hasLectures(DateTime date, Iterable<ScheduleItem> items) {
-    final weekday = date.weekday % 7;
-    return items.any((item) => item.dayOfWeek == weekday);
-  }
-
   static List<ScheduleItem> lecturesForDate(
     DateTime date,
     Iterable<ScheduleItem> items,

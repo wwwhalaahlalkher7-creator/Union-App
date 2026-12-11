@@ -132,7 +132,7 @@ GoRouter buildRouter({
     GoRoute(path: '/xp', builder: (_, _) => const StudentAccessGate(child: XpScreen())),
     GoRoute(path: '/notifications', builder: (_, _) => const NotificationsScreen()),
     GoRoute(path: '/notification-preferences', builder: (_, _) => const StudentAccessGate(child: NotificationPreferencesScreen())),
-    GoRoute(path: '/general-chat', builder: (_, _) => const StudentAccessGate(child: GeneralChatScreen())),
+    GoRoute(path: '/general-chat', builder: (_, state) => StudentAccessGate(child: GeneralChatScreen(highlightMessageId: state.uri.queryParameters['messageId']))),
     GoRoute(
       path: '/eino',
       pageBuilder: (_, state) {

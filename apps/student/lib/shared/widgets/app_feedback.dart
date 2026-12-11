@@ -79,6 +79,27 @@ class AppFeedback {
     return entry;
   }
 
+  static OverlayEntry? showBadge(BuildContext context, {required String message, required IconData icon}) {
+    final overlay = Overlay.maybeOf(context, rootOverlay: true);
+    if (overlay == null || message.trim().isEmpty) return null;
+    _removeActive();
+    final scheme = Theme.of(context).colorScheme;
+    late final OverlayEntry entry;
+    entry = OverlayEntry(
+      builder: (_) => _AppFeedbackToast(
+        message: message,
+        background: scheme.primaryContainer,
+        foreground: scheme.onPrimaryContainer,
+        icon: icon,
+        duration: const Duration(seconds: 4),
+        onDismiss: () { if (identical(_activeEntry, entry)) _removeActive(); },
+      ),
+    );
+    _activeEntry = entry;
+    overlay.insert(entry);
+    return entry;
+  }
+
   static OverlayEntry? progress(BuildContext context, {required String message}) => show(
         context,
         message: message,
@@ -138,15 +159,56 @@ class _AppFeedbackToastState extends State<_AppFeedbackToast>
     reverseDuration: const Duration(milliseconds: 260),
   )..forward();
   Timer? _timer;
+  Duration _remaining = Duration.zero;
+  DateTime? _timerStartedAt;
+  bool? _keyboardWasVisible;
 
   @override
   void initState() {
     super.initState();
-    _timer = Timer(widget.duration, () async {
-      if (!mounted) return;
-      await _controller.reverse();
-      if (mounted) widget.onDismiss();
-    });
+    _remaining = widget.duration;
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final keyboardVisible = MediaQuery.viewInsetsOf(context).bottom > 0;
+    if (_keyboardWasVisible == keyboardVisible) return;
+    _keyboardWasVisible = keyboardVisible;
+    if (keyboardVisible) {
+      _pauseTimer();
+    } else {
+      _resumeTimer();
+    }
+  }
+
+  void _pauseTimer() {
+    _timer?.cancel();
+    _timer = null;
+    final started = _timerStartedAt;
+    if (started != null) {
+      final elapsed = DateTime.now().difference(started);
+      _remaining = _remaining - elapsed;
+      if (_remaining.isNegative) _remaining = Duration.zero;
+    }
+    _timerStartedAt = null;
+  }
+
+  void _resumeTimer() {
+    if (_remaining <= Duration.zero || _timer != null) {
+      if (_remaining <= Duration.zero) _dismiss();
+      return;
+    }
+    _timerStartedAt = DateTime.now();
+    _timer = Timer(_remaining, _dismiss);
+  }
+
+  Future<void> _dismiss() async {
+    _timer?.cancel();
+    _timer = null;
+    if (!mounted) return;
+    await _controller.reverse();
+    if (mounted) widget.onDismiss();
   }
 
   @override
@@ -158,6 +220,7 @@ class _AppFeedbackToastState extends State<_AppFeedbackToast>
 
   @override
   Widget build(BuildContext context) {
+    if (MediaQuery.viewInsetsOf(context).bottom > 0) return const SizedBox.shrink();
     final rtl = Directionality.of(context) == TextDirection.rtl;
     final height = MediaQuery.sizeOf(context).height;
     return PositionedDirectional(

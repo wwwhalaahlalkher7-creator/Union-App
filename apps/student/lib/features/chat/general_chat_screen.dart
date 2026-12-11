@@ -12,13 +12,14 @@ import '../../shared/widgets/app_card.dart';
 import '../../shared/widgets/app_feedback.dart';
 
 class GeneralChatScreen extends StatefulWidget {
-  const GeneralChatScreen({super.key});
+  const GeneralChatScreen({this.highlightMessageId, super.key});
+  final String? highlightMessageId;
 
   @override
   State<GeneralChatScreen> createState() => _GeneralChatScreenState();
 }
 
-class _GeneralChatScreenState extends State<GeneralChatScreen> {
+class _GeneralChatScreenState extends State<GeneralChatScreen> with TickerProviderStateMixin {
   final GeneralChatRepository _repository = AppDependencies.instance.generalChat;
   final TextEditingController _composer = TextEditingController();
   final ScrollController _scrollController = ScrollController();
@@ -26,6 +27,10 @@ class _GeneralChatScreenState extends State<GeneralChatScreen> {
   final List<Map<String, dynamic>> _messages = [];
   final Map<String, GlobalKey> _messageKeys = <String, GlobalKey>{};
   Timer? _pollTimer;
+  late final AnimationController _highlightController;
+  late final Animation<double> _highlightOpacity;
+  String? _highlightedMessageId;
+  final Set<String> _deletingMessageIds = <String>{};
   String? _studentId;
   bool _isModerator = false;
   bool _loading = true;
@@ -37,8 +42,29 @@ class _GeneralChatScreenState extends State<GeneralChatScreen> {
   @override
   void initState() {
     super.initState();
+    _highlightController = AnimationController(vsync: this, duration: const Duration(milliseconds: 1000));
+    _highlightOpacity = TweenSequence<double>([
+      TweenSequenceItem(
+        tween: Tween<double>(begin: 0, end: .30).chain(CurveTween(curve: Curves.easeOutCubic)),
+        weight: 18,
+      ),
+      TweenSequenceItem(
+        tween: Tween<double>(begin: .30, end: 0).chain(CurveTween(curve: Curves.easeInOutCubic)),
+        weight: 82,
+      ),
+    ]).animate(_highlightController);
+    _highlightController.addListener(_onHighlightTick);
+    _highlightController.addStatusListener((status) {
+      if (status == AnimationStatus.completed && mounted && _highlightedMessageId != null) {
+        setState(() => _highlightedMessageId = null);
+      }
+    });
     _initialLoad();
     _pollTimer = Timer.periodic(const Duration(seconds: 5), (_) => _refreshMessages(silent: true));
+  }
+
+  void _onHighlightTick() {
+    if (mounted && _highlightedMessageId != null) setState(() {});
   }
 
   Future<void> _initialLoad() async {
@@ -47,7 +73,7 @@ class _GeneralChatScreenState extends State<GeneralChatScreen> {
       final StudentProfile profile = await AppDependencies.instance.student.profile();
       _studentId = profile.id;
       _isModerator = profile.isModerator;
-      final messages = await _repository.messages();
+      final messages = await _repository.messages(aroundMessageId: widget.highlightMessageId);
       if (!mounted) return;
       setState(() {
         _messages
@@ -56,7 +82,11 @@ class _GeneralChatScreenState extends State<GeneralChatScreen> {
         _loading = false;
         _loadError = null;
       });
-      _scrollToBottom(jump: true);
+      if (widget.highlightMessageId?.isNotEmpty == true) {
+        WidgetsBinding.instance.addPostFrameCallback((_) => _jumpToMessage(widget.highlightMessageId!));
+      } else {
+        _scrollToBottom(jump: true);
+      }
     } catch (_) {
       if (!mounted) return;
       setState(() {
@@ -72,7 +102,7 @@ class _GeneralChatScreenState extends State<GeneralChatScreen> {
     final wasNearBottom = !_scrollController.hasClients ||
         _scrollController.position.maxScrollExtent - _scrollController.position.pixels < 100;
     try {
-      final messages = await _repository.messages();
+      final messages = await _repository.messages(aroundMessageId: widget.highlightMessageId);
       if (!mounted) return;
       final oldIds = _messages.map((m) => '${m['id']}').join('|');
       final newIds = messages.map((m) => '${m['id']}').join('|');
@@ -135,7 +165,7 @@ class _GeneralChatScreenState extends State<GeneralChatScreen> {
         child: Column(mainAxisSize: MainAxisSize.min, children: [
           ListTile(leading: const Icon(Icons.reply_rounded), title: Text(l10n.t('reply')), onTap: () => Navigator.pop(sheetContext, 'reply')),
           ListTile(leading: const Icon(Icons.content_copy_rounded), title: Text(l10n.t('copy')), onTap: () => Navigator.pop(sheetContext, 'copy')),
-          if (mine || _isModerator) ListTile(leading: const Icon(Icons.delete_outline_rounded), title: Text(mine ? l10n.t('delete') : 'حذف الرسالة (إشراف)'), iconColor: Theme.of(sheetContext).colorScheme.error, textColor: Theme.of(sheetContext).colorScheme.error, onTap: () => Navigator.pop(sheetContext, 'delete')),
+          if (_canDeleteMessage(message, mine: mine)) ListTile(leading: const Icon(Icons.delete_outline_rounded), title: Text(mine ? l10n.t('delete') : 'حذف الرسالة (إشراف)'), iconColor: Theme.of(sheetContext).colorScheme.error, textColor: Theme.of(sheetContext).colorScheme.error, onTap: () => Navigator.pop(sheetContext, 'delete')),
           if (!mine) ListTile(leading: const Icon(Icons.flag_outlined), title: Text(l10n.t('chatReport')), onTap: () => Navigator.pop(sheetContext, 'report')),
           const SizedBox(height: 8),
         ]),
@@ -178,7 +208,11 @@ class _GeneralChatScreenState extends State<GeneralChatScreen> {
     try {
       await _repository.delete('${message['id']}');
       if (!mounted) return;
-      setState(() => _messages.removeWhere((m) => m['id'] == message['id']));
+      final id = '${message['id']}';
+      setState(() => _deletingMessageIds.add(id));
+      await Future<void>.delayed(const Duration(milliseconds: 460));
+      if (!mounted) return;
+      setState(() { _messages.removeWhere((m) => m['id'] == id); _deletingMessageIds.remove(id); _messageKeys.remove(id); });
       _showSnack(l10n.t('chatMessageDeleted'));
     } catch (_) {
       if (mounted) _showSnack(l10n.t('chatActionFailed'));
@@ -225,14 +259,34 @@ class _GeneralChatScreenState extends State<GeneralChatScreen> {
     context.push('/student/profile/${Uri.encodeComponent(id)}?name=${Uri.encodeQueryComponent(name)}&department=${Uri.encodeQueryComponent(department)}&semester=${Uri.encodeQueryComponent(semester)}');
   }
 
-  void _jumpToMessage(String id) {
-    final key = _messageKeys[id];
-    final target = key?.currentContext;
-    if (target != null) {
-      Scrollable.ensureVisible(target, duration: const Duration(milliseconds: 260), curve: Curves.easeOut, alignment: .35);
-    } else {
-      _showSnack(AppLocalizations.of(context).t('messageUnavailable'));
+  Future<void> _jumpToMessage(String id) async {
+    var target = _messageKeys[id]?.currentContext;
+    if (target == null) {
+      try {
+        final messages = await _repository.messages(aroundMessageId: id);
+        if (!mounted || messages.isEmpty) return;
+        setState(() { _messages..clear()..addAll(messages); });
+        await WidgetsBinding.instance.endOfFrame;
+        target = _messageKeys[id]?.currentContext;
+      } catch (_) { /* The existing timeline remains usable. */ }
     }
+    if (!mounted) return;
+    if (target == null) {
+      _showSnack(AppLocalizations.of(context).t('messageUnavailable'));
+      return;
+    }
+    setState(() => _highlightedMessageId = id);
+    _highlightController.forward(from: 0);
+    await Scrollable.ensureVisible(target, duration: const Duration(milliseconds: 360), curve: Curves.easeOutCubic, alignment: .35);
+  }
+
+  bool _canDeleteMessage(Map<String, dynamic> message, {required bool mine}) {
+    if (_isModerator) return true;
+    if (!mine) return false;
+    final created = _parseChatDate('${message['createdAt'] ?? message['created_at'] ?? ''}');
+    if (created == null) return false;
+    final age = DateTime.now().difference(created);
+    return !age.isNegative && age <= const Duration(hours: 12);
   }
 
   void _scrollToBottom({bool jump = false}) {
@@ -255,6 +309,8 @@ class _GeneralChatScreenState extends State<GeneralChatScreen> {
   @override
   void dispose() {
     _pollTimer?.cancel();
+    _highlightController.removeListener(_onHighlightTick);
+    _highlightController.dispose();
     _composer.dispose();
     _scrollController.dispose();
     _focusNode.dispose();
@@ -361,31 +417,106 @@ class _GeneralChatScreenState extends State<GeneralChatScreen> {
       child: ListView(
         controller: _scrollController,
         padding: const EdgeInsets.fromLTRB(12, 8, 12, 16),
-        children: _messages.map((message) => _messageBubble(context, message)).toList(),
+        children: _buildTimelineChildren(context),
       ),
     );
   }
 
-  Widget _messageBubble(BuildContext context, Map<String, dynamic> message) {
+  List<Widget> _buildTimelineChildren(BuildContext context) {
+    final children = <Widget>[];
+    for (var index = 0; index < _messages.length; index++) {
+      final message = _messages[index];
+      final date = _parseChatDate('${message['createdAt'] ?? message['created_at'] ?? ''}');
+      final previous = index > 0 ? _messages[index - 1] : null;
+      final next = index + 1 < _messages.length ? _messages[index + 1] : null;
+      final previousDate = previous == null ? null : _parseChatDate('${previous['createdAt'] ?? previous['created_at'] ?? ''}');
+      if (date != null && (previousDate == null || !_sameCalendarDay(date, previousDate))) {
+        children.add(_buildDateSeparator(context, _dateSeparatorLabel(context, date)));
+      }
+      final senderId = '${message['studentId'] ?? message['student_id'] ?? ''}';
+      final previousSender = '${previous?['studentId'] ?? previous?['student_id'] ?? ''}';
+      final nextSender = '${next?['studentId'] ?? next?['student_id'] ?? ''}';
+      final previousTime = previous == null ? null : _parseChatDate('${previous['createdAt'] ?? previous['created_at'] ?? ''}');
+      final nextTime = next == null ? null : _parseChatDate('${next['createdAt'] ?? next['created_at'] ?? ''}');
+      final groupedWithPrevious = previous != null && senderId == previousSender && date != null && previousTime != null && _sameCalendarDay(date, previousTime) && date.difference(previousTime).abs() <= const Duration(minutes: 5);
+      final groupedWithNext = next != null && senderId == nextSender && date != null && nextTime != null && _sameCalendarDay(date, nextTime) && nextTime.difference(date).abs() <= const Duration(minutes: 5);
+      children.add(_messageBubble(context, message, groupedWithPrevious: groupedWithPrevious, groupedWithNext: groupedWithNext));
+    }
+    return children;
+  }
+
+  Widget _buildDateSeparator(BuildContext context, String label) => Padding(
+    padding: const EdgeInsets.symmetric(vertical: 10),
+    child: Center(child: DecoratedBox(
+      decoration: BoxDecoration(color: Theme.of(context).colorScheme.surfaceContainerHighest, borderRadius: BorderRadius.circular(20)),
+      child: Padding(padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 6), child: Text(label, style: Theme.of(context).textTheme.labelSmall?.copyWith(fontWeight: FontWeight.w800))),
+    )),
+  );
+
+  bool _sameCalendarDay(DateTime a, DateTime b) => a.year == b.year && a.month == b.month && a.day == b.day;
+
+  DateTime? _parseChatDate(String value) {
+    var normalized = value.trim().replaceFirst(' ', 'T');
+    if (normalized.isEmpty) return null;
+    if (!normalized.endsWith('Z') && !RegExp(r'[+-]\d{2}:?\d{2}$').hasMatch(normalized)) normalized = '${normalized}Z';
+    return DateTime.tryParse(normalized)?.toLocal();
+  }
+
+  String _dateSeparatorLabel(BuildContext context, DateTime date) {
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final day = DateTime(date.year, date.month, date.day);
+    final difference = today.difference(day).inDays;
+    final lang = AppLocalizations.of(context).locale.languageCode;
+    if (difference == 0) return AppLocalizations.of(context).t('chatToday');
+    if (difference == 1) return AppLocalizations.of(context).t('chatYesterday');
+    const weekdays = {
+      'ar': ['الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت', 'الأحد'],
+      'en': ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'],
+      'fr': ['lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi', 'dimanche'],
+    };
+    const months = {
+      'ar': ['يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو', 'يوليو', 'أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر'],
+      'en': ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'],
+      'fr': ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre'],
+    };
+    final weekdayNames = weekdays[lang] ?? weekdays['en']!;
+    final monthNames = months[lang] ?? months['en']!;
+    if (difference >= 2 && difference < 7) return weekdayNames[(date.weekday + 6) % 7];
+    final base = '${date.day} ${monthNames[date.month - 1]}';
+    final oneYearAgo = DateTime(now.year - 1, now.month, now.day);
+    return date.isAfter(oneYearAgo) ? base : '$base ${date.year}';
+  }
+
+  Widget _messageBubble(BuildContext context, Map<String, dynamic> message, {bool groupedWithPrevious = false, bool groupedWithNext = false}) {
     final l10n = AppLocalizations.of(context);
     final scheme = Theme.of(context).colorScheme;
     final senderId = '${message['studentId'] ?? message['student_id'] ?? ''}';
     final mine = senderId.isNotEmpty && senderId == _studentId;
     final name = '${message['fullName'] ?? message['full_name'] ?? l10n.t('studentFallback')}'.trim();
     final time = _formatTime('${message['createdAt'] ?? ''}');
+    final avatarUrl = '${message['avatarUrl'] ?? message['avatar_url'] ?? ''}'.trim();
     final messageId = '${message['id'] ?? ''}';
     final messageKey = _messageKeys.putIfAbsent(messageId, () => GlobalKey());
     return KeyedSubtree(
       key: messageKey,
       child: Padding(
-      padding: const EdgeInsets.symmetric(vertical: 4),
+      padding: EdgeInsets.only(top: groupedWithPrevious ? 1 : 5, bottom: groupedWithNext ? 1 : 5),
       child: Row(crossAxisAlignment: CrossAxisAlignment.end, mainAxisAlignment: mine ? MainAxisAlignment.end : MainAxisAlignment.start, children: [
         if (!mine) ...[
-          InkWell(
-            onTap: () => _openStudent(message),
-            borderRadius: BorderRadius.circular(22),
-            child: CircleAvatar(radius: 17, backgroundColor: scheme.tertiaryContainer, child: Text(_initial(name), style: TextStyle(color: scheme.onTertiaryContainer, fontWeight: FontWeight.w800))),
-          ),
+          if (!groupedWithPrevious)
+            InkWell(
+              onTap: () => _openStudent(message),
+              borderRadius: BorderRadius.circular(22),
+              child: CircleAvatar(
+                radius: 17,
+                backgroundColor: scheme.tertiaryContainer,
+                backgroundImage: avatarUrl.startsWith('https://') ? NetworkImage(avatarUrl) : null,
+                child: avatarUrl.startsWith('https://') ? null : Text(_initial(name), style: TextStyle(color: scheme.onTertiaryContainer, fontWeight: FontWeight.w800)),
+              ),
+            )
+          else
+            const SizedBox(width: 34),
           const SizedBox(width: 7),
         ],
         Flexible(
@@ -393,41 +524,75 @@ class _GeneralChatScreenState extends State<GeneralChatScreen> {
             mine: mine,
             rtl: Directionality.of(context) == TextDirection.rtl,
             onReply: () => _startReply(message),
-            child: Container(
-            constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * .78),
-            padding: const EdgeInsets.fromLTRB(12, 8, 8, 7),
-            decoration: BoxDecoration(
-              color: mine ? scheme.primaryContainer : scheme.surfaceContainerHighest.withValues(alpha: .72),
-              borderRadius: BorderRadiusDirectional.only(
-                topStart: const Radius.circular(16), topEnd: const Radius.circular(16),
-                bottomStart: Radius.circular(mine ? 16 : 4), bottomEnd: Radius.circular(mine ? 4 : 16),
+            child: _MessageShatterEffect(
+              active: _deletingMessageIds.contains(messageId),
+              color: mine ? scheme.primaryContainer : scheme.surfaceContainerHighest,
+              child: Container(
+                constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * .78),
+                padding: const EdgeInsets.fromLTRB(12, 8, 8, 7),
+                decoration: BoxDecoration(
+                  color: mine ? scheme.primaryContainer : scheme.surfaceContainerHighest.withValues(alpha: .72),
+                  borderRadius: BorderRadiusDirectional.only(
+                    topStart: Radius.circular(groupedWithPrevious ? 5 : 16),
+                    topEnd: Radius.circular(groupedWithPrevious ? 5 : 16),
+                    bottomStart: Radius.circular(groupedWithNext ? 5 : (mine ? 16 : 4)),
+                    bottomEnd: Radius.circular(groupedWithNext ? 5 : (mine ? 4 : 16)),
+                  ),
+                  border: Border.all(color: (mine ? scheme.primary : scheme.outlineVariant).withValues(alpha: .22)),
+                ),
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: _highlightedMessageId == messageId
+                        ? scheme.tertiaryContainer.withValues(alpha: _highlightOpacity.value)
+                        : Colors.transparent,
+                    borderRadius: BorderRadius.circular(16),
+                    boxShadow: _highlightedMessageId == messageId && _highlightOpacity.value > 0
+                        ? [BoxShadow(color: scheme.tertiary.withValues(alpha: _highlightOpacity.value * .75), blurRadius: 14, spreadRadius: 1)]
+                        : const [],
+                  ),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisSize: CrossAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      if ('${message['replyToMessageId'] ?? ''}'.isNotEmpty) _buildQuotedMessagePreview(context, message),
+                      if (!groupedWithPrevious)
+                        InkWell(
+                          onTap: () => _openStudent(message),
+                          borderRadius: BorderRadius.circular(5),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 2),
+                            child: Text(
+                              name.isEmpty ? l10n.t('studentFallback') : name,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(color: mine ? scheme.onPrimaryContainer : scheme.primary, fontWeight: FontWeight.w800, fontSize: 12),
+                            ),
+                          ),
+                        ),
+                      GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onLongPress: () => _showMessageMenu(message, mine: mine),
+                        child: Padding(
+                          padding: const EdgeInsetsDirectional.only(end: 6, top: 2),
+                          child: Text('${message['body'] ?? ''}', style: TextStyle(color: mine ? scheme.onPrimaryContainer : scheme.onSurface, fontSize: 14, height: 1.35)),
+                        ),
+                      ),
+                      Align(
+                        alignment: AlignmentDirectional.centerEnd,
+                        child: Padding(
+                          padding: const EdgeInsetsDirectional.only(end: 3, top: 3),
+                          child: Text(
+                            time,
+                            style: TextStyle(color: mine ? scheme.onPrimaryContainer.withValues(alpha: .68) : scheme.onSurfaceVariant, fontSize: 9),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
               ),
-              border: Border.all(color: (mine ? scheme.primary : scheme.outlineVariant).withValues(alpha: .22)),
             ),
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              if ('${message['replyToMessageId'] ?? ''}'.isNotEmpty) _buildQuotedMessagePreview(context, message),
-              InkWell(
-                onTap: () => _openStudent(message),
-                borderRadius: BorderRadius.circular(5),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 2),
-                  child: Row(mainAxisSize: MainAxisSize.min, children: [
-                    Flexible(child: Text(name.isEmpty ? l10n.t('studentFallback') : name, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: mine ? scheme.onPrimaryContainer : scheme.primary, fontWeight: FontWeight.w800, fontSize: 12))),
-                    const SizedBox(width: 8),
-                    Text(time, style: TextStyle(color: mine ? scheme.onPrimaryContainer.withValues(alpha: .7) : scheme.onSurfaceVariant, fontSize: 10)),
-                  ]),
-                ),
-              ),
-              GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                onLongPress: () => _showMessageMenu(message, mine: mine),
-                child: Padding(
-                  padding: const EdgeInsetsDirectional.only(end: 6, top: 2),
-                  child: Text('${message['body'] ?? ''}', style: TextStyle(color: mine ? scheme.onPrimaryContainer : scheme.onSurface, fontSize: 14, height: 1.35)),
-                ),
-              ),
-            ]),
-          ),
           ),
         ),
         if (mine) const SizedBox(width: 4),
@@ -460,8 +625,9 @@ class _GeneralChatScreenState extends State<GeneralChatScreen> {
     final scheme = Theme.of(context).colorScheme;
     final name = '${message['replyToFullName'] ?? ''}'.trim();
     final body = '${message['replyToBody'] ?? ''}'.trim();
-    return Container(
-      width: double.infinity,
+    return ConstrainedBox(
+      constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * .68),
+      child: Container(
       margin: const EdgeInsets.only(bottom: 5),
       padding: const EdgeInsetsDirectional.only(start: 8, end: 6, top: 5, bottom: 5),
       decoration: BoxDecoration(color: scheme.surface.withValues(alpha: .55), borderRadius: BorderRadius.circular(8), border: BorderDirectional(start: BorderSide(color: scheme.primary, width: 3))),
@@ -471,19 +637,24 @@ class _GeneralChatScreenState extends State<GeneralChatScreen> {
           if (targetId.isNotEmpty) _jumpToMessage(targetId);
         },
         borderRadius: BorderRadius.circular(8),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text(name.isEmpty ? AppLocalizations.of(context).t('messageUnavailable') : name, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 10, fontWeight: FontWeight.w800, color: scheme.primary)),
-        Text(body.isEmpty ? AppLocalizations.of(context).t('messageUnavailable') : body, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 11, color: scheme.onSurfaceVariant)),
-        ]),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisSize: CrossAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(name.isEmpty ? AppLocalizations.of(context).t('messageUnavailable') : name, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 10, fontWeight: FontWeight.w800, color: scheme.primary)),
+            Text(body.isEmpty ? AppLocalizations.of(context).t('messageUnavailable') : body, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 11, color: scheme.onSurfaceVariant)),
+          ],
+        ),
       ),
+    ),
     );
   }
 
   String _initial(String name) => name.trim().isEmpty ? '؟' : String.fromCharCode(name.trim().runes.first);
 
   String _formatTime(String value) {
-    final normalized = value.replaceFirst(' ', 'T');
-    final date = DateTime.tryParse(normalized)?.toLocal();
+    final date = _parseChatDate(value);
     if (date == null) return '';
     final hour = date.hour.toString().padLeft(2, '0');
     final minute = date.minute.toString().padLeft(2, '0');
@@ -491,6 +662,137 @@ class _GeneralChatScreenState extends State<GeneralChatScreen> {
   }
 }
 
+
+
+/// A brief, lightweight shard breakup used only after a message has been
+/// successfully removed by the API. It keeps the visual effect local to the
+/// message instead of animating anything in the middle of the screen.
+class _MessageShatterEffect extends StatefulWidget {
+  const _MessageShatterEffect({required this.active, required this.color, required this.child});
+  final bool active;
+  final Color color;
+  final Widget child;
+
+  @override
+  State<_MessageShatterEffect> createState() => _MessageShatterEffectState();
+}
+
+class _MessageShatterEffectState extends State<_MessageShatterEffect> with SingleTickerProviderStateMixin {
+  late final AnimationController _controller = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 440),
+  );
+
+  @override
+  void didUpdateWidget(covariant _MessageShatterEffect oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!oldWidget.active && widget.active) _controller.forward(from: 0);
+    if (oldWidget.active && !widget.active) _controller.reset();
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (!widget.active && !_controller.isAnimating && _controller.value == 0) return widget.child;
+    return AnimatedBuilder(
+      animation: _controller,
+      child: widget.child,
+      builder: (context, child) {
+        final progress = Curves.easeInCubic.transform(_controller.value);
+        return Stack(
+          clipBehavior: Clip.none,
+          children: [
+            Opacity(
+              opacity: 1 - progress,
+              child: Transform.translate(
+                offset: Offset(0, -progress * 7),
+                child: child,
+              ),
+            ),
+            Positioned.fill(
+              child: IgnorePointer(
+                child: CustomPaint(
+                  painter: _MessageShatterPainter(progress: progress, color: widget.color),
+                ),
+              ),
+            ),
+          ],
+        );
+      },
+    );
+  }
+}
+
+class _MessageShatterPainter extends CustomPainter {
+  const _MessageShatterPainter({required this.progress, required this.color});
+  final double progress;
+  final Color color;
+
+  static const _triangles = <List<Offset>>[
+    [Offset(0, 0), Offset(.25, 0), Offset(0, .5)],
+    [Offset(.25, 0), Offset(.25, .5), Offset(0, .5)],
+    [Offset(.25, 0), Offset(.5, 0), Offset(.25, .5)],
+    [Offset(.5, 0), Offset(.5, .5), Offset(.25, .5)],
+    [Offset(.5, 0), Offset(.75, 0), Offset(.5, .5)],
+    [Offset(.75, 0), Offset(.75, .5), Offset(.5, .5)],
+    [Offset(.75, 0), Offset(1, 0), Offset(.75, .5)],
+    [Offset(1, 0), Offset(1, .5), Offset(.75, .5)],
+    [Offset(0, .5), Offset(.25, .5), Offset(0, 1)],
+    [Offset(.25, .5), Offset(.25, 1), Offset(0, 1)],
+    [Offset(.25, .5), Offset(.5, .5), Offset(.25, 1)],
+    [Offset(.5, .5), Offset(.5, 1), Offset(.25, 1)],
+    [Offset(.5, .5), Offset(.75, .5), Offset(.5, 1)],
+    [Offset(.75, .5), Offset(.75, 1), Offset(.5, 1)],
+    [Offset(.75, .5), Offset(1, .5), Offset(.75, 1)],
+    [Offset(1, .5), Offset(1, 1), Offset(.75, 1)],
+  ];
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (progress <= 0 || progress >= 1) return;
+    final paint = Paint()
+      ..color = color.withValues(alpha: (1 - progress) * .92)
+      ..style = PaintingStyle.fill;
+    final edgePaint = Paint()
+      ..color = Colors.white.withValues(alpha: (1 - progress) * .22)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = .7;
+    final center = Offset(size.width / 2, size.height / 2);
+    for (var i = 0; i < _triangles.length; i++) {
+      final points = _triangles[i].map((point) => Offset(point.dx * size.width, point.dy * size.height)).toList();
+      final centroid = Offset(
+        points.fold<double>(0, (sum, point) => sum + point.dx) / points.length,
+        points.fold<double>(0, (sum, point) => sum + point.dy) / points.length,
+      );
+      var direction = centroid - center;
+      final distance = direction.distance;
+      if (distance < 1) direction = Offset(i.isEven ? -1 : 1, -1);
+      direction = direction / (distance < 1 ? 1 : distance);
+      final travel = 12 + (i % 4) * 4;
+      final rotation = (i.isEven ? 1 : -1) * progress * .28;
+      canvas.save();
+      canvas.translate(centroid.dx + direction.dx * travel * progress, centroid.dy + direction.dy * travel * progress);
+      canvas.rotate(rotation);
+      final path = Path()..moveTo(points[0].dx - centroid.dx, points[0].dy - centroid.dy);
+      for (final point in points.skip(1)) {
+        path.lineTo(point.dx - centroid.dx, point.dy - centroid.dy);
+      }
+      path.close();
+      canvas.drawPath(path, paint);
+      canvas.drawPath(path, edgePaint);
+      canvas.restore();
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _MessageShatterPainter oldDelegate) =>
+      oldDelegate.progress != progress || oldDelegate.color != color;
+}
 
 /// A chat-native swipe-to-reply interaction. Flutter's horizontal drag
 /// recognizer wins only when horizontal movement dominates vertical movement,

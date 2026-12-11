@@ -1,14 +1,7 @@
 import 'dart:async';
-import 'dart:math' as math;
-import 'dart:io';
-import 'dart:typed_data' show ByteData;
-import 'dart:ui' show ImageByteFormat;
 
 import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
-import 'package:sensors_plus/sensors_plus.dart';
-import 'package:path_provider/path_provider.dart';
-import 'package:flutter/rendering.dart' show RenderRepaintBoundary;
 
 import '../../core/localization/app_localizations.dart';
 import '../../core/theme/design_tokens.dart';
@@ -45,7 +38,6 @@ class _TrinexShellState extends State<TrinexShell>
     duration: const Duration(seconds: 3),
   )..repeat();
   final GlobalKey _einoButtonKey = GlobalKey();
-  final GlobalKey _screenCaptureKey = GlobalKey();
   bool _einoTransitionRunning = false;
   bool _einoRouteActive = false;
   bool _reduceMotion = false;
@@ -57,19 +49,12 @@ class _TrinexShellState extends State<TrinexShell>
   bool _einoVisible = false;
   int _unreadNotifications = 0;
   StreamSubscription<void>? _notificationSubscription;
-  StreamSubscription<AccelerometerEvent>? _shakeSubscription;
-  DateTime _lastShakeAt = DateTime.fromMillisecondsSinceEpoch(0);
-  bool _feedbackOpening = false;
   int? _guidedTourStep;
   bool _guidedTourActionRunning = false;
   bool _guidedTourCheckRunning = false;
   bool _guidedTourCheckRequested = false;
   double _navigationHideProgress = 0;
   static const double _navigationHeight = 86;
-  int _shakePeakCount = 0;
-  DateTime _lastShakePeakAt = DateTime.fromMillisecondsSinceEpoch(0);
-  double _gravityX = 0, _gravityY = 0, _gravityZ = 0;
-  bool _gravityInitialized = false;
   double _edgeDragDistance = 0;
   double _edgeDragVerticalDistance = 0;
 
@@ -317,7 +302,6 @@ class _TrinexShellState extends State<TrinexShell>
     EinoMotionSession.changes.addListener(_handleEinoMotionSessionChange);
     EinoImmersiveSurfaces.activeCount.addListener(_handleImmersiveSurfaceChange);
     guidedTourReplaySignal.addListener(_handleGuidedTourReplayRequest);
-    _startShakeDetection();
     _notificationSubscription = PushNotificationService.instance.notificationArrived.listen((_) => _handleNotificationArrived());
     _einoVisible = !_readingMode && !_hideFloatingEino;
     FocusManager.instance.addListener(_handleFocusChange);
@@ -517,121 +501,10 @@ class _TrinexShellState extends State<TrinexShell>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
-      _startShakeDetection();
       if (!_einoTransitionRunning) _schedulePulseIdle();
     } else {
-      _stopShakeDetection();
       _pulseIdleTimer?.cancel();
       _pulse.stop(canceled: false);
-    }
-  }
-
-  void _startShakeDetection() {
-    if (_shakeSubscription != null) return;
-    _shakeSubscription = accelerometerEventStream(
-      samplingPeriod: const Duration(milliseconds: 90),
-    ).listen(
-      _handleAccelerometerEvent,
-      onError: (_) => _stopShakeDetection(),
-      cancelOnError: true,
-    );
-  }
-
-  void _stopShakeDetection() {
-    final subscription = _shakeSubscription;
-    _shakeSubscription = null;
-    if (subscription != null) {
-      unawaited(subscription.cancel());
-    }
-  }
-
-  void _handleAccelerometerEvent(AccelerometerEvent event) {
-    if (!mounted || _feedbackOpening) return;
-    if (!_gravityInitialized) {
-      _gravityX = event.x;
-      _gravityY = event.y;
-      _gravityZ = event.z;
-      _gravityInitialized = true;
-      return;
-    }
-    // Remove the slowly changing gravity vector first; raw accelerometer
-    // magnitude misses useful shakes depending on device orientation.
-    const gravitySmoothing = 0.82;
-    _gravityX = gravitySmoothing * _gravityX + (1 - gravitySmoothing) * event.x;
-    _gravityY = gravitySmoothing * _gravityY + (1 - gravitySmoothing) * event.y;
-    _gravityZ = gravitySmoothing * _gravityZ + (1 - gravitySmoothing) * event.z;
-    final linearMagnitude = math.sqrt(
-      math.pow(event.x - _gravityX, 2) +
-      math.pow(event.y - _gravityY, 2) +
-      math.pow(event.z - _gravityZ, 2),
-    );
-    // Require two clearly intentional acceleration peaks; small hand motion,
-    // desk bumps and a single tap do not open the report composer.
-    if (linearMagnitude < 10.8) return;
-    final now = DateTime.now();
-    if (now.difference(_lastShakeAt) < const Duration(seconds: 3)) return;
-    if (now.difference(_lastShakePeakAt) > const Duration(milliseconds: 900)) {
-      _shakePeakCount = 0;
-    }
-    if (now.difference(_lastShakePeakAt) < const Duration(milliseconds: 110)) {
-      return;
-    }
-    _lastShakePeakAt = now;
-    _shakePeakCount++;
-    if (_shakePeakCount < 2) return;
-    _shakePeakCount = 0;
-    _lastShakeAt = now;
-    _feedbackOpening = true;
-    unawaited(_openFeedbackFromShake());
-  }
-
-  Future<String?> _captureCurrentScreen() async {
-    try {
-      await WidgetsBinding.instance.endOfFrame;
-      final object = _screenCaptureKey.currentContext?.findRenderObject();
-      if (object is! RenderRepaintBoundary || !object.attached || !object.hasSize) {
-        return null;
-      }
-      // Flutter's ui.Image encoder supports PNG (not JPEG). Render at a
-      // reduced pixel ratio and retry smaller sizes to stay below the report
-      // attachment budget while keeping the relevant UI readable.
-      ByteData? encoded;
-      for (final pixelRatio in const <double>[0.72, 0.58, 0.46, 0.36]) {
-        final image = await object.toImage(pixelRatio: pixelRatio);
-        try {
-          encoded = await image.toByteData(format: ImageByteFormat.png);
-        } finally {
-          image.dispose();
-        }
-        if (encoded != null && encoded.lengthInBytes <= 850 * 1024) break;
-      }
-      if (encoded == null || encoded.lengthInBytes > 850 * 1024) return null;
-      final directory = await getTemporaryDirectory();
-      final file = File('${directory.path}/trinex-feedback-${DateTime.now().millisecondsSinceEpoch}.png');
-      await file.writeAsBytes(encoded.buffer.asUint8List(), flush: true);
-      return file.path;
-    } catch (error, stackTrace) {
-      debugPrint('Could not capture shake feedback screenshot: $error\n$stackTrace');
-      return null;
-    }
-  }
-
-  Future<void> _openFeedbackFromShake() async {
-    try {
-      final screenshotPath = await _captureCurrentScreen();
-      if (!mounted) return;
-      await context.push<void>(
-        '/feedback',
-        extra: <String, Object?>{
-          'openedByShake': true,
-          'initialCategory': 'bug',
-          'attachmentPath': ?screenshotPath,
-        },
-      );
-    } catch (error, stackTrace) {
-      debugPrint('Could not open shake feedback form: $error\n$stackTrace');
-    } finally {
-      _feedbackOpening = false;
     }
   }
 
@@ -643,7 +516,6 @@ class _TrinexShellState extends State<TrinexShell>
     guidedTourReplaySignal.removeListener(_handleGuidedTourReplayRequest);
     _einoMotionTimer?.cancel();
     _einoAutoHideTimer?.cancel();
-    _stopShakeDetection();
     _notificationSubscription?.cancel();
     FocusManager.instance.removeListener(_handleFocusChange);
     _pulseIdleTimer?.cancel();
@@ -691,161 +563,158 @@ class _TrinexShellState extends State<TrinexShell>
       body: Stack(
         fit: StackFit.expand,
         children: [
-          RepaintBoundary(
-            key: _screenCaptureKey,
-            child: SafeArea(
+          SafeArea(
             bottom: false,
             child: Column(
-          children: [
-            _TopHeader(unreadNotifications: _unreadNotifications),
-            Expanded(
-              child: Stack(
-                children: [
-                  LayoutBuilder(
-                    builder: (context, constraints) {
-                      final maxWidth = constraints.maxWidth >= DesignTokens.wideWidth
-                          ? DesignTokens.shellMaxWidth
-                          : constraints.maxWidth;
-                      return Align(
-                        alignment: Alignment.topCenter,
-                        child: ConstrainedBox(
-                          constraints: BoxConstraints(maxWidth: maxWidth),
-                          child: NotificationListener<ScrollNotification>(
-                            onNotification: _handleScrollNotification,
-                            child: EinoNavigationScope(
-                              onOpen: ({
-                                BuildContext? sourceContext,
-                                required String source,
-                              }) =>
-                                  _openEinoWithTransition(
-                                sourceContext: sourceContext,
-                                source: source,
-                              ),
-                              child: widget.child,
-                            ),
-                          ),
-                        ),
-                      );
-                    },
-                  ),
-                  AnimatedPositionedDirectional(
-                    duration: const Duration(milliseconds: 380),
-                    curve: Curves.easeInOutCubic,
-                    end: _einoVisible ? 16 : -88,
-                    bottom: 18,
-                    child: KeyedSubtree(
-                      key: guidedTourEinoKey,
-                      child: AnimatedOpacity(
-                        duration: const Duration(milliseconds: 220),
-                        curve: Curves.easeInOut,
-                        opacity: _einoVisible && !_einoRouteActive ? 1 : 0,
-                        child: IgnorePointer(
-                          ignoring: !_einoVisible || _einoRouteActive,
-                          child: TapRegion(
-                            onTapOutside: _handleEinoTapOutside,
-                            child: SizedBox(
-                              // Keep a real RenderBox anchor for the page reveal.
-                              key: _einoButtonKey,
-                              width: 76,
-                              height: 76,
-                              child: EinoFloatingButton(
-                                animation: _pulse,
-                                motionBoost: _einoMotionBoost,
-                                onTap: _openEinoWithTransition,
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                  // In focused reading screens, Eino leaves the canvas but
-                  // leaves a slim handle exactly at the edge where its orb
-                  // normally rests. The wider gesture target tolerates Android
-                  // edge-navigation gestures without requiring a precise swipe.
-                  if (_readingMode && !_einoVisible)
-                    PositionedDirectional(
-                      // Keep a small inset so Android's system edge-back
-                      // gesture has priority while the handle stays reachable.
-                      end: 12,
-                      bottom: 18,
-                      width: 58,
-                      height: 86,
-                      child: GestureDetector(
-                        behavior: HitTestBehavior.opaque,
-                        onTap: _restoreEinoFromEdge,
-                        onPanStart: (_) {
-                          _edgeDragDistance = 0;
-                          _edgeDragVerticalDistance = 0;
-                        },
-                        onPanUpdate: (details) {
-                          _edgeDragDistance += details.delta.dx;
-                          _edgeDragVerticalDistance += details.delta.dy;
-                        },
-                        onPanEnd: (_) {
-                          final rtl = Directionality.of(context) == TextDirection.rtl;
-                          final movedInward = rtl ? _edgeDragDistance > 20 : _edgeDragDistance < -20;
-                          final mostlyHorizontal = _edgeDragDistance.abs() > _edgeDragVerticalDistance.abs() * .72;
-                          _edgeDragDistance = 0;
-                          _edgeDragVerticalDistance = 0;
-                          if (movedInward && mostlyHorizontal && mounted) {
-                            _restoreEinoFromEdge();
-                          }
-                        },
-                        child: Align(
-                          alignment: AlignmentDirectional.centerEnd,
-                          child: AnimatedContainer(
-                            duration: const Duration(milliseconds: 340),
-                            curve: Curves.easeOutCubic,
-                            width: 13,
-                            height: 76,
-                            decoration: BoxDecoration(
-                              color: Theme.of(context).colorScheme.primary.withValues(alpha: .70),
-                              borderRadius: BorderRadius.circular(13),
-                              boxShadow: [
-                                BoxShadow(
-                                  color: Theme.of(context).colorScheme.primary.withValues(alpha: .18),
-                                  blurRadius: 10,
+              children: [
+                _TopHeader(unreadNotifications: _unreadNotifications),
+                Expanded(
+                  child: Stack(
+                    children: [
+                      LayoutBuilder(
+                        builder: (context, constraints) {
+                          final maxWidth = constraints.maxWidth >= DesignTokens.wideWidth
+                              ? DesignTokens.shellMaxWidth
+                              : constraints.maxWidth;
+                          return Align(
+                            alignment: Alignment.topCenter,
+                            child: ConstrainedBox(
+                              constraints: BoxConstraints(maxWidth: maxWidth),
+                              child: NotificationListener<ScrollNotification>(
+                                onNotification: _handleScrollNotification,
+                                child: EinoNavigationScope(
+                                  onOpen: ({
+                                    BuildContext? sourceContext,
+                                    required String source,
+                                  }) =>
+                                      _openEinoWithTransition(
+                                    sourceContext: sourceContext,
+                                    source: source,
+                                  ),
+                                  child: widget.child,
                                 ),
-                              ],
+                              ),
+                            ),
+                          );
+                        },
+                      ),
+                      AnimatedPositionedDirectional(
+                        duration: const Duration(milliseconds: 380),
+                        curve: Curves.easeInOutCubic,
+                        end: _einoVisible ? 16 : -88,
+                        bottom: 18,
+                        child: KeyedSubtree(
+                          key: guidedTourEinoKey,
+                          child: AnimatedOpacity(
+                            duration: const Duration(milliseconds: 220),
+                            curve: Curves.easeInOut,
+                            opacity: _einoVisible && !_einoRouteActive ? 1 : 0,
+                            child: IgnorePointer(
+                              ignoring: !_einoVisible || _einoRouteActive,
+                              child: TapRegion(
+                                onTapOutside: _handleEinoTapOutside,
+                                child: SizedBox(
+                                  // Keep a real RenderBox anchor for the page reveal.
+                                  key: _einoButtonKey,
+                                  width: 76,
+                                  height: 76,
+                                  child: EinoFloatingButton(
+                                    animation: _pulse,
+                                    motionBoost: _einoMotionBoost,
+                                    onTap: _openEinoWithTransition,
+                                  ),
+                                ),
+                              ),
                             ),
                           ),
                         ),
                       ),
-                    ),
-                ],
-              ),
-            ),
-            SizedBox(
-              height: _navigationHeight * (1 - _navigationHideProgress),
-              child: ClipRect(
-                child: Stack(
-                  children: [
-                    PositionedDirectional(
-                      start: 0,
-                      end: 0,
-                      bottom: -_navigationHideProgress * _navigationHeight,
-                      child: IgnorePointer(
-                        ignoring: _navigationHideProgress >= 0.98,
-                        child: Opacity(
-                          opacity: 1 - _navigationHideProgress,
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              _MainNav(selected: index),
-                              const SizedBox(height: 4),
-                            ],
+                      // In focused reading screens, Eino leaves the canvas but
+                      // leaves a slim handle exactly at the edge where its orb
+                      // normally rests. The wider gesture target tolerates Android
+                      // edge-navigation gestures without requiring a precise swipe.
+                      if (_readingMode && !_einoVisible)
+                        PositionedDirectional(
+                          // Keep a small inset so Android's system edge-back
+                          // gesture has priority while the handle stays reachable.
+                          end: 12,
+                          bottom: 18,
+                          width: 58,
+                          height: 86,
+                          child: GestureDetector(
+                            behavior: HitTestBehavior.opaque,
+                            onTap: _restoreEinoFromEdge,
+                            onPanStart: (_) {
+                              _edgeDragDistance = 0;
+                              _edgeDragVerticalDistance = 0;
+                            },
+                            onPanUpdate: (details) {
+                              _edgeDragDistance += details.delta.dx;
+                              _edgeDragVerticalDistance += details.delta.dy;
+                            },
+                            onPanEnd: (_) {
+                              final rtl = Directionality.of(context) == TextDirection.rtl;
+                              final movedInward = rtl ? _edgeDragDistance > 20 : _edgeDragDistance < -20;
+                              final mostlyHorizontal = _edgeDragDistance.abs() > _edgeDragVerticalDistance.abs() * .72;
+                              _edgeDragDistance = 0;
+                              _edgeDragVerticalDistance = 0;
+                              if (movedInward && mostlyHorizontal && mounted) {
+                                _restoreEinoFromEdge();
+                              }
+                            },
+                            child: Align(
+                              alignment: AlignmentDirectional.centerEnd,
+                              child: AnimatedContainer(
+                                duration: const Duration(milliseconds: 340),
+                                curve: Curves.easeOutCubic,
+                                width: 13,
+                                height: 76,
+                                decoration: BoxDecoration(
+                                  color: Theme.of(context).colorScheme.primary.withValues(alpha: .70),
+                                  borderRadius: BorderRadius.circular(13),
+                                  boxShadow: [
+                                    BoxShadow(
+                                      color: Theme.of(context).colorScheme.primary.withValues(alpha: .18),
+                                      blurRadius: 10,
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
                           ),
                         ),
-                      ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
-              ),
+                SizedBox(
+                  height: _navigationHeight * (1 - _navigationHideProgress),
+                  child: ClipRect(
+                    child: Stack(
+                      children: [
+                        PositionedDirectional(
+                          start: 0,
+                          end: 0,
+                          bottom: -_navigationHideProgress * _navigationHeight,
+                          child: IgnorePointer(
+                            ignoring: _navigationHideProgress >= 0.98,
+                            child: Opacity(
+                              opacity: 1 - _navigationHideProgress,
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  _MainNav(selected: index),
+                                  const SizedBox(height: 4),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
             ),
-          ],
-            ),
-          ),
           ),
           if (_guidedTourStep != null)
             Positioned.fill(

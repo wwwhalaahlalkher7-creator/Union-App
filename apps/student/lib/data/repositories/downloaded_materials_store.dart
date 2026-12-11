@@ -346,6 +346,39 @@ class DownloadedMaterialsStore {
     return false;
   }
 
+  Future<bool> exportToPublicDownloads(DownloadedMaterial item) async {
+    if (kIsWeb || !Platform.isAndroid || !await isValidPdfFile(item.file)) return false;
+    try {
+      return await _channel.invokeMethod<bool>('savePdfFromFile', {
+            'filename': item.publicFileName,
+            'sourcePath': item.filePath,
+          }) ??
+          false;
+    } on PlatformException {
+      return false;
+    } on MissingPluginException {
+      return false;
+    }
+  }
+
+  Future<void> deleteDownloadedFile({required String ownerKey, required String materialId}) async {
+    final items = await list(ownerKey: ownerKey);
+    DownloadedMaterial? target;
+    for (final item in items) {
+      if (item.materialId == materialId) { target = item; break; }
+    }
+    if (target != null) {
+      try {
+        if (await target.file.exists()) await target.file.delete();
+      } on FileSystemException {
+        // Continue removing the stale metadata entry.
+      }
+    }
+    final prefs = await SharedPreferences.getInstance();
+    final remaining = items.where((item) => item.materialId != materialId).toList(growable: false);
+    await prefs.setString(_keyForOwner(ownerKey), jsonEncode(remaining.map((item) => item.toJson()).toList()));
+  }
+
   bool _containsEofMarker(List<int> bytes) {
     const marker = <int>[0x25, 0x25, 0x45, 0x4F, 0x46]; // %%EOF
     if (bytes.length < marker.length) return false;

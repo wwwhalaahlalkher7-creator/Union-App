@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
 import 'package:flutter/foundation.dart' show defaultTargetPlatform, kIsWeb;
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/app_version.dart';
 import '../../core/localization/app_localizations.dart';
@@ -217,12 +218,59 @@ class _SettingsScreenState extends State<SettingsScreen>
       final info = await service.check();
       if (!mounted) return;
       final l10n = AppLocalizations.of(context);
-      final message = info == null
-          ? l10n.t('updateCheckFailed')
-          : service.isOptional(info)
-              ? '${l10n.t('updateAvailable')}: ${info.currentVersion}'
-              : l10n.t('upToDate');
-      AppFeedback.show(context, message: message, type: info == null ? AppFeedbackType.error : AppFeedbackType.success);
+      if (info == null) {
+        AppFeedback.show(context, message: l10n.t('updateCheckFailed'), type: AppFeedbackType.error);
+        return;
+      }
+      final force = service.isForceRequired(info);
+      if (!force && !service.isOptional(info)) {
+        AppFeedback.show(context, message: l10n.t('upToDate'), type: AppFeedbackType.success);
+        return;
+      }
+      final downloadUrl = (info.updateUrl ?? '').trim();
+      await showDialog<void>(
+        context: context,
+        barrierDismissible: !force,
+        builder: (dialogContext) => AlertDialog(
+          title: Text(force ? l10n.t('updateRequired') : l10n.t('updateAvailable')),
+          content: SingleChildScrollView(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(l10n.t('installedVersion', {'version': AppVersion.full})),
+                const SizedBox(height: 4),
+                Text(l10n.t('availableVersion', {'version': info.currentVersion})),
+                if (force) ...[
+                  const SizedBox(height: 10),
+                  Text(l10n.t('forceUpdateMessage')),
+                ],
+                if ((info.releaseNotes ?? '').trim().isNotEmpty) ...[
+                  const SizedBox(height: 12),
+                  Text(info.releaseNotes!),
+                ],
+              ],
+            ),
+          ),
+          actions: [
+            if (!force) TextButton(onPressed: () => Navigator.pop(dialogContext), child: Text(l10n.t('later'))),
+            FilledButton.icon(
+              onPressed: () async {
+                final uri = Uri.tryParse(downloadUrl.isEmpty ? 'https://ush-eng.great-site.net/download.html' : downloadUrl);
+                if (uri == null || !await launchUrl(uri, mode: LaunchMode.externalApplication)) {
+                  if (dialogContext.mounted) {
+                    AppFeedback.show(dialogContext, message: l10n.t('updateCheckFailed'), type: AppFeedbackType.error);
+                  }
+                  return;
+                }
+                if (dialogContext.mounted) Navigator.of(dialogContext).pop();
+              },
+              icon: const Icon(Icons.system_update_rounded),
+              label: Text(l10n.t('updateNow')),
+            ),
+          ],
+        ),
+      );
     } finally {
       if (mounted) setState(() => _checkingUpdate = false);
     }

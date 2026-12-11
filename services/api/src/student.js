@@ -124,9 +124,10 @@ END`;
 export async function studentNotifications(ctx) {
   const a = await studentAuth(ctx); if (a.response) return a.response;
   const limit = clampInt(ctx.url.searchParams.get('limit'), 50, 1, 100);
-  const rows = await queryAll(ctx.env, `
+  const announcementRows = await queryAll(ctx.env, `
     SELECT nt.id, nt.announcement_id, nt.delivered_at, nt.read_at,
-           a.title, a.body, a.type, a.publish_at, a.expires_at
+           a.title, a.body, a.type, a.publish_at, a.expires_at,
+           a.type AS notification_category, NULL AS content_type, NULL AS content_id
       FROM notification_targets nt
       JOIN announcements a ON a.id = nt.announcement_id
       LEFT JOIN student_notification_preferences np ON np.student_id = nt.student_id
@@ -136,6 +137,21 @@ export async function studentNotifications(ctx) {
        AND ${NOTIFICATION_PREFERENCE_CASE} = 1
      ORDER BY COALESCE(a.publish_at, a.created_at) DESC LIMIT ?`,
   a.session.student_id, limit);
+  const chatReportRows = await queryAll(ctx.env, `
+    SELECT 'chat-report:' || n.id AS id, n.reported_message_id AS announcement_id,
+           n.created_at AS delivered_at, n.read_at,
+           'بلاغ عن رسالة في المحادثة العامة' AS title,
+           'تم الإبلاغ عن رسالة في المحادثة العامة. اضغط لفتح الرسالة ومراجعتها.' AS body,
+           'chat_report' AS type, n.created_at AS publish_at, NULL AS expires_at,
+           'chat_report' AS notification_category, 'chat_message' AS content_type,
+           n.reported_message_id AS content_id
+      FROM student_chat_report_notifications n
+     WHERE n.moderator_student_id = ?
+     ORDER BY n.created_at DESC LIMIT ?`,
+  a.session.student_id, limit);
+  const rows = [...announcementRows, ...chatReportRows]
+    .sort((left, right) => String(right.publish_at || right.delivered_at || '').localeCompare(String(left.publish_at || left.delivered_at || '')))
+    .slice(0, limit);
   const unread = rows.filter(r => !r.read_at).length;
   return ok(ctx, rows, {count: rows.length, unread});
 }
@@ -145,14 +161,26 @@ export async function studentNotificationRead(ctx) {
   const body = await parseJson(ctx.request);
   const ids = Array.isArray(body?.ids) ? body.ids.map(String).filter(Boolean).slice(0, 100) : [];
   if (!ids.length) return error('NOTIFICATION_IDS_REQUIRED', 'معرّفات الإشعارات مطلوبة.', 400, ctx.requestId, ctx.cors);
-  const now = new Date().toISOString();
-  const marks = ids.map(() => '?').join(',');
-  const result = await ctx.env.DB.prepare(
-    `UPDATE notification_targets
-     SET read_at = COALESCE(read_at, ?)
-     WHERE student_id = ? AND id IN (${marks})`
-  ).bind(now, a.session.student_id, ...ids).run();
-  return ok(ctx, {updated: Number(result.meta?.changes || 0)});
+  const normalIds = ids.filter(id => !id.startsWith('chat-report:'));
+  const chatIds = ids.filter(id => id.startsWith('chat-report:')).map(id => id.substring('chat-report:'.length));
+  let updated = 0;
+  if (normalIds.length) {
+    const marks = normalIds.map(() => '?').join(',');
+    const result = await ctx.env.DB.prepare(
+      `UPDATE notification_targets SET read_at = COALESCE(read_at, ?)
+       WHERE student_id = ? AND id IN (${marks})`
+    ).bind(new Date().toISOString(), a.session.student_id, ...normalIds).run();
+    updated += Number(result.meta?.changes || 0);
+  }
+  if (chatIds.length) {
+    const marks = chatIds.map(() => '?').join(',');
+    const result = await ctx.env.DB.prepare(
+      `UPDATE student_chat_report_notifications SET read_at = COALESCE(read_at, CURRENT_TIMESTAMP)
+       WHERE moderator_student_id = ? AND id IN (${marks})`
+    ).bind(a.session.student_id, ...chatIds).run();
+    updated += Number(result.meta?.changes || 0);
+  }
+  return ok(ctx, {updated});
 }
 
 export async function registerNotificationDevice(ctx) {
@@ -181,6 +209,14 @@ export async function unregisterNotificationDevice(ctx) {
 
 export async function studentNotificationDelete(ctx, id) {
   const a = await studentAuth(ctx); if (a.response) return a.response;
+  if (id.startsWith('chat-report:')) {
+    const chatId = id.substring('chat-report:'.length);
+    const result = await ctx.env.DB.prepare(
+      'DELETE FROM student_chat_report_notifications WHERE id=? AND moderator_student_id=?'
+    ).bind(chatId, a.session.student_id).run();
+    if (!Number(result.meta?.changes || 0)) return error('NOTIFICATION_NOT_FOUND', 'الإشعار غير موجود.', 404, ctx.requestId, ctx.cors);
+    return ok(ctx, {id, deleted: true});
+  }
   const target = await queryOne(ctx.env, 'SELECT id FROM notification_targets WHERE id=? AND student_id=? LIMIT 1', id, a.session.student_id);
   if (!target) return error('NOTIFICATION_NOT_FOUND', 'الإشعار غير موجود.', 404, ctx.requestId, ctx.cors);
   await ctx.env.DB.batch([

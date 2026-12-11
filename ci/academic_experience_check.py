@@ -11,6 +11,7 @@ router = (student / 'app/router.dart').read_text(encoding='utf-8')
 subject = (student / 'features/materials/subject_details_screen.dart').read_text(encoding='utf-8')
 materials = (student / 'features/materials/materials_screen.dart').read_text(encoding='utf-8')
 schedule = (student / 'features/schedule/schedule_screen.dart').read_text(encoding='utf-8')
+academic_api = (ROOT / 'services/api/src/academic.js').read_text(encoding='utf-8')
 settings = (student / 'features/settings/settings_screen.dart').read_text(encoding='utf-8')
 preferences = (student / 'features/notifications/notification_preferences_screen.dart').read_text(encoding='utf-8')
 push = (student / 'core/notifications/push_notification_service.dart').read_text(encoding='utf-8')
@@ -32,7 +33,10 @@ checks = {
     'lecture card links to subject': bool(re.search(r"context\.push\(\s*'/materials/subject/\$\{Uri\.encodeComponent\(item\.subjectId!\)\}\?semesterId=", schedule)),
     'weekly schedule defaults to a full Sunday-to-Saturday strip': 'ScheduleCalendar.week(_selectedDate)' in schedule and 'List<DateTime>.generate(\n      7,' in (student / 'features/schedule/schedule_calendar.dart').read_text(encoding='utf-8'),
     'monthly schedule calendar supports selecting dated cells': 'ScheduleCalendar.monthGrid(_visibleMonth)' in schedule and 'GridView.builder(' in schedule,
-    'calendar distinguishes recurring lecture days': 'ScheduleCalendar.hasLectures(date, items)' in schedule,
+    'monthly calendar shows clean date cells without lecture markers': 'hasLectures' not in schedule and 'Positioned(' not in schedule[schedule.index('class _MonthGrid'):schedule.index('class _EmptySchedule')],
+    'lecture cards show only room and lecturer as details': 'item.subjectCode' not in schedule[schedule.index('class _Lecture'):],
+    'subject details hide the internal subject identifier': 'Text(code,' not in subject and 'subjectCode' in subject,
+    'student API responses keep raw Drive identifiers private': 'delete row.drive_file_id;' in academic_api and 'delete row.drive_url;' in academic_api and 'drive_file_id' not in academic_api[academic_api.index('export async function schedule'):academic_api.index('export async function progress')],
     'lecture card shows localized 12-hour times': 'ScheduleCalendar.formatTime(' in schedule and "l10n.t('scheduleAm')" in schedule and "l10n.t('schedulePm')" in schedule,
     'selected day has a dedicated empty state': "l10n.t('scheduleNoLecturesForDate'" in schedule,
     'calendar helpers cover Sunday/Saturday and month-grid dates': 'daySaturday' in localizations and 'schedule_calendar_test.dart' in str(ROOT / 'apps/student/test/schedule_calendar_test.dart'),
