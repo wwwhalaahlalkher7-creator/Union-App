@@ -1,42 +1,75 @@
+#!/usr/bin/env python3
+"""Check that Phase-F package decisions match current production usage.
+
+The original experiment report captured the pre-adoption state. Since then,
+several candidates were intentionally adopted by specific production features;
+this check protects that scoped adoption while keeping unnecessary candidates
+out of production.
+"""
 from pathlib import Path
 import re
 import sys
 
 ROOT = Path(__file__).resolve().parents[1]
-production_manifests = [
-    ROOT / 'apps/student/pubspec.yaml',
-    ROOT / 'apps/admin/pubspec.yaml',
-]
-candidate_packages = {
-    'cached_network_image',
-    'flutter_image_compress',
-    'connectivity_plus',
-    'pinput',
-    'audio_waveforms',
-    'lottie',
-}
-errors = []
-for path in production_manifests:
-    text = path.read_text(encoding='utf-8')
-    for package in candidate_packages:
-        if re.search(rf'^\s*{re.escape(package)}\s*:', text, re.MULTILINE):
-            errors.append(f'{package} leaked into production manifest: {path.relative_to(ROOT)}')
-
+student_manifest = ROOT / 'apps/student/pubspec.yaml'
+admin_manifest = ROOT / 'apps/admin/pubspec.yaml'
 lab_manifest = ROOT / 'experiments/phase-f/lab/pubspec.yaml'
-lab_main = ROOT / 'experiments/phase-f/lab/lib/main.dart'
-for path in (lab_manifest, lab_main, ROOT / 'experiments/phase-f/RESULTS.md', ROOT / 'docs/IMPROVEMENT-17-PHASE-F-RESULTS.md'):
+
+# Package -> app manifest -> source file that consumes it.
+adopted = {
+    'cached_network_image': {
+        student_manifest: ROOT / 'apps/student/lib/shared/widgets/app_network_image.dart',
+        admin_manifest: ROOT / 'apps/admin/lib/src/shared/admin_network_image.dart',
+    },
+    'flutter_image_compress': {
+        student_manifest: ROOT / 'apps/student/lib/features/student/profile_avatar_crop_dialog.dart',
+        admin_manifest: ROOT / 'apps/admin/lib/src/utils/content_image_compression.dart',
+    },
+    'audio_waveforms': {
+        student_manifest: ROOT / 'apps/student/lib/features/eino/eino_screen.dart',
+    },
+    'lottie': {
+        student_manifest: ROOT / 'apps/student/lib/features/xp/xp_screen.dart',
+    },
+}
+not_adopted = {'connectivity_plus', 'pinput'}
+all_candidates = set(adopted) | not_adopted
+errors = []
+
+for package, consumers in adopted.items():
+    for manifest, source in consumers.items():
+        manifest_text = manifest.read_text(encoding='utf-8')
+        source_text = source.read_text(encoding='utf-8')
+        if not re.search(rf'^\s*{re.escape(package)}\s*:', manifest_text, re.MULTILINE):
+            errors.append(f'{package} is required by {source.relative_to(ROOT)} but missing from {manifest.relative_to(ROOT)}')
+        if f"package:{package}/" not in source_text:
+            errors.append(f'{package} is declared but not directly consumed by {source.relative_to(ROOT)}')
+
+for manifest in (student_manifest, admin_manifest):
+    manifest_text = manifest.read_text(encoding='utf-8')
+    for package in not_adopted:
+        if re.search(rf'^\s*{re.escape(package)}\s*:', manifest_text, re.MULTILINE):
+            errors.append(f'{package} is not approved for production but appears in {manifest.relative_to(ROOT)}')
+
+for path in (
+    lab_manifest,
+    ROOT / 'experiments/phase-f/lab/lib/main.dart',
+    ROOT / 'experiments/phase-f/RESULTS.md',
+    ROOT / 'docs/IMPROVEMENT-17-PHASE-F-RESULTS.md',
+):
     if not path.exists():
-        errors.append(f'missing phase-F artifact: {path.relative_to(ROOT)}')
+        errors.append(f'missing Phase-F experiment artifact: {path.relative_to(ROOT)}')
+
 if lab_manifest.exists():
     lab_text = lab_manifest.read_text(encoding='utf-8')
-    for package in candidate_packages:
+    for package in all_candidates:
         if not re.search(rf'^\s*{re.escape(package)}\s*:', lab_text, re.MULTILINE):
-            errors.append(f'candidate is missing from isolated lab: {package}')
+            errors.append(f'Phase-F lab no longer declares candidate package: {package}')
 
 if errors:
     print('\n'.join(errors))
     sys.exit(1)
 
-print('Phase F isolation check: PASS')
-print('Production manifests: no candidate dependencies added')
-print('Candidate package declarations: isolated under experiments/phase-f/lab')
+print('Phase-F dependency adoption check passed.')
+print('Production: scoped packages are declared and consumed; non-adopted candidates stay excluded.')
+print('Experiment lab: all candidate packages remain available for comparison.')
