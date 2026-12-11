@@ -41,7 +41,7 @@ void main() {
       MaterialApp(
         home: Scaffold(
           body: ListView(
-            children: [ContentCardSkeleton(count: 2)],
+            children: [const ContentCardSkeleton(count: 2)],
           ),
         ),
       ),

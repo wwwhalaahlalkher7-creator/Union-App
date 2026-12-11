@@ -47,7 +47,7 @@ void main() {
     var calls = 0;
     final client = ApiClient(
       baseUrl: 'https://cache-auth-fallback.example',
-      authStorage: _FakeAuthStorage(token: 'student-token', studentNumber: 'STU-3001'),
+      authStorage: _FakeAuthStorage(token: 'student-token', _studentNumber: 'STU-3001'),
       client: MockClient((request) async {
         calls++;
         if (calls == 1) {
@@ -145,7 +145,7 @@ void main() {
     const path = '/api/v1/public/news';
     final firstClient = ApiClient(
       baseUrl: 'https://cache-student-isolation.example',
-      authStorage: _FakeAuthStorage(token: 'token-a', studentNumber: 'STU-A'),
+      authStorage: _FakeAuthStorage(token: 'token-a', _studentNumber: 'STU-A'),
       client: MockClient((request) async => _jsonResponse({
         'success': true,
         'data': [
@@ -163,7 +163,7 @@ void main() {
 
     final secondClient = ApiClient(
       baseUrl: 'https://cache-student-isolation.example',
-      authStorage: _FakeAuthStorage(token: 'token-b', studentNumber: 'STU-B'),
+      authStorage: _FakeAuthStorage(token: 'token-b', _studentNumber: 'STU-B'),
       client: MockClient((request) async {
         throw http.ClientException('simulated offline', request.url);
       }),
@@ -184,7 +184,7 @@ void main() {
     var calls = 0;
     final client = ApiClient(
       baseUrl: 'https://cache-mutation-invalidation.example',
-      authStorage: _FakeAuthStorage(token: 'student-token', studentNumber: 'STU-5001'),
+      authStorage: _FakeAuthStorage(token: 'student-token', _studentNumber: 'STU-5001'),
       client: MockClient((request) async {
         calls++;
         if (request.method == 'POST') {
@@ -255,7 +255,7 @@ void main() {
     var calls = 0;
     final client = ApiClient(
       baseUrl: 'https://cache-missing-identity.example',
-      authStorage: _FakeAuthStorage(token: 'student-token', studentNumber: null),
+      authStorage: _FakeAuthStorage(token: 'student-token', _studentNumber: null),
       client: MockClient((request) async {
         calls++;
         if (calls == 1) {
@@ -279,7 +279,7 @@ void main() {
     var calls = 0;
     final client = ApiClient(
       baseUrl: 'https://cache-private-route.example',
-      authStorage: _FakeAuthStorage(token: 'student-token', studentNumber: 'STU-4001'),
+      authStorage: _FakeAuthStorage(token: 'student-token', _studentNumber: 'STU-4001'),
       client: MockClient((request) async {
         calls++;
         if (calls == 1) {
@@ -307,8 +307,7 @@ http.Response _jsonResponse(Map<String, dynamic> value) => http.Response(
     );
 
 class _FakeAuthStorage implements AuthStorage {
-  _FakeAuthStorage({required this.token, required String? studentNumber})
-      : _studentNumber = studentNumber;
+  _FakeAuthStorage({required this.token, required this._studentNumber});
 
   final String? token;
   final String? _studentNumber;

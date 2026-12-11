@@ -24,13 +24,20 @@ class EinoRepository {
       var eventName = 'message';
       final dataLines = <String>[];
       for (final line in record.split('\n')) {
-        if (line.startsWith('event:')) eventName = line.substring(6).trim();
-        else if (line.startsWith('data:')) dataLines.add(line.substring(5).trimLeft());
+        if (line.startsWith('event:')) {
+          eventName = line.substring(6).trim();
+        } else if (line.startsWith('data:')) {
+          dataLines.add(line.substring(5).trimLeft());
+        }
       }
       if (dataLines.isEmpty) return null;
       final raw = dataLines.join('\n');
       dynamic decoded;
-      try { decoded = jsonDecode(raw); } catch (_) { return null; }
+      try {
+        decoded = jsonDecode(raw);
+      } catch (_) {
+        return null;
+      }
       final data = decoded is Map ? Map<String, dynamic>.from(decoded) : <String, dynamic>{};
       switch (eventName) {
         case 'start':

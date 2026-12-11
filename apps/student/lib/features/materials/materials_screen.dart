@@ -2,7 +2,6 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
-import 'package:flutter/gestures.dart' show PointerDownEvent;
 import 'package:go_router/go_router.dart';
 import 'package:http/http.dart' as http;
 import 'package:pdfrx/pdfrx.dart';
