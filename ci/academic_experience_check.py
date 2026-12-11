@@ -29,7 +29,13 @@ checks = {
     'subject workspace fetches schedule and progress': 'deps.schedule.getSchedule(semesterId: semesterId)' in subject and 'deps.progress.getProgress()' in subject,
     'subject workspace can open Eino': "context.push('/eino?from=subject'" in subject,
     'materials link to subject workspace': "'/materials/subject/${Uri.encodeComponent(entry.key)}?semesterId=" in materials,
-    'lecture card links to subject': "context.push('/materials/subject/${Uri.encodeComponent(item.subjectId!)}?semesterId=" in schedule,
+    'lecture card links to subject': bool(re.search(r"context\.push\(\s*'/materials/subject/\$\{Uri\.encodeComponent\(item\.subjectId!\)\}\?semesterId=", schedule)),
+    'weekly schedule defaults to a full Sunday-to-Saturday strip': 'ScheduleCalendar.week(_selectedDate)' in schedule and 'List<DateTime>.generate(\n      7,' in (student / 'features/schedule/schedule_calendar.dart').read_text(encoding='utf-8'),
+    'monthly schedule calendar supports selecting dated cells': 'ScheduleCalendar.monthGrid(_visibleMonth)' in schedule and 'GridView.builder(' in schedule,
+    'calendar distinguishes recurring lecture days': 'ScheduleCalendar.hasLectures(date, items)' in schedule,
+    'lecture card shows localized 12-hour times': 'ScheduleCalendar.formatTime(' in schedule and "l10n.t('scheduleAm')" in schedule and "l10n.t('schedulePm')" in schedule,
+    'selected day has a dedicated empty state': "l10n.t('scheduleNoLecturesForDate'" in schedule,
+    'calendar helpers cover Sunday/Saturday and month-grid dates': 'daySaturday' in localizations and 'schedule_calendar_test.dart' in str(ROOT / 'apps/student/test/schedule_calendar_test.dart'),
     'notification preferences route': "path: '/notification-preferences'" in router,
     'settings links notification preferences': "context.push('/notification-preferences')" in settings,
     'repository reads preferences': "'/api/v1/student/notification-preferences'" in repository,
@@ -70,6 +76,8 @@ if 'body: {key: value}' not in repository or 'updatePreference(key, value)' not 
 
 required_keys = {
     'subjectPageTitle', 'subjectMaterials', 'subjectExams', 'subjectCompleted', 'subjectProgress',
+    'month', 'daySaturday', 'previousWeek', 'nextWeek', 'previousMonth', 'nextMonth',
+    'scheduleNoLecturesForDate', 'scheduleAm', 'schedulePm',
     'subjectSchedule', 'lastUpdated', 'askEinoAboutSubject', 'openSubjectPage', 'savedFiles',
     'notificationPreferences', 'notificationPreferencesHelp', 'notificationAnnouncements',
     'notificationNews', 'notificationEvents', 'notificationAchievements', 'notificationAcademic',

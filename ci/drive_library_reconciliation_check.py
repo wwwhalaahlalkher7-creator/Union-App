@@ -30,7 +30,9 @@ checks = {
     'tutorial is an in-app guided spotlight, not pre-login onboarding': 'GuidedTourOverlay' in shell and 'guidedTourSteps' in tutorial and 'CustomPaint' in tutorial,
     'personal study center remains on profile without a dead progress route': 'personalStudyCenter' in profile and "context.go('/tools')" in profile and "context.go('/notifications')" in profile and "context.go('/progress')" not in profile,
     'exam API safely isolates the dedicated exam library': "action === 'exams'" in apps_script and 'export async function adminExams' in drive and "path === '/admin/exams'" in index,
-    'offline banner replaced with compact Wi-Fi states': 'Icons.wifi_off_rounded' in offline_widget and 'Icons.wifi_rounded' in offline_widget and 'StackFit.expand' in offline_widget,
+    'connection status is positioned next to the header bell': 'ConnectionStatusIndicator(maxWidth: indicatorMaxWidth)' in shell,
+    'connection indicator has a circular collapsed icon and dark palette': 'width: _expanded && canExpand ? expandedWidth : 34' in offline_widget and "'connection-collapsed'" in offline_widget and '_surface = Color(0xFF202124)' in offline_widget,
+    'connection status can be expanded and collapsed by tapping': 'onTap: _handleTap' in offline_widget and 'if (_expanded)' in offline_widget,
 }
 failed = [name for name, ok in checks.items() if not ok]
 for name, ok in checks.items():

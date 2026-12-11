@@ -21,6 +21,7 @@ import '../../core/storage/app_preferences.dart';
 import '../utils/navigation_visibility_policy.dart';
 import '../../features/onboarding/guided_tour_overlay.dart';
 import '../../core/notifications/push_notification_service.dart';
+import 'offline_banner.dart';
 import '../../data/models/notification_item.dart';
 
 class TrinexShell extends StatefulWidget {
@@ -880,15 +881,19 @@ class _TopHeader extends StatelessWidget {
       child: LayoutBuilder(
         builder: (context, box) {
           final compact = box.maxWidth < DesignTokens.compactWidth;
-          final button = compact ? 48.0 : 52.0;
-          final avatar = compact ? 42.0 : 46.0;
-          final logo = compact ? 48.0 : 52.0;
+          final button = compact ? 44.0 : 52.0;
+          final avatar = compact ? 38.0 : 46.0;
+          final logo = compact ? 44.0 : 52.0;
+          final brandWidth = compact ? 74.0 : 82.0;
+          final indicatorMaxWidth = (box.maxWidth - logo - 9 - brandWidth - button - avatar - 6)
+              .clamp(34.0, 136.0)
+              .toDouble();
           final primary = context.colors.primary;
 
           // The header is intentionally LTR so its physical layout stays
           // consistent in the Arabic UI:
           // left  -> TRINEX + app icon (app icon opens Settings)
-          // right -> profile + System
+          // right -> notifications + connection status + profile
           return Directionality(
             textDirection: TextDirection.ltr,
             child: Row(
@@ -943,6 +948,8 @@ class _TopHeader extends StatelessWidget {
                   badgeCount: unreadNotifications,
                   onTap: () => context.push('/notifications'),
                 ),
+                const SizedBox(width: 2),
+                ConnectionStatusIndicator(maxWidth: indicatorMaxWidth),
                 const SizedBox(width: 4),
                 _Avatar(
                   size: avatar,

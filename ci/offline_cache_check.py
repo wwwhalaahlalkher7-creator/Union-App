@@ -5,13 +5,17 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 api = (ROOT / 'apps/student/lib/core/network/api_client.dart').read_text(encoding='utf-8')
-app = (ROOT / 'apps/student/lib/app/app.dart').read_text(encoding='utf-8')
+shell = (ROOT / 'apps/student/lib/shared/widgets/trinex_shell.dart').read_text(encoding='utf-8')
+indicator = (ROOT / 'apps/student/lib/shared/widgets/offline_banner.dart').read_text(encoding='utf-8')
 cache = (ROOT / 'apps/student/lib/core/network/offline_cache.dart').read_text(encoding='utf-8')
 
 checks = {
     'persistent offline cache': 'OfflineCache.instance.write' in api and 'OfflineCache.instance.read' in api,
     'offline state': 'OfflineState.instance.markOffline' in api and 'OfflineState.instance.markOnline' in api,
-    'offline banner': 'OfflineBanner' in app,
+    'connection indicator is embedded beside the header bell': 'ConnectionStatusIndicator(maxWidth: indicatorMaxWidth)' in shell,
+    'connection indicator observes offline state locally': 'OfflineState.instance.isOffline' in indicator,
+    'connection indicator keeps a fixed dark palette': '_surface = Color(0xFF202124)' in indicator and '_foreground = Color(0xFFE8EAED)' in indicator and '_online = Color(0xFF8AB4F8)' in indicator and '_offline = Color(0xFFF2B8B5)' in indicator,
+    'connection indicator supports manual collapse': 'if (_expanded)' in indicator and '_collapse();' in indicator,
     'cache pruning': '_maxEntries' in cache and '_prune' in cache,
     'eino excluded from cache': "p.contains('/eino/')" in api,
     'auth excluded from cache': "p.contains('/auth/')" in api,

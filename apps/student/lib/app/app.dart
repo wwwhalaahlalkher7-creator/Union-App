@@ -16,7 +16,6 @@ import '../core/startup_preloader.dart';
 import '../core/notifications/push_notification_service.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'router.dart';
-import '../shared/widgets/offline_banner.dart';
 
 class TrinexApp extends StatefulWidget {
   const TrinexApp({
@@ -279,7 +278,7 @@ class _TrinexAppState extends State<TrinexApp> {
       builder: (context, child) {
         final appContent = MediaQuery(
           data: MediaQuery.of(context).copyWith(textScaler: TextScaler.noScaling),
-          child: OfflineBanner(child: child ?? const SizedBox.shrink()),
+          child: child ?? const SizedBox.shrink(),
         );
         // Keep third-party widgets that still use Flutter's legacy Material
         // library compatible while the dependency ecosystem completes migration.

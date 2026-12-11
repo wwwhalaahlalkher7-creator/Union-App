@@ -9,6 +9,15 @@ void main() {
       expect(l10n.t('home'), isNotEmpty);
       expect(l10n.t('materials'), isNotEmpty);
       expect(l10n.t('schedule'), isNotEmpty);
+      expect(l10n.t('month'), isNotEmpty);
+      expect(l10n.t('daySaturday'), isNotEmpty);
+      expect(l10n.t('previousWeek'), isNotEmpty);
+      expect(l10n.t('nextWeek'), isNotEmpty);
+      expect(l10n.t('previousMonth'), isNotEmpty);
+      expect(l10n.t('nextMonth'), isNotEmpty);
+      expect(l10n.t('scheduleNoLecturesForDate', {'date': '1'}), contains('1'));
+      expect(l10n.t('scheduleAm'), isNotEmpty);
+      expect(l10n.t('schedulePm'), isNotEmpty);
       expect(l10n.t('settings'), isNotEmpty);
       expect(l10n.t('materialSearch'), isNotEmpty);
       expect(l10n.t('chatOnlineSpace'), isNotEmpty);

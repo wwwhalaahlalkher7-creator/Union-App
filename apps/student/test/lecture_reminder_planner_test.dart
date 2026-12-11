@@ -45,6 +45,17 @@ void main() {
       expect(reminder, tz.TZDateTime(khartoum, 2026, 12, 14, 9, 20));
     });
 
+    test('moves a reminder to next week when the ten-minute mark is exactly now', () {
+      final now = tz.TZDateTime(khartoum, 2026, 12, 7, 9, 20); // Monday reminder instant
+      final reminder = LectureReminderPlanner.nextReminder(
+        location: khartoum,
+        now: now,
+        apiWeekday: DateTime.monday,
+        startTime: '09:30',
+      );
+      expect(reminder, tz.TZDateTime(khartoum, 2026, 12, 14, 9, 20));
+    });
+
     test('rejects invalid weekdays and times', () {
       final now = tz.TZDateTime(khartoum, 2026, 12, 7, 8, 0);
       expect(LectureReminderPlanner.nextReminder(
