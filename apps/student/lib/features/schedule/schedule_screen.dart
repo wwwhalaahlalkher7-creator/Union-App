@@ -6,6 +6,7 @@ import '../../core/errors/error_message.dart';
 import '../../core/errors/app_error.dart';
 import '../../core/di/app_dependencies.dart';
 import '../../core/notifications/push_notification_service.dart';
+import '../../core/theme/design_tokens.dart';
 import '../../data/models/schedule_item.dart';
 import '../../data/repositories/schedule_repository.dart';
 import '../../shared/widgets/login_required_card.dart';
