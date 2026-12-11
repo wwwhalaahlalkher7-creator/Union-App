@@ -79,7 +79,7 @@ class _ShimmerBoxState extends State<ShimmerBox>
   void _syncAnimation() {
     final reduceMotion = MediaQuery.of(context).disableAnimations;
     _controller.duration = Duration(milliseconds: reduceMotion ? 3000 : 1350);
-    final shouldAnimate = TickerMode.valuesOf(context).enabled;
+    final shouldAnimate = TickerMode.of(context);
     if (shouldAnimate && !_controller.isAnimating) {
       _controller.repeat();
     } else if (!shouldAnimate && _controller.isAnimating) {

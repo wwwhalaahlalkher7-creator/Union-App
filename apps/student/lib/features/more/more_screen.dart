@@ -16,11 +16,11 @@ class MoreScreen extends StatelessWidget {
     final l10n = AppLocalizations.of(context);
     final services = <_MoreItem>[
       _MoreItem('notifications', Icons.notifications_none_rounded, '/notifications', guidedTourNotificationsKey),
-      const _MoreItem('generalChat', Icons.forum_outlined, '/general-chat'),
+      _MoreItem('generalChat', Icons.forum_outlined, '/general-chat'),
       _MoreItem('downloads', Icons.download_for_offline_outlined, '/downloads', guidedTourDownloadsKey),
-      const _MoreItem('feedbackReports', Icons.feedback_outlined, '/feedback'),
-      const _MoreItem('xpLevel', Icons.bolt_rounded, '/xp'),
-      const _MoreItem('recent', Icons.history_rounded, '/recent'),
+      _MoreItem('feedbackReports', Icons.feedback_outlined, '/feedback'),
+      _MoreItem('xpLevel', Icons.bolt_rounded, '/xp'),
+      _MoreItem('recent', Icons.history_rounded, '/recent'),
       _MoreItem('engineeringTools', Icons.construction_outlined, '/tools', guidedTourToolsKey),
       _MoreItem('market', Icons.storefront_outlined, '/market', guidedTourMarketKey),
       _MoreItem('settings', Icons.settings_outlined, '/settings', guidedTourSettingsKey),

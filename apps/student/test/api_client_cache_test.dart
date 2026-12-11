@@ -307,15 +307,8 @@ http.Response _jsonResponse(Map<String, dynamic> value) => http.Response(
     );
 
 class _FakeAuthStorage implements AuthStorage {
-  _FakeAuthStorage({
-    required String? token,
-    required String? studentNumber,
-  }) : this._internal(token: token, studentNumber: studentNumber);
-
-  _FakeAuthStorage._internal({
-    required this.token,
-    required this._studentNumber,
-  });
+  _FakeAuthStorage({required this.token, required String? studentNumber})
+      : _studentNumber = studentNumber;
 
   final String? token;
   final String? _studentNumber;

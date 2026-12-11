@@ -606,7 +606,7 @@ class _EinoScreenState extends State<EinoScreen> {
                     textDirection: TextDirection.rtl,
                     decoration: InputDecoration(
                       hintText: l10n.t('einoVisionPromptHint'),
-                      border: const OutlineInputBorder(),
+                      border: OutlineInputBorder(),
                     ),
                   ),
                   const SizedBox(height: 14),

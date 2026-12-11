@@ -597,7 +597,7 @@ class _TrinexShellState extends State<TrinexShell>
         extra: <String, Object?>{
           'openedByShake': true,
           'initialCategory': 'bug',
-          'attachmentPath': ?screenshotPath,
+          if (screenshotPath != null) 'attachmentPath': screenshotPath,
         },
       );
     } catch (error, stackTrace) {

@@ -188,8 +188,8 @@ class _SettingsScreenState extends State<SettingsScreen>
       ]);
       if (!mounted) return;
       setState(() {
-        _wifiOnly = values[0];
-        _exportPublic = values[1];
+        _wifiOnly = values[0] as bool;
+        _exportPublic = values[1] as bool;
         _loadingDownloadPreferences = false;
       });
     } catch (_) {
@@ -510,10 +510,10 @@ class _SettingsScreenState extends State<SettingsScreen>
                         border: Border.all(color: context.colors.primary.withValues(alpha: .35)),
                         boxShadow: [BoxShadow(color: context.colors.primary.withValues(alpha: .18), blurRadius: 24)],
                       ),
-                      child: const Column(
+                      child: Column(
                         mainAxisSize: MainAxisSize.min,
                         crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
+                        children: const [
                           ShimmerBox(width: 150, height: 17),
                           SizedBox(height: 17),
                           ShimmerBox(width: double.infinity, height: 42),

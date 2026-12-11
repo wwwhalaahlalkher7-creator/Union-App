@@ -1,6 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:leo_association/data/repositories/eino_repository.dart';
+import '../lib/data/repositories/eino_repository.dart';
 
 void main() {
   group('EinoSuggestedAction', () {

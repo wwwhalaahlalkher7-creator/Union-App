@@ -213,7 +213,7 @@ class _XpHero extends StatelessWidget {
                         height: 48,
                         fit: BoxFit.contain,
                         repeat: false,
-                        errorBuilder: (_, _, _) => Icon(
+                        errorBuilder: (_, __, ___) => Icon(
                           Icons.bolt_rounded,
                           color: cs.onPrimaryContainer,
                           size: 27,

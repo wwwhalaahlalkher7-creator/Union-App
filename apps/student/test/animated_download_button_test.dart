@@ -42,8 +42,9 @@ void main() {
     expect(find.text('45%'), findsOneWidget);
   });
 
-  testWidgets('success state morphs into the local view action', (tester) async {
+  testWidgets('success state morphs into the compact local view action', (tester) async {
     var phase = DownloadActionPhase.success;
+    var viewCalls = 0;
 
     await tester.pumpWidget(
       MaterialApp(
@@ -59,7 +60,7 @@ void main() {
                 retryLabel: 'Retry',
                 tooltip: 'Download sheet',
                 onDownload: () {},
-                onView: () {},
+                onView: () => viewCalls++,
                 onSuccessAnimationComplete: () =>
                     setState(() => phase = DownloadActionPhase.view),
               ),
@@ -72,7 +73,13 @@ void main() {
     expect(find.text('Done'), findsOneWidget);
     await tester.pump(const Duration(milliseconds: 930));
     await tester.pump(const Duration(milliseconds: 240));
+    // The compact success design intentionally displays only the eye icon;
+    // the localized action name remains available through Tooltip/Semantics.
     expect(find.byIcon(Icons.visibility_rounded), findsOneWidget);
-    expect(find.text('View'), findsOneWidget);
+    expect(find.byTooltip('View'), findsOneWidget);
+    expect(find.text('View'), findsNothing);
+
+    await tester.tap(find.byIcon(Icons.visibility_rounded));
+    expect(viewCalls, 1);
   });
 }

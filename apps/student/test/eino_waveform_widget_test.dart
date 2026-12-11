@@ -11,7 +11,7 @@ void main() {
           body: AudioWaveforms(
             recorderController: controller,
             size: const Size(280, 36),
-            waveStyle: const WaveStyle(
+            waveStyle: WaveStyle(
               waveThickness: 2,
               spacing: 3,
               showMiddleLine: false,

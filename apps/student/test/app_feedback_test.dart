@@ -11,7 +11,7 @@ void main() {
     expect(guidedTourSteps.map((step) => step.targetKey).toSet(), hasLength(11));
   });
 
-  testWidgets('app feedback uses a floating snackbar with the requested message', (tester) async {
+  testWidgets('app feedback uses the custom overlay toast with the requested message', (tester) async {
     late BuildContext pageContext;
     await tester.pumpWidget(
       MaterialApp(
@@ -32,7 +32,14 @@ void main() {
     await tester.pump();
 
     expect(find.text('تم الحفظ'), findsOneWidget);
-    expect(find.byType(SnackBar), findsOneWidget);
+    expect(
+      find.ancestor(
+        of: find.text('تم الحفظ'),
+        matching: find.byType(Overlay),
+      ),
+      findsOneWidget,
+    );
+    expect(find.byType(SnackBar), findsNothing);
     expect(tester.takeException(), isNull);
   });
 
@@ -41,7 +48,7 @@ void main() {
       MaterialApp(
         home: Scaffold(
           body: ListView(
-            children: [const ContentCardSkeleton(count: 2)],
+            children: [ContentCardSkeleton(count: 2)],
           ),
         ),
       ),
