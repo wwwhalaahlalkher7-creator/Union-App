@@ -1,4 +1,3 @@
-import '../../shared/widgets/app_feedback.dart';
 part of 'materials_screen.dart';
 
 class PdfMaterialViewerScreen extends StatefulWidget {

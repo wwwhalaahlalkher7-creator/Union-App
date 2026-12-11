@@ -17,7 +17,8 @@ checks = {
     'chat route closure creates a one-shot return cue': 'class EinoMotionSession' in orb and 'markChatClosed()' in screen and 'consumeReturnAnimation()' in shell,
     'hidden floating orb suspends while chat is open and resumes afterward': 'EinoMotionSession.changes.addListener(_handleChatSessionChange)' in face and 'if (EinoMotionSession.chatOpen)' in face and 'suspendWhileChatOpen: true' in shell and '_controller.stop(canceled: false)' in face,
     'shell restores return animation for all Eino routes': '_playPendingEinoReturn()' in shell and "oldWidget.location.startsWith('/eino')" in shell and 'returning: true' in shell,
-    'all identified Eino entry points mark chat state': 'EinoMotionSession.markChatOpened()' in shell and 'EinoMotionSession.markChatOpened()' in screen and "context.push('/eino?from=home')" in home,
+    'floating Eino entry point marks chat state before opening': 'EinoMotionSession.markChatOpened()' in shell and 'EinoMotionSession.markChatOpened()' in screen and 'onTap: _openEinoWithTransition' in shell and 'EinoFloatingButton(' in shell,
+    'removed Home Eino card is not treated as a live entry point': "context.push('/eino?from=home')" not in home,
     'widget tests cover chat suspension and return animation': 'background orb pauses during chat and resumes on return' in tests and 'EinoMotionSession.markChatOpened()' in tests and 'EinoMotionSession.markChatClosed()' in tests,
 }
 for name, passed in checks.items():

@@ -16,7 +16,7 @@ const checks = [
   ['automatic queue processor runs on scheduled trigger', /processPendingEinoMaterialIndexes\(env, 1\)/.test(index)],
   ['queue retries are capped at three attempts', /attempts\+1 >= 3/.test(eino)],
   ['manual endpoint remains protected', /if \(!internalWorker\)/.test(eino)],
-  ['exam PDFs excluded from regular material sync', drive.includes('index.files.filter(file => file?.isExam !== true') && appsScript.includes('isExam: !!examMode')],
+  ['exam PDFs excluded from regular material sync', /if \(!file \|\| file\.isExam === true\) return false/.test(drive) && /index\.files\.filter\(isSupportedStudyPdf\)/.test(drive) && appsScript.includes('isExam: !!examMode')],
 ];
 for (const [name, pass] of checks) console.log(`${pass ? 'PASS' : 'FAIL'} ${name}`);
 assert.ok(checks.every(([, pass]) => pass), 'Eino Drive auto-index checks failed');

@@ -12,7 +12,7 @@ import '../../core/storage/app_preferences.dart';
 import '../../data/repositories/downloaded_materials_store.dart';
 import 'settings_widgets.dart';
 import '../../shared/widgets/app_feedback.dart';
-import '../../shared/widgets/list_skeleton.dart';
+import '../../shared/widgets/responsive_content.dart';
 
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({
