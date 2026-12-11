@@ -277,6 +277,7 @@ class _GeneralChatScreenState extends State<GeneralChatScreen> with TickerProvid
     }
     setState(() => _highlightedMessageId = id);
     _highlightController.forward(from: 0);
+    if (!target.mounted) return;
     await Scrollable.ensureVisible(target, duration: const Duration(milliseconds: 360), curve: Curves.easeOutCubic, alignment: .35);
   }
 
@@ -552,7 +553,6 @@ class _GeneralChatScreenState extends State<GeneralChatScreen> with TickerProvid
                   ),
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
-                    crossAxisSize: CrossAxisSize.min,
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       if ('${message['replyToMessageId'] ?? ''}'.isNotEmpty) _buildQuotedMessagePreview(context, message),
@@ -628,26 +628,39 @@ class _GeneralChatScreenState extends State<GeneralChatScreen> with TickerProvid
     return ConstrainedBox(
       constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * .68),
       child: Container(
-      margin: const EdgeInsets.only(bottom: 5),
-      padding: const EdgeInsetsDirectional.only(start: 8, end: 6, top: 5, bottom: 5),
-      decoration: BoxDecoration(color: scheme.surface.withValues(alpha: .55), borderRadius: BorderRadius.circular(8), border: BorderDirectional(start: BorderSide(color: scheme.primary, width: 3))),
-      child: InkWell(
-        onTap: () {
-          final targetId = '${message['replyToMessageId'] ?? ''}';
-          if (targetId.isNotEmpty) _jumpToMessage(targetId);
-        },
-        borderRadius: BorderRadius.circular(8),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisSize: CrossAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(name.isEmpty ? AppLocalizations.of(context).t('messageUnavailable') : name, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 10, fontWeight: FontWeight.w800, color: scheme.primary)),
-            Text(body.isEmpty ? AppLocalizations.of(context).t('messageUnavailable') : body, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 11, color: scheme.onSurfaceVariant)),
-          ],
+        margin: const EdgeInsets.only(bottom: 5),
+        padding: const EdgeInsetsDirectional.only(start: 8, end: 6, top: 5, bottom: 5),
+        decoration: BoxDecoration(
+          color: scheme.surface.withValues(alpha: .55),
+          borderRadius: BorderRadius.circular(8),
+          border: BorderDirectional(start: BorderSide(color: scheme.primary, width: 3)),
+        ),
+        child: InkWell(
+          onTap: () {
+            final targetId = '${message['replyToMessageId'] ?? ''}';
+            if (targetId.isNotEmpty) _jumpToMessage(targetId);
+          },
+          borderRadius: BorderRadius.circular(8),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                name.isEmpty ? AppLocalizations.of(context).t('messageUnavailable') : name,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontSize: 10, fontWeight: FontWeight.w800, color: scheme.primary),
+              ),
+              Text(
+                body.isEmpty ? AppLocalizations.of(context).t('messageUnavailable') : body,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontSize: 11, color: scheme.onSurfaceVariant),
+              ),
+            ],
+          ),
         ),
       ),
-    ),
     );
   }
 

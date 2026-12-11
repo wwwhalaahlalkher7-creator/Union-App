@@ -27,8 +27,8 @@ class _LikeActionIconState extends State<LikeActionIcon> with SingleTickerProvid
     duration: const Duration(milliseconds: 330),
   );
   late final Animation<double> _scale = TweenSequence<double>([
-    TweenSequenceItem(tween: Tween(begin: 1, end: 1.28).chain(CurveTween(curve: Curves.easeOutBack)), weight: 48),
-    TweenSequenceItem(tween: Tween(begin: 1.28, end: 1).chain(CurveTween(curve: Curves.easeOutCubic)), weight: 52),
+    TweenSequenceItem(tween: Tween<double>(begin: 1.0, end: 1.28).chain(CurveTween(curve: Curves.easeOutBack)), weight: 48),
+    TweenSequenceItem(tween: Tween<double>(begin: 1.28, end: 1.0).chain(CurveTween(curve: Curves.easeOutCubic)), weight: 52),
   ]).animate(_controller);
 
   @override

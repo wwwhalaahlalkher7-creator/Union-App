@@ -260,8 +260,9 @@ class _PdfMaterialViewerScreenState extends State<PdfMaterialViewerScreen> {
       );
       if (update.newlyAwardedBadges.isNotEmpty && mounted) {
         try {
-          final snapshot = await AppDependencies.instance.badges.getBadges();
           final language = AppLocalizations.of(context).locale.languageCode;
+          final snapshot = await AppDependencies.instance.badges.getBadges();
+          if (!mounted) return;
           final names = <String>[];
           for (final id in update.newlyAwardedBadges) {
             final badge = snapshot.badges.where((item) => item.id == id).firstOrNull;

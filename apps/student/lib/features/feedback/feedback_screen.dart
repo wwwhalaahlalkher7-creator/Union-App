@@ -240,6 +240,7 @@ class _FeedbackScreenState extends State<FeedbackScreen> with WidgetsBindingObse
       );
       if (!mounted) return;
       await _deleteCachedAttachment();
+      if (!mounted) return;
       _titleController.clear();
       _detailsController.clear();
       setState(() {
