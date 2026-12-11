@@ -48,10 +48,10 @@ class MaterialRowSkeleton extends StatelessWidget {
   Widget build(BuildContext context) => Column(
         children: [
           for (var i = 0; i < count; i++) ...[
-            AppCardSkeletonRow(
-              leading: const ShimmerBox(width: 42, height: 42, radius: 12),
-              lines: const [double.infinity, 150, 92],
-              trailing: const ShimmerBox(width: 40, height: 36, radius: 18),
+            const AppCardSkeletonRow(
+              leading: ShimmerBox(width: 42, height: 42, radius: 12),
+              lines: [double.infinity, 150, 92],
+              trailing: ShimmerBox(width: 40, height: 36, radius: 18),
             ),
             if (i != count - 1) const SizedBox(height: DesignTokens.space12),
           ],
@@ -69,10 +69,10 @@ class ScheduleRowSkeleton extends StatelessWidget {
   Widget build(BuildContext context) => Column(
         children: [
           for (var i = 0; i < count; i++) ...[
-            AppCardSkeletonRow(
-              leading: const ShimmerBox(width: 52, height: 58, radius: 13),
-              lines: const [double.infinity, 180, 120],
-              trailing: const ShimmerBox(width: 54, height: 24, radius: 12),
+            const AppCardSkeletonRow(
+              leading: ShimmerBox(width: 52, height: 58, radius: 13),
+              lines: [double.infinity, 180, 120],
+              trailing: ShimmerBox(width: 54, height: 24, radius: 12),
               height: 94,
             ),
             if (i != count - 1) const SizedBox(height: DesignTokens.space10),
@@ -126,17 +126,17 @@ class ProfileHeaderSkeleton extends StatelessWidget {
   const ProfileHeaderSkeleton({super.key});
 
   @override
-  Widget build(BuildContext context) => AppCard(
+  Widget build(BuildContext context) => const AppCard(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.center,
           children: [
-            const ShimmerBox(width: 88, height: 88, radius: 44),
-            const SizedBox(height: 12),
-            const ShimmerBox(width: 176, height: 16),
-            const SizedBox(height: 8),
-            const ShimmerBox(width: 118, height: 11),
-            const SizedBox(height: 16),
-            const Row(
+            ShimmerBox(width: 88, height: 88, radius: 44),
+            SizedBox(height: 12),
+            ShimmerBox(width: 176, height: 16),
+            SizedBox(height: 8),
+            ShimmerBox(width: 118, height: 11),
+            SizedBox(height: 16),
+            Row(
               children: [
                 Expanded(child: ShimmerBox(width: double.infinity, height: 52)),
                 SizedBox(width: 8),

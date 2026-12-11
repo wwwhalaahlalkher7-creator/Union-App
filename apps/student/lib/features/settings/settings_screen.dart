@@ -387,7 +387,7 @@ class _SettingsScreenState extends State<SettingsScreen>
                             ],
                           ),
                           if (_changingLanguage)
-                            Positioned.fill(
+                            const Positioned.fill(
                               child: IgnorePointer(
                                 child: Row(
                                   children: [
@@ -396,11 +396,11 @@ class _SettingsScreenState extends State<SettingsScreen>
                                         width: double.infinity,
                                         height: 56,
                                         radius: 16,
-                                        duration: const Duration(milliseconds: 2100),
+                                        duration: Duration(milliseconds: 2100),
                                       ),
                                     ),
-                                    const SizedBox(width: 10),
-                                    const ShimmerBox(
+                                    SizedBox(width: 10),
+                                    ShimmerBox(
                                       width: 52,
                                       height: 52,
                                       radius: 26,

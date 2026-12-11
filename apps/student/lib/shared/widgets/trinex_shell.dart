@@ -624,7 +624,7 @@ class _TrinexShellState extends State<TrinexShell>
         extra: <String, Object?>{
           'openedByShake': true,
           'initialCategory': 'bug',
-          if (screenshotPath != null) 'attachmentPath': screenshotPath,
+          'attachmentPath': ?screenshotPath,
         },
       );
     } catch (error, stackTrace) {
@@ -685,7 +685,6 @@ class _TrinexShellState extends State<TrinexShell>
 
   @override
   Widget build(BuildContext context) {
-    final keyboardVisible = MediaQuery.viewInsetsOf(context).bottom > 0;
     return Scaffold(
       backgroundColor: Theme.of(context).scaffoldBackgroundColor,
       body: Stack(

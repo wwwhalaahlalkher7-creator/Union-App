@@ -42,11 +42,11 @@ class _StudentPublicProfileScreenState extends State<StudentPublicProfileScreen>
         builder: (context, snapshot) {
           if (snapshot.connectionState == ConnectionState.waiting) {
             return ListView(
-              padding: EdgeInsets.all(16),
+              padding: const EdgeInsets.all(16),
               children: [
-                ProfileHeaderSkeleton(),
-                SizedBox(height: 12),
-                ContentCardSkeleton(withImage: false),
+                const ProfileHeaderSkeleton(),
+                const SizedBox(height: 12),
+                const ContentCardSkeleton(withImage: false),
               ],
             );
           }
