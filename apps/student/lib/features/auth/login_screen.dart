@@ -87,6 +87,7 @@ class _LoginScreenState extends State<LoginScreen> {
       await prefs.init();
       await prefs.setOnboardingCompleted(true);
       await prefs.setGuestModeEnabled(false);
+      await prefs.scheduleFirstAuthenticatedGuidedTour();
 
       if (!mounted) return;
       HapticFeedback.mediumImpact();

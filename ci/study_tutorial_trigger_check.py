@@ -1,28 +1,30 @@
 #!/usr/bin/env python3
-"""Guard the account-scoped post-registration guided tour."""
+"""Guard the device-scoped first-authenticated-session guided tour."""
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 register = (ROOT / 'apps/student/lib/features/auth/register_screen.dart').read_text()
 login = (ROOT / 'apps/student/lib/features/auth/login_screen.dart').read_text()
-onboarding = (ROOT / 'apps/student/lib/features/onboarding/onboarding_screen.dart').read_text()
 shell = (ROOT / 'apps/student/lib/shared/widgets/trinex_shell.dart').read_text()
 overlay = (ROOT / 'apps/student/lib/features/onboarding/guided_tour_overlay.dart').read_text()
 preferences = (ROOT / 'apps/student/lib/core/storage/app_preferences.dart').read_text()
-auth = (ROOT / 'services/api/src/auth.js').read_text()
+more = (ROOT / 'apps/student/lib/features/more/more_screen.dart').read_text()
 test = (ROOT / 'apps/student/test/study_tutorial_trigger_test.dart').read_text()
 
+guest_section = login.split('// Continue as Guest link', 1)[-1]
+
 checks = {
-    'registration response explicitly identifies the first registration transition': "registrationTransition: true" in auth and "identity.registrationTransition === true" in auth and "registrationTransition: true" in auth,
-    'successful registration schedules the account-scoped tour without optional transition metadata': 'final result = await repo.register(' in register and 'prefs.learningModeCompletedFor(studentNumber)' in register and 'final shouldStartTour = !tutorialAlreadyCompleted' in register and 'setLearningModePendingFor(studentNumber, shouldStartTour)' in register and "result['registrationTransition'] == true" not in register,
-    'tour state is account-scoped and completion is persisted per student': '_tutorialPendingPrefix' in preferences and 'learningModePendingFor(String studentNumber)' in preferences and 'setLearningModeCompletedFor' in preferences,
-    'ordinary login does not create a registration tour': 'setLearningModePendingFor' not in login,
-    'guest onboarding does not create a registration tour': 'setLearningModePendingFor' not in onboarding,
-    'shell reads the pending flag for the authenticated student': 'authStorage.studentNumber' in shell and 'learningModePendingFor(studentNumber)' in shell and 'learningModeCompletedFor(studentNumber)' in shell,
-    'tour waits for the actual home shell target': "widget.location != '/home'" in shell and 'guidedTourHomeNavKey.currentContext' in shell,
-    'tour is a spotlight overlay with real navigation and Eino anchors': 'class GuidedTourOverlay' in overlay and 'CustomPaint' in overlay and 'guidedTourHomeNavKey' in overlay and 'guidedTourMaterialsKey' in overlay and 'guidedTourEinoKey' in overlay,
-    'shell advances and completes the guided route sequence': 'GuidedTourOverlay(' in shell and '_onGuidedTourTargetTap' in shell and '_completeGuidedTour' in shell,
-    'widget tests cover account-scoped state and real spotlight interaction': 'learningModePendingFor' in test and 'GuidedTourOverlay' in test and 'guidedTourHomeNavKey' in test,
+    'ordinary sign-in schedules the first device-scoped tour': 'await prefs.scheduleFirstAuthenticatedGuidedTour();' in login,
+    'registration also schedules the first authenticated session': 'await prefs.scheduleFirstAuthenticatedGuidedTour();' in register,
+    'guest entry never schedules the tour': 'scheduleFirstAuthenticatedGuidedTour' not in guest_section and 'setGuestModeEnabled(true)' in guest_section,
+    'tour completion and pending state are device-scoped preferences': '_guidedTourPendingKey' in preferences and '_guidedTourCompletedKey' in preferences and 'bool get guidedTourPending' in preferences and 'bool get guidedTourCompleted' in preferences,
+    'schedule is idempotent after pending or completion': 'if (guidedTourCompleted || guidedTourPending) return;' in preferences,
+    'shell requires a real authenticated student before showing the tour': 'if (studentNumber.isEmpty) return; // Guests never see the guided tour.' in shell and 'if (!preferences.guidedTourPending) return;' in shell,
+    'tour completion clears pending state and persists completion': 'await preferences.completeGuidedTour();' in shell and 'await _prefs.setBool(_guidedTourCompletedKey, true);' in preferences and 'await _prefs.remove(_guidedTourPendingKey);' in preferences,
+    'manual replay remains available only to authenticated students': 'if (studentNumber.isEmpty)' in more and 'await preferences.setGuidedTourPending(true);' in more,
+    'tour waits for the real home anchor before displaying': "widget.location != '/home'" in shell and 'guidedTourHomeNavKey.currentContext' in shell,
+    'tour remains a spotlight overlay with real navigation and Eino anchors': 'class GuidedTourOverlay' in overlay and 'CustomPaint' in overlay and 'guidedTourMaterialsKey' in overlay and 'guidedTourEinoKey' in overlay,
+    'tests cover device-scoped scheduling and manual replay': 'first authenticated login schedules one device-scoped tour' in test and 'manual tour replay can schedule a tour after the first one completed' in test,
 }
 for name, passed in checks.items():
     print(('PASS' if passed else 'FAIL') + ' ' + name)

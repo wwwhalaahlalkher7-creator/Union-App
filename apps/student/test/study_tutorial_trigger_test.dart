@@ -12,19 +12,34 @@ void main() {
     SharedPreferences.setMockInitialValues({});
   });
 
-  test('guided tour pending and completion state is isolated per student', () async {
+  test('first authenticated login schedules one device-scoped tour', () async {
     final preferences = AppPreferences();
     await preferences.init();
 
-    await preferences.setLearningModePendingFor('24-001', true);
-    expect(preferences.learningModePendingFor('24-001'), isTrue);
-    expect(preferences.learningModePendingFor('24-002'), isFalse);
+    expect(preferences.guidedTourPending, isFalse);
+    expect(preferences.guidedTourCompleted, isFalse);
+    await preferences.scheduleFirstAuthenticatedGuidedTour();
+    expect(preferences.guidedTourPending, isTrue);
 
-    await preferences.setLearningModeCompletedFor('24-001', true);
-    await preferences.setLearningModePendingFor('24-001', false);
-    expect(preferences.learningModeCompletedFor('24-001'), isTrue);
-    expect(preferences.learningModePendingFor('24-001'), isFalse);
-    expect(preferences.learningModeCompletedFor('24-002'), isFalse);
+    // Repeating the schedule call for a different account does not create a
+    // second tour because the state belongs to this installation, not a user.
+    await preferences.scheduleFirstAuthenticatedGuidedTour();
+    expect(preferences.guidedTourPending, isTrue);
+
+    await preferences.completeGuidedTour();
+    expect(preferences.guidedTourPending, isFalse);
+    expect(preferences.guidedTourCompleted, isTrue);
+
+    await preferences.scheduleFirstAuthenticatedGuidedTour();
+    expect(preferences.guidedTourPending, isFalse);
+  });
+
+  test('manual tour replay can schedule a tour after the first one completed', () async {
+    final preferences = AppPreferences();
+    await preferences.init();
+    await preferences.completeGuidedTour();
+    await preferences.setGuidedTourPending(true);
+    expect(preferences.guidedTourPending, isTrue);
   });
 
   testWidgets('guided tour spotlights the real home navigation anchor', (tester) async {

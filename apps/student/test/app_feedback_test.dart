@@ -43,6 +43,20 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  test('feedback palette stays fixed for all semantic message types', () {
+    expect(AppFeedback.colorsFor(AppFeedbackType.success).background, const Color(0xFFE6F4EA));
+    expect(AppFeedback.colorsFor(AppFeedbackType.success).foreground, const Color(0xFF137333));
+    expect(AppFeedback.colorsFor(AppFeedbackType.info).background, const Color(0xFFE8F0FE));
+    expect(AppFeedback.colorsFor(AppFeedbackType.info).foreground, const Color(0xFF174EA6));
+    expect(AppFeedback.colorsFor(AppFeedbackType.warning).background, const Color(0xFFFFF4E5));
+    expect(AppFeedback.colorsFor(AppFeedbackType.warning).foreground, const Color(0xFF8A4B08));
+    expect(AppFeedback.colorsFor(AppFeedbackType.error).background, const Color(0xFFFCE8E6));
+    expect(AppFeedback.colorsFor(AppFeedbackType.error).foreground, const Color(0xFFB3261E));
+    expect(AppFeedback.colorsFor(AppFeedbackType.progress).background, const Color(0xFFE8EAED));
+    expect(AppFeedback.colorsFor(AppFeedbackType.progress).foreground, const Color(0xFF3C4043));
+    expect(AppFeedback.colorsFor(AppFeedbackType.progress).icon, isNull);
+  });
+
   testWidgets('content skeleton keeps its card structure and remains renderable', (tester) async {
     await tester.pumpWidget(
       MaterialApp(

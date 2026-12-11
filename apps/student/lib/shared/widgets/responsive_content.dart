@@ -46,12 +46,14 @@ class ShimmerBox extends StatefulWidget {
     required this.width,
     required this.height,
     this.radius = DesignTokens.radius14,
+    this.duration = const Duration(milliseconds: 1350),
     super.key,
   });
 
   final double width;
   final double height;
   final double radius;
+  final Duration duration;
 
   @override
   State<ShimmerBox> createState() => _ShimmerBoxState();
@@ -66,7 +68,7 @@ class _ShimmerBoxState extends State<ShimmerBox>
     super.initState();
     _controller = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 1350),
+      duration: widget.duration,
     );
   }
 
@@ -76,9 +78,15 @@ class _ShimmerBoxState extends State<ShimmerBox>
     _syncAnimation();
   }
 
+  @override
+  void didUpdateWidget(covariant ShimmerBox oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.duration != widget.duration) _syncAnimation();
+  }
+
   void _syncAnimation() {
     final reduceMotion = MediaQuery.of(context).disableAnimations;
-    _controller.duration = Duration(milliseconds: reduceMotion ? 3000 : 1350);
+    _controller.duration = reduceMotion ? Duration(milliseconds: widget.duration.inMilliseconds * 2) : widget.duration;
     final shouldAnimate = TickerMode.of(context);
     if (shouldAnimate && !_controller.isAnimating) {
       _controller.repeat();

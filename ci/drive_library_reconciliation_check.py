@@ -9,6 +9,8 @@ index = (ROOT / 'services/api/src/index.js').read_text()
 admin = (ROOT / 'services/api/src/admin.js').read_text()
 academic_ui = (ROOT / 'apps/admin/lib/src/features/academic/academic_page.dart').read_text(encoding='utf-8')
 register = (ROOT / 'apps/student/lib/features/auth/register_screen.dart').read_text()
+login = (ROOT / 'apps/student/lib/features/auth/login_screen.dart').read_text()
+preferences = (ROOT / 'apps/student/lib/core/storage/app_preferences.dart').read_text()
 shell = (ROOT / 'apps/student/lib/shared/widgets/trinex_shell.dart').read_text()
 tutorial = (ROOT / 'apps/student/lib/features/onboarding/guided_tour_overlay.dart').read_text()
 profile = (ROOT / 'apps/student/lib/features/student/student_screen.dart').read_text()
@@ -24,7 +26,7 @@ checks = {
     'Drive file and folder deletion': "action === 'deleteFiles'" in apps_script and "action === 'deleteFolders'" in apps_script and 'deleteDriveFoldersViaAppsScript' in admin,
     'guard against incomplete sync deactivation': 'أُوقفت مزامنة الحذف لحماية البيانات الحالية' in drive,
     'native admin academic UI uses canonical API field names': all(key in academic_ui for key in ('department_id', 'semester_id', 'subject_id', 'day_of_week', 'start_time', 'end_time')),
-    'successful registration schedules the first account-scoped tour': 'final result = await repo.register(' in register and 'prefs.learningModeCompletedFor(studentNumber)' in register and 'setLearningModePendingFor(studentNumber, shouldStartTour)' in register,
+    'first authenticated login schedules one device-scoped tour': 'await prefs.scheduleFirstAuthenticatedGuidedTour();' in login and 'await prefs.scheduleFirstAuthenticatedGuidedTour();' in register and '_guidedTourCompletedKey' in preferences and 'if (guidedTourCompleted || guidedTourPending) return;' in preferences and 'if (studentNumber.isEmpty) return; // Guests never see the guided tour.' in shell,
     'tutorial is an in-app guided spotlight, not pre-login onboarding': 'GuidedTourOverlay' in shell and 'guidedTourSteps' in tutorial and 'CustomPaint' in tutorial,
     'personal study center remains on profile without a dead progress route': 'personalStudyCenter' in profile and "context.go('/tools')" in profile and "context.go('/notifications')" in profile and "context.go('/progress')" not in profile,
     'exam API safely isolates the dedicated exam library': "action === 'exams'" in apps_script and 'export async function adminExams' in drive and "path === '/admin/exams'" in index,

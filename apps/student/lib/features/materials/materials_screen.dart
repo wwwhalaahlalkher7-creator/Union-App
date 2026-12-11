@@ -50,7 +50,6 @@ class _MaterialsScreenState extends State<MaterialsScreen> {
   String _query = '';
   final TextEditingController _searchController = TextEditingController();
   final FocusNode _searchFocusNode = FocusNode();
-  int _searchOutsideTapCount = 0;
   bool _searchExpanded = false;
   bool _examMode = false;
   Future<List<MaterialItem>>? _examFuture;
@@ -83,7 +82,6 @@ class _MaterialsScreenState extends State<MaterialsScreen> {
   }
 
   void _collapseSearch() {
-    _searchOutsideTapCount = 0;
     _searchFocusNode.unfocus();
     _searchController.clear();
     if (_searchExpanded || _query.isNotEmpty) {
@@ -95,9 +93,7 @@ class _MaterialsScreenState extends State<MaterialsScreen> {
   }
 
   void _onSearchTapOutside(PointerDownEvent event) {
-    if (!_searchExpanded) return;
-    _searchOutsideTapCount++;
-    if (_searchOutsideTapCount >= 3) _collapseSearch();
+    if (_searchExpanded) _collapseSearch();
   }
 
   void _changeSemester(String value) {
@@ -106,7 +102,6 @@ class _MaterialsScreenState extends State<MaterialsScreen> {
     _searchController.clear();
     final repository = AppDependencies.instance.materials;
     setState(() {
-      _searchOutsideTapCount = 0;
       _searchExpanded = false;
       _query = '';
       _semesterId = value;
@@ -969,7 +964,7 @@ class _MaterialsScreenState extends State<MaterialsScreen> {
                           Positioned.fill(
                             child: Row(
                               children: [
-                                if (_semesters.isNotEmpty)
+                                if (_semesters.isNotEmpty && !_searchExpanded)
                                   Expanded(
                                     child: Padding(
                                       padding: const EdgeInsetsDirectional.only(end: 58),
@@ -1032,7 +1027,6 @@ class _MaterialsScreenState extends State<MaterialsScreen> {
                                             controller: _searchController,
                                             focusNode: _searchFocusNode,
                                             autofocus: true,
-                                            onTap: () => _searchOutsideTapCount = 0,
                                             onChanged: (value) => setState(() => _query = value),
                                             textInputAction: TextInputAction.search,
                                             decoration: InputDecoration(
@@ -1060,8 +1054,7 @@ class _MaterialsScreenState extends State<MaterialsScreen> {
                                       onPressed: () {
                                         setState(() {
                                           _searchExpanded = true;
-                                          _searchOutsideTapCount = 0;
-                                        });
+                                                                            });
                                         WidgetsBinding.instance.addPostFrameCallback((_) {
                                           if (mounted) _searchFocusNode.requestFocus();
                                         });
@@ -1120,8 +1113,7 @@ class _MaterialsScreenState extends State<MaterialsScreen> {
                           _searchFocusNode.unfocus();
                           setState(() {
                             _searchExpanded = false;
-                            _searchOutsideTapCount = 0;
-                            _query = '';
+                                                  _query = '';
                             _examMode = !_examMode;
                             if (_examMode) {
                               _examFuture ??= AppDependencies.instance.materials.exams(

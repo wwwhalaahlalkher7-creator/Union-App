@@ -1,28 +1,22 @@
-/// Routes whose primary content is a vertically scrollable reading/list view.
-/// Short forms and focused chat routes intentionally keep navigation visible.
-bool supportsAutoHideNavigation(String location) {
-  const supportedRoutes = <String>[
-    '/home',
-    '/media',
-    '/materials',
-    '/downloads',
-    '/schedule',
-    '/notifications',
-  ];
+/// Bottom navigation auto-hide is intentionally restricted to the Media
+/// landing page. Detail views and every other section keep it visible.
+bool supportsAutoHideNavigation(String location) => location == '/media';
 
-  return supportedRoutes.any(
-    (route) => location == route || location.startsWith('$route/'),
-  );
-}
-
-/// Returns whether a user scroll should hide the bottom navigation.
-/// `scrollingDown` means the user is moving deeper into the vertical content.
-bool shouldHideNavigationForScroll({
+/// Maps scroll movement to navigation displacement. Positive scroll deltas hide
+/// the bar; negative deltas restore it. One navigation height of scrolling
+/// moves it fully out of view, with no timer-based animation lag.
+double navigationHideProgressAfterScroll({
+  required double currentProgress,
+  required double scrollDelta,
   required String location,
-  required double pixels,
-  required bool scrollingDown,
   required bool keyboardVisible,
+  double distanceToHide = 86,
 }) {
-  if (!supportsAutoHideNavigation(location) || keyboardVisible) return false;
-  return scrollingDown && pixels > 48;
+  if (!supportsAutoHideNavigation(location) || keyboardVisible ||
+      distanceToHide <= 0 || scrollDelta == 0) {
+    return currentProgress.clamp(0.0, 1.0).toDouble();
+  }
+  return (currentProgress + scrollDelta / distanceToHide)
+      .clamp(0.0, 1.0)
+      .toDouble();
 }

@@ -20,6 +20,12 @@ allow = {
     # These are physical resistor band/body colors used to render the component,
     # not application UI surfaces or semantic theme colors.
     Path('apps/student/lib/features/tools/resistor_calculator_tab.dart'),
+    # Product-approved semantic feedback colors intentionally remain identical
+    # across light/dark themes and user-selected accent palettes.
+    Path('apps/student/lib/shared/widgets/app_feedback.dart'),
+    # Connection status follows the OS brightness, with fixed accessible colors
+    # independent of the app's selected accent color.
+    Path('apps/student/lib/shared/widgets/offline_banner.dart'),
 }
 hex_re = re.compile(r'\b(?:const\s+)?Color\(0x[0-9A-Fa-f]{8}\)')
 violations = []

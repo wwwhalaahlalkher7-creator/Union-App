@@ -87,12 +87,14 @@ class _SettingsScreenState extends State<SettingsScreen>
       _changingLanguage = true;
     });
 
-    // Let the user see a deliberate transition before Flutter flips the
-    // entire text direction and rebuilds the localized tree.
-    await Future<void>.delayed(const Duration(milliseconds: 360));
+    // Show the placeholders briefly before the locale changes, then keep
+    // them visible for a full slow shimmer cycle while the localized subtree
+    // settles. Only the two real controls are covered; the rest of the page
+    // remains mounted and visible.
+    await Future<void>.delayed(const Duration(milliseconds: 220));
     if (!mounted) return;
     widget.onLocaleChanged(locale);
-    await Future<void>.delayed(const Duration(milliseconds: 620));
+    await Future<void>.delayed(const Duration(milliseconds: 1900));
     if (mounted) setState(() => _changingLanguage = false);
   }
 
@@ -334,49 +336,80 @@ class _SettingsScreenState extends State<SettingsScreen>
                     SettingsSection(
                       title: l10n.t('language'),
                       icon: Icons.translate_rounded,
-                      child: Row(
+                      child: Stack(
                         children: [
-                          Expanded(
-                            child: SettingsLanguageSelector(
-                              current: languageCode,
-                              onChanged: (locale) {
-                                if (locale != null) _changeLanguage(locale);
-                              },
-                            ),
-                          ),
-                          const SizedBox(width: 10),
-                          Tooltip(
-                            message: _selectedThemeMode == ThemeMode.dark ? l10n.t('light') : l10n.t('dark'),
-                            child: Material(
-                              color: context.colors.primaryContainer,
-                              shape: const CircleBorder(),
-                              child: InkWell(
-                                customBorder: const CircleBorder(),
-                                onTap: () => _changeTheme(
-                                  _selectedThemeMode == ThemeMode.dark ? ThemeMode.light : ThemeMode.dark,
-                                ),
+                          Row(
+                            children: [
+                              Expanded(
                                 child: SizedBox(
-                                  width: 52,
-                                  height: 52,
-                                  child: Center(
-                                    child: AnimatedSwitcher(
-                                      duration: const Duration(milliseconds: 420),
-                                      transitionBuilder: (child, animation) => RotationTransition(
-                                        turns: Tween<double>(begin: .78, end: 1).animate(animation),
-                                        child: FadeTransition(opacity: animation, child: child),
-                                      ),
-                                      child: Icon(
-                                        _selectedThemeMode == ThemeMode.dark ? Icons.dark_mode_rounded : Icons.light_mode_rounded,
-                                        key: ValueKey(_selectedThemeMode),
-                                        color: context.colors.onPrimaryContainer,
-                                        size: 24,
+                                  height: 56,
+                                  child: SettingsLanguageSelector(
+                                    current: languageCode,
+                                    onChanged: (locale) {
+                                      if (locale != null) _changeLanguage(locale);
+                                    },
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 10),
+                              Tooltip(
+                                message: _selectedThemeMode == ThemeMode.dark ? l10n.t('light') : l10n.t('dark'),
+                                child: Material(
+                                  color: context.colors.primaryContainer,
+                                  shape: const CircleBorder(),
+                                  child: InkWell(
+                                    customBorder: const CircleBorder(),
+                                    onTap: () => _changeTheme(
+                                      _selectedThemeMode == ThemeMode.dark ? ThemeMode.light : ThemeMode.dark,
+                                    ),
+                                    child: SizedBox(
+                                      width: 52,
+                                      height: 52,
+                                      child: Center(
+                                        child: AnimatedSwitcher(
+                                          duration: const Duration(milliseconds: 420),
+                                          transitionBuilder: (child, animation) => RotationTransition(
+                                            turns: Tween<double>(begin: .78, end: 1).animate(animation),
+                                            child: FadeTransition(opacity: animation, child: child),
+                                          ),
+                                          child: Icon(
+                                            _selectedThemeMode == ThemeMode.dark ? Icons.dark_mode_rounded : Icons.light_mode_rounded,
+                                            key: ValueKey(_selectedThemeMode),
+                                            color: context.colors.onPrimaryContainer,
+                                            size: 24,
+                                          ),
+                                        ),
                                       ),
                                     ),
                                   ),
                                 ),
                               ),
-                            ),
+                            ],
                           ),
+                          if (_changingLanguage)
+                            Positioned.fill(
+                              child: IgnorePointer(
+                                child: Row(
+                                  children: [
+                                    Expanded(
+                                      child: ShimmerBox(
+                                        width: double.infinity,
+                                        height: 56,
+                                        radius: 16,
+                                        duration: const Duration(milliseconds: 2100),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 10),
+                                    const ShimmerBox(
+                                      width: 52,
+                                      height: 52,
+                                      radius: 26,
+                                      duration: Duration(milliseconds: 2100),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
                         ],
                       ),
                     ),
@@ -496,37 +529,6 @@ class _SettingsScreenState extends State<SettingsScreen>
             ),
           ],
         ),
-            if (_changingLanguage)
-              Positioned.fill(
-                child: ColoredBox(
-                  color: Colors.black.withValues(alpha: .30),
-                  child: Center(
-                    child: Container(
-                      width: 300,
-                      padding: const EdgeInsets.all(20),
-                      decoration: BoxDecoration(
-                        color: Theme.of(context).colorScheme.surface,
-                        borderRadius: BorderRadius.circular(20),
-                        border: Border.all(color: context.colors.primary.withValues(alpha: .35)),
-                        boxShadow: [BoxShadow(color: context.colors.primary.withValues(alpha: .18), blurRadius: 24)],
-                      ),
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: const [
-                          ShimmerBox(width: 150, height: 17),
-                          SizedBox(height: 17),
-                          ShimmerBox(width: double.infinity, height: 42),
-                          SizedBox(height: 12),
-                          ShimmerBox(width: double.infinity, height: 18),
-                          SizedBox(height: 8),
-                          ShimmerBox(width: 210, height: 12),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-              ),
           ],
         ),
       ),

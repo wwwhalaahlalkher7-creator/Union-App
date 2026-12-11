@@ -5,7 +5,6 @@ import 'dart:typed_data' show ByteData;
 import 'dart:ui' show ImageByteFormat;
 
 import 'package:material_ui/material_ui.dart';
-import 'package:flutter/rendering.dart' show ScrollDirection;
 import 'package:go_router/go_router.dart';
 import 'package:sensors_plus/sensors_plus.dart';
 import 'package:path_provider/path_provider.dart';
@@ -51,6 +50,7 @@ class _TrinexShellState extends State<TrinexShell>
   bool _reduceMotion = false;
   double _einoMotionBoost = 0;
   Timer? _einoMotionTimer;
+  Timer? _einoAutoHideTimer;
   Timer? _pulseIdleTimer;
 
   bool _einoVisible = false;
@@ -63,7 +63,8 @@ class _TrinexShellState extends State<TrinexShell>
   bool _guidedTourActionRunning = false;
   bool _guidedTourCheckRunning = false;
   bool _guidedTourCheckRequested = false;
-  bool _navigationHidden = false;
+  double _navigationHideProgress = 0;
+  static const double _navigationHeight = 86;
   int _shakePeakCount = 0;
   DateTime _lastShakePeakAt = DateTime.fromMillisecondsSinceEpoch(0);
   double _gravityX = 0, _gravityY = 0, _gravityZ = 0;
@@ -76,10 +77,12 @@ class _TrinexShellState extends State<TrinexShell>
       widget.location.startsWith('/materials/subject/') ||
       EinoImmersiveSurfaces.activeCount.value > 0;
 
-  bool get _hideFloatingEino =>
+  bool get _einoRouteDisallowsFloating =>
       widget.location.startsWith('/student') ||
-      widget.location.startsWith('/eino') ||
-      _readingMode;
+      widget.location.startsWith('/eino');
+
+  bool get _hideFloatingEino =>
+      _einoRouteDisallowsFloating || _readingMode;
 
   void _schedulePulseIdle() {
     _pulseIdleTimer?.cancel();
@@ -162,10 +165,36 @@ class _TrinexShellState extends State<TrinexShell>
     if (!mounted) return;
     final shouldHide = EinoImmersiveSurfaces.activeCount.value > 0;
     if (shouldHide && _einoVisible) {
+      _einoAutoHideTimer?.cancel();
       setState(() => _einoVisible = false);
     } else if (!shouldHide && !_hideFloatingEino &&
         MediaQuery.viewInsetsOf(context).bottom == 0) {
       setState(() => _einoVisible = true);
+    }
+  }
+
+  void _hideEinoFromEdge() {
+    _einoAutoHideTimer?.cancel();
+    _einoAutoHideTimer = null;
+    if (!mounted || !_readingMode || !_einoVisible || _einoRouteActive) return;
+    setState(() => _einoVisible = false);
+  }
+
+  void _restoreEinoFromEdge() {
+    if (!mounted || !_readingMode || _einoRouteDisallowsFloating || _einoRouteActive) return;
+    _einoAutoHideTimer?.cancel();
+    setState(() => _einoVisible = true);
+    _schedulePulseIdle();
+    // Keep the reading canvas clear unless the student is actively using Eino.
+    // A restored orb stays available for eight seconds, then slides back to
+    // its edge handle. Tapping anywhere outside it hides it immediately.
+    _einoAutoHideTimer = Timer(const Duration(seconds: 8), _hideEinoFromEdge);
+  }
+
+  void _handleEinoTapOutside(PointerDownEvent event) {
+    if (_readingMode && _einoVisible && !_einoRouteActive &&
+        !_einoTransitionRunning) {
+      _hideEinoFromEdge();
     }
   }
 
@@ -192,6 +221,7 @@ class _TrinexShellState extends State<TrinexShell>
       // The transition falls back to a centered reveal if no root overlay exists.
     }
     _einoTransitionRunning = true;
+    _einoAutoHideTimer?.cancel();
     _pulseIdleTimer?.cancel();
     _pulse.stop(canceled: false);
 
@@ -270,8 +300,8 @@ class _TrinexShellState extends State<TrinexShell>
   void didChangeDependencies() {
     super.didChangeDependencies();
     final keyboardVisible = MediaQuery.viewInsetsOf(context).bottom > 0;
-    if (keyboardVisible && _navigationHidden) {
-      _navigationHidden = false;
+    if (keyboardVisible && _navigationHideProgress != 0) {
+      _navigationHideProgress = 0;
     }
     final reduceMotion = MediaQuery.of(context).disableAnimations;
     if (_reduceMotion == reduceMotion) return;
@@ -316,10 +346,7 @@ class _TrinexShellState extends State<TrinexShell>
       if (studentNumber.isEmpty) return; // Guests never see the guided tour.
       final preferences = AppPreferences();
       await preferences.init();
-      if (!preferences.learningModePendingFor(studentNumber) ||
-          preferences.learningModeCompletedFor(studentNumber)) {
-        return;
-      }
+      if (!preferences.guidedTourPending) return;
 
       // Wait for the real home content to render before placing the spotlight.
       var targetReady = false;
@@ -420,8 +447,7 @@ class _TrinexShellState extends State<TrinexShell>
       if (studentNumber.isNotEmpty) {
         final preferences = AppPreferences();
         await preferences.init();
-        await preferences.setLearningModeCompletedFor(studentNumber, true);
-        await preferences.setLearningModePendingFor(studentNumber, false);
+        await preferences.completeGuidedTour();
       }
     } catch (error, stackTrace) {
       // Never block app access if local preference storage is unavailable.
@@ -438,7 +464,8 @@ class _TrinexShellState extends State<TrinexShell>
       _playPendingEinoReturn();
     }
     if (oldWidget.location != widget.location) {
-      _navigationHidden = false;
+      _navigationHideProgress = 0;
+      _einoAutoHideTimer?.cancel();
     }
     if (oldWidget.location != widget.location && widget.location == '/home' && _guidedTourStep == null) {
       // Registration may finish while the shell already exists; always retry
@@ -614,6 +641,7 @@ class _TrinexShellState extends State<TrinexShell>
     EinoImmersiveSurfaces.activeCount.removeListener(_handleImmersiveSurfaceChange);
     guidedTourReplaySignal.removeListener(_handleGuidedTourReplayRequest);
     _einoMotionTimer?.cancel();
+    _einoAutoHideTimer?.cancel();
     _stopShakeDetection();
     _notificationSubscription?.cancel();
     FocusManager.instance.removeListener(_handleFocusChange);
@@ -622,37 +650,28 @@ class _TrinexShellState extends State<TrinexShell>
     super.dispose();
   }
 
-  bool _handleUserScroll(UserScrollNotification notification) {
+  bool _handleScrollNotification(ScrollNotification notification) {
     if (notification.depth != 0 ||
         notification.metrics.axis != Axis.vertical ||
+        notification is! ScrollUpdateNotification ||
         !supportsAutoHideNavigation(widget.location)) {
       return false;
     }
 
     final keyboardVisible = MediaQuery.viewInsetsOf(context).bottom > 0;
-    if (keyboardVisible) {
-      return false;
-    }
-
-    final direction = notification.direction;
-    final scrollingDown = direction == ScrollDirection.reverse;
-    final hide = shouldHideNavigationForScroll(
+    if (keyboardVisible) return false;
+    final delta = notification.scrollDelta ?? 0;
+    if (delta > 0 && notification.metrics.pixels <= 0) return false;
+    final next = navigationHideProgressAfterScroll(
+      currentProgress: _navigationHideProgress,
+      scrollDelta: delta,
       location: widget.location,
-      pixels: notification.metrics.pixels,
-      scrollingDown: scrollingDown,
       keyboardVisible: keyboardVisible,
+      distanceToHide: _navigationHeight,
     );
-
-    if (direction != ScrollDirection.idle) {
-      if (hide && !_navigationHidden) {
-        setState(() => _navigationHidden = true);
-      } else if (direction == ScrollDirection.forward && _navigationHidden) {
-        // Keep the bar hidden while scrolling down or resting; restore it only
-        // after the student intentionally scrolls upward.
-        setState(() => _navigationHidden = false);
-      }
+    if ((next - _navigationHideProgress).abs() > 0.0001 && mounted) {
+      setState(() => _navigationHideProgress = next);
     }
-
     return false;
   }
 
@@ -667,8 +686,6 @@ class _TrinexShellState extends State<TrinexShell>
   @override
   Widget build(BuildContext context) {
     final keyboardVisible = MediaQuery.viewInsetsOf(context).bottom > 0;
-    final hideNavigation = !keyboardVisible &&
-        _navigationHidden && supportsAutoHideNavigation(widget.location);
     return Scaffold(
       backgroundColor: Theme.of(context).scaffoldBackgroundColor,
       body: Stack(
@@ -693,8 +710,8 @@ class _TrinexShellState extends State<TrinexShell>
                         alignment: Alignment.topCenter,
                         child: ConstrainedBox(
                           constraints: BoxConstraints(maxWidth: maxWidth),
-                          child: NotificationListener<UserScrollNotification>(
-                            onNotification: _handleUserScroll,
+                          child: NotificationListener<ScrollNotification>(
+                            onNotification: _handleScrollNotification,
                             child: EinoNavigationScope(
                               onOpen: ({
                                 BuildContext? sourceContext,
@@ -711,16 +728,21 @@ class _TrinexShellState extends State<TrinexShell>
                       );
                     },
                   ),
-                  if (_einoVisible || _einoRouteActive)
-                    PositionedDirectional(
-                      end: 16,
-                      bottom: 18,
-                      child: KeyedSubtree(
-                        key: guidedTourEinoKey,
-                        child: Opacity(
-                          opacity: _einoRouteActive && !_einoVisible ? 0 : 1,
-                          child: IgnorePointer(
-                            ignoring: _einoRouteActive,
+                  AnimatedPositionedDirectional(
+                    duration: const Duration(milliseconds: 380),
+                    curve: Curves.easeInOutCubic,
+                    end: _einoVisible ? 16 : -88,
+                    bottom: 18,
+                    child: KeyedSubtree(
+                      key: guidedTourEinoKey,
+                      child: AnimatedOpacity(
+                        duration: const Duration(milliseconds: 220),
+                        curve: Curves.easeInOut,
+                        opacity: _einoVisible && !_einoRouteActive ? 1 : 0,
+                        child: IgnorePointer(
+                          ignoring: !_einoVisible || _einoRouteActive,
+                          child: TapRegion(
+                            onTapOutside: _handleEinoTapOutside,
                             child: SizedBox(
                               // Keep a real RenderBox anchor for the page reveal.
                               key: _einoButtonKey,
@@ -736,6 +758,7 @@ class _TrinexShellState extends State<TrinexShell>
                         ),
                       ),
                     ),
+                  ),
                   // In focused reading screens, Eino leaves the canvas but
                   // leaves a slim handle exactly at the edge where its orb
                   // normally rests. The wider gesture target tolerates Android
@@ -750,7 +773,7 @@ class _TrinexShellState extends State<TrinexShell>
                       height: 86,
                       child: GestureDetector(
                         behavior: HitTestBehavior.opaque,
-                        onTap: () => setState(() => _einoVisible = true),
+                        onTap: _restoreEinoFromEdge,
                         onPanStart: (_) {
                           _edgeDragDistance = 0;
                           _edgeDragVerticalDistance = 0;
@@ -766,7 +789,7 @@ class _TrinexShellState extends State<TrinexShell>
                           _edgeDragDistance = 0;
                           _edgeDragVerticalDistance = 0;
                           if (movedInward && mostlyHorizontal && mounted) {
-                            setState(() => _einoVisible = true);
+                            _restoreEinoFromEdge();
                           }
                         },
                         child: Align(
@@ -793,21 +816,32 @@ class _TrinexShellState extends State<TrinexShell>
                 ],
               ),
             ),
-            AnimatedSize(
-              duration: _reduceMotion
-                  ? Duration.zero
-                  : const Duration(milliseconds: 220),
-              curve: Curves.easeOutCubic,
-              alignment: Alignment.topCenter,
-              child: hideNavigation
-                  ? const SizedBox.shrink()
-                  : Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        _MainNav(selected: index),
-                        const SizedBox(height: 4),
-                      ],
+            SizedBox(
+              height: _navigationHeight * (1 - _navigationHideProgress),
+              child: ClipRect(
+                child: Stack(
+                  children: [
+                    PositionedDirectional(
+                      start: 0,
+                      end: 0,
+                      bottom: -_navigationHideProgress * _navigationHeight,
+                      child: IgnorePointer(
+                        ignoring: _navigationHideProgress >= 0.98,
+                        child: Opacity(
+                          opacity: 1 - _navigationHideProgress,
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              _MainNav(selected: index),
+                              const SizedBox(height: 4),
+                            ],
+                          ),
+                        ),
+                      ),
                     ),
+                  ],
+                ),
+              ),
             ),
           ],
             ),

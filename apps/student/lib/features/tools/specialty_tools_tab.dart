@@ -66,7 +66,6 @@ class _SpecialtyToolsTabState extends State<_SpecialtyToolsTab> {
             Text(description),
             const SizedBox(height: 12),
             TextField(controller: first, keyboardType: const TextInputType.numberWithOptions(decimal: true, signed: true), decoration: InputDecoration(labelText: inputLabel(0))),
-            if (!title.contains('الأنظمة العددية')) ...[
               const SizedBox(height: 8),
               if (!usesUnitPicker) TextField(controller: second, keyboardType: const TextInputType.numberWithOptions(decimal: true, signed: true), decoration: InputDecoration(labelText: inputLabel(1))),
               if (needsThird) ...[
@@ -78,7 +77,6 @@ class _SpecialtyToolsTabState extends State<_SpecialtyToolsTab> {
                 const SizedBox(height: 8),
                 DropdownButtonFormField<String>(initialValue: toUnit, decoration: const InputDecoration(labelText: 'إلى الوحدة'), items: unitOptions.map((u) => DropdownMenuItem(value: u, child: Text(u))).toList(), onChanged: (v) { if (v != null) { setDialogState(() => toUnit = v); } }),
               ],
-            ],
             if (result.isNotEmpty) ...[const SizedBox(height: 14), SelectableText(result, style: const TextStyle(fontWeight: FontWeight.w800, height: 1.5))],
           ])),
           actions: [
@@ -88,10 +86,7 @@ class _SpecialtyToolsTabState extends State<_SpecialtyToolsTab> {
               final b = double.tryParse(second.text.trim().replaceAll(',', '.'));
               final c = double.tryParse(third.text.trim().replaceAll(',', '.'));
               String output;
-              if (title.contains('الأنظمة العددية')) {
-                final n = int.tryParse(first.text.trim());
-                output = n == null ? 'أدخل عددًا صحيحًا صالحًا.' : '$n (عشري) = ${n.toRadixString(2)} (ثنائي)\n${n.toRadixString(16).toUpperCase()} (سداسي عشر)';
-              } else if (a == null || !a.isFinite) {
+              if (a == null || !a.isFinite) {
                 output = 'أدخل قيمة رقمية صحيحة.';
               } else if (usesUnitPicker) {
                 if (title == 'تحويل الإجهاد') {
@@ -199,7 +194,6 @@ class _SpecialtyToolsTabState extends State<_SpecialtyToolsTab> {
             ('نسبة الأبعاد', 'مقارنة أبعاد المخطط مع الأبعاد الفعلية.', Icons.aspect_ratio_rounded),
           ],
           'computing' => <(String, String, IconData)>[
-            ('تحويل الأنظمة العددية', 'تحويل الأعداد بين الثنائي والعشري والسداسي عشر.', Icons.numbers_rounded),
             ('حاسبة البتات والبايتات', 'تحويل bit و byte و KB و MB و GB.', Icons.memory_rounded),
             ('قانون أوم للإلكترونيات', 'أدخل الجهد V والتيار I لحساب المقاومة R = V ÷ I.', Icons.electrical_services_rounded),
             ('تحويل الوحدات', 'أدوات عامة للقياسات الهندسية.', Icons.swap_horiz_rounded),
@@ -208,7 +202,6 @@ class _SpecialtyToolsTabState extends State<_SpecialtyToolsTab> {
             ('مقياس الرسم', 'مفيد لطلاب العمارة والرسم الهندسي.', Icons.architecture_rounded),
             ('حجم الخرسانة', 'حساب أولي للحجم من الأبعاد المدخلة.', Icons.view_in_ar_rounded),
             ('قانون أوم', 'أداة أساسية لدوائر الكهرباء والإلكترونيات.', Icons.bolt_rounded),
-            ('تحويل الأنظمة العددية', 'للطلاب في الحوسبة والإلكترونيات الرقمية.', Icons.numbers_rounded),
           ],
         };
         return RefreshIndicator(

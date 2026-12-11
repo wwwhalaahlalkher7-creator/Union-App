@@ -11,6 +11,37 @@ class AppFeedback {
 
   static OverlayEntry? _activeEntry;
 
+  /// Stable semantic colors shared by every theme and selected accent color.
+  static ({Color background, Color foreground, IconData? icon}) colorsFor(
+    AppFeedbackType type,
+  ) => switch (type) {
+        AppFeedbackType.success => (
+            background: const Color(0xFFE6F4EA),
+            foreground: const Color(0xFF137333),
+            icon: Icons.check_circle_outline_rounded,
+          ),
+        AppFeedbackType.info => (
+            background: const Color(0xFFE8F0FE),
+            foreground: const Color(0xFF174EA6),
+            icon: Icons.info_outline_rounded,
+          ),
+        AppFeedbackType.warning => (
+            background: const Color(0xFFFFF4E5),
+            foreground: const Color(0xFF8A4B08),
+            icon: Icons.warning_amber_rounded,
+          ),
+        AppFeedbackType.error => (
+            background: const Color(0xFFFCE8E6),
+            foreground: const Color(0xFFB3261E),
+            icon: Icons.error_outline_rounded,
+          ),
+        AppFeedbackType.progress => (
+            background: const Color(0xFFE8EAED),
+            foreground: const Color(0xFF3C4043),
+            icon: null,
+          ),
+      };
+
   static OverlayEntry? show(
     BuildContext context, {
     required String message,
@@ -26,42 +57,15 @@ class AppFeedback {
     if (overlay == null) return null;
     if (replaceCurrent) _removeActive();
 
-    final colors = Theme.of(context).colorScheme;
-    final (background, foreground, icon) = switch (type) {
-      AppFeedbackType.success => (
-          colors.tertiaryContainer,
-          colors.onTertiaryContainer,
-          Icons.check_circle_outline_rounded,
-        ),
-      AppFeedbackType.info => (
-          colors.inverseSurface,
-          colors.onInverseSurface,
-          Icons.info_outline_rounded,
-        ),
-      AppFeedbackType.warning => (
-          colors.secondaryContainer,
-          colors.onSecondaryContainer,
-          Icons.warning_amber_rounded,
-        ),
-      AppFeedbackType.error => (
-          colors.errorContainer,
-          colors.onErrorContainer,
-          Icons.error_outline_rounded,
-        ),
-      AppFeedbackType.progress => (
-          colors.surfaceContainerHighest,
-          colors.onSurface,
-          null,
-        ),
-    };
+    final palette = colorsFor(type);
 
     late final OverlayEntry entry;
     entry = OverlayEntry(
       builder: (overlayContext) => _AppFeedbackToast(
         message: text,
-        background: background,
-        foreground: foreground,
-        icon: icon,
+        background: palette.background,
+        foreground: palette.foreground,
+        icon: palette.icon,
         duration: duration ?? _defaultDuration(type),
         actionLabel: actionLabel,
         onAction: onAction,

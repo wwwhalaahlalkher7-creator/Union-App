@@ -8,8 +8,8 @@ class AppPreferences {
   static const _guestModeKey = 'explicit_guest_mode_enabled';
   static const _shakeFeedbackHintKey = 'shake_feedback_hint_shown';
   static const _accentKey = 'accent_color_id';
-  static const _tutorialCompletedPrefix = 'learning_mode_completed_';
-  static const _tutorialPendingPrefix = 'learning_mode_pending_';
+  static const _guidedTourPendingKey = 'first_authenticated_guided_tour_pending';
+  static const _guidedTourCompletedKey = 'first_authenticated_guided_tour_completed';
 
   late SharedPreferences _prefs;
 
@@ -86,39 +86,28 @@ class AppPreferences {
     await _prefs.setBool(_onboardingKey, value);
   }
 
-  /// Tracks the interactive learning walkthrough separately for each student.
-  bool learningModeCompletedFor(String studentNumber) {
-    final id = studentNumber.trim();
-    if (id.isEmpty) return false;
-    return _prefs.getBool('$_tutorialCompletedPrefix$id') ?? false;
+  /// The first authenticated session after installation schedules one
+  /// device-scoped walkthrough. It is intentionally not tied to a student ID.
+  bool get guidedTourPending => _prefs.getBool(_guidedTourPendingKey) ?? false;
+
+  bool get guidedTourCompleted => _prefs.getBool(_guidedTourCompletedKey) ?? false;
+
+  Future<void> scheduleFirstAuthenticatedGuidedTour() async {
+    if (guidedTourCompleted || guidedTourPending) return;
+    await _prefs.setBool(_guidedTourPendingKey, true);
   }
 
-
-  /// Marks a newly registered account as waiting for its in-app guided tour.
-  /// This is separate from completion so returning users and guests are skipped.
-  Future<void> setLearningModePendingFor(String studentNumber, bool value) async {
-    final id = studentNumber.trim();
-    if (id.isEmpty) return;
-    final key = '$_tutorialPendingPrefix$id';
+  Future<void> setGuidedTourPending(bool value) async {
     if (value) {
-      await _prefs.setBool(key, true);
+      await _prefs.setBool(_guidedTourPendingKey, true);
     } else {
-      await _prefs.remove(key);
+      await _prefs.remove(_guidedTourPendingKey);
     }
   }
 
-  bool learningModePendingFor(String studentNumber) {
-    final id = studentNumber.trim();
-    if (id.isEmpty) return false;
-    return _prefs.getBool('$_tutorialPendingPrefix$id') ?? false;
+  Future<void> completeGuidedTour() async {
+    await _prefs.setBool(_guidedTourCompletedKey, true);
+    await _prefs.remove(_guidedTourPendingKey);
   }
 
-  Future<void> setLearningModeCompletedFor(
-    String studentNumber,
-    bool value,
-  ) async {
-    final id = studentNumber.trim();
-    if (id.isEmpty) return;
-    await _prefs.setBool('$_tutorialCompletedPrefix$id', value);
-  }
 }

@@ -125,8 +125,7 @@ class MoreScreen extends StatelessWidget {
 
       final preferences = AppPreferences();
       await preferences.init();
-      await preferences.setLearningModeCompletedFor(studentNumber, false);
-      await preferences.setLearningModePendingFor(studentNumber, true);
+      await preferences.setGuidedTourPending(true);
       if (!context.mounted) return;
       AppFeedback.show(
         context,

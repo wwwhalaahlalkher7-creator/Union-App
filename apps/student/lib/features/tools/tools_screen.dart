@@ -6,7 +6,6 @@ import '../../shared/utils/engineering_calculations.dart';
 import '../../core/di/app_dependencies.dart';
 
 part 'unit_converter_tab.dart';
-part 'gpa_calculator_tab.dart';
 part 'resistor_calculator_tab.dart';
 part 'engineering_references_tab.dart';
 part 'specialty_tools_tab.dart';
@@ -19,7 +18,7 @@ class ToolsScreen extends StatefulWidget {
 }
 
 class _ToolsScreenState extends State<ToolsScreen> with SingleTickerProviderStateMixin {
-  late final TabController _tabController = TabController(length: 5, vsync: this);
+  late final TabController _tabController = TabController(length: 4, vsync: this);
 
   @override
   void dispose() {
@@ -40,7 +39,6 @@ class _ToolsScreenState extends State<ToolsScreen> with SingleTickerProviderStat
           tabAlignment: TabAlignment.start,
           tabs: [
             Tab(icon: const Icon(Icons.straighten_rounded), text: l10n.t('unitConverter')),
-            Tab(icon: const Icon(Icons.calculate_rounded), text: l10n.t('gpaCalculator')),
             Tab(icon: const Icon(Icons.palette_outlined), text: l10n.t('resistorCalculator')),
             Tab(icon: const Icon(Icons.menu_book_rounded), text: l10n.t('engineeringReferences')),
             Tab(icon: const Icon(Icons.school_outlined), text: l10n.t('specialtyTools')),
@@ -51,7 +49,6 @@ class _ToolsScreenState extends State<ToolsScreen> with SingleTickerProviderStat
         controller: _tabController,
         children: const [
           _UnitConverterTab(),
-          _GpaCalculatorTab(),
           _ResistorCalculatorTab(),
           _EngineeringReferencesTab(),
           _SpecialtyToolsTab(),

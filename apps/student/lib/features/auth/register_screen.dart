@@ -122,8 +122,8 @@ class _RegisterScreenState extends State<RegisterScreen> {
       await AppDependencies.instance.authStorage.saveSession(<String, dynamic>{
         ...result,
         // Some registration responses omit this field even though it was
-        // supplied by the student. Keep the local identity so the first-run
-        // guided tour can be associated with the newly registered account.
+        // supplied by the student. Preserve the local identity so the shell
+        // can recognize this as an authenticated student session, not a guest.
         'studentNumber': result['studentNumber'] ?? studentNumber,
       });
 
@@ -131,20 +131,16 @@ class _RegisterScreenState extends State<RegisterScreen> {
       await prefs.init();
       await prefs.setOnboardingCompleted(true);
       await prefs.setGuestModeEnabled(false);
-      // A successful registration schedules the first tour for this account.
-      // Ordinary login never reaches this code path, and a completed tour is
-      // not replayed unless the student explicitly requests it from More.
-      final tutorialAlreadyCompleted =
-          prefs.learningModeCompletedFor(studentNumber);
-      final shouldStartTour = !tutorialAlreadyCompleted;
-      await prefs.setLearningModePendingFor(studentNumber, shouldStartTour);
+      // The first authenticated session after installation starts the tour,
+      // regardless of whether this student account is new or returning.
+      await prefs.scheduleFirstAuthenticatedGuidedTour();
 
       if (!mounted) return;
       HapticFeedback.mediumImpact();
       AppFeedback.show(context, message: l10n.t('registerSuccess'), type: AppFeedbackType.success);
       // The guided tour is an overlay on the real application UI, not a
-      // separate tutorial page. The shell starts it only for this pending
-      // newly registered account; guest and returning sign-ins bypass it.
+      // separate tutorial page. The first authenticated session on this
+      // installation schedules it; guest sessions never do.
       context.go('/home');
     } catch (e) {
       if (!mounted) return;

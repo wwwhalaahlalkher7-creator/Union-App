@@ -17,16 +17,13 @@ class OfflineBanner extends StatelessWidget {
       fit: StackFit.expand,
       children: [
         child,
-        PositionedDirectional(
+        Positioned(
           top: MediaQuery.paddingOf(context).top + 7,
-          start: 0,
-          end: 0,
+          right: MediaQuery.sizeOf(context).width * .25 - 15,
           height: 44,
-          child: Center(
-            child: ValueListenableBuilder<bool>(
-              valueListenable: OfflineState.instance.isOffline,
-              builder: (context, offline, _) => _ConnectionIndicator(offline: offline),
-            ),
+          child: ValueListenableBuilder<bool>(
+            valueListenable: OfflineState.instance.isOffline,
+            builder: (context, offline, _) => _ConnectionIndicator(offline: offline),
           ),
         ),
       ],
@@ -72,7 +69,7 @@ class _ConnectionIndicatorState extends State<_ConnectionIndicator>
     _messageTimer = Timer(const Duration(seconds: 5), () {
       if (!mounted) return;
       setState(() => _expanded = false);
-      _shrinkTimer = Timer(const Duration(milliseconds: 500), () {
+      _shrinkTimer = Timer(const Duration(milliseconds: 180), () {
         if (mounted) setState(() => _enlarged = false);
       });
     });
@@ -89,9 +86,18 @@ class _ConnectionIndicatorState extends State<_ConnectionIndicator>
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
-    final colors = Theme.of(context).colorScheme;
+    final platformBrightness = MediaQuery.platformBrightnessOf(context);
+    final isSystemDark = platformBrightness == Brightness.dark;
+    final indicatorSurface = isSystemDark
+        ? const Color(0xFF202124)
+        : const Color(0xFFFFFFFF);
+    final indicatorForeground = isSystemDark
+        ? const Color(0xFFE8EAED)
+        : const Color(0xFF202124);
+    final iconColor = widget.offline
+        ? (isSystemDark ? const Color(0xFFF2B8B5) : const Color(0xFFB3261E))
+        : (isSystemDark ? const Color(0xFF8AB4F8) : const Color(0xFF1A73E8));
     final label = l10n.t(widget.offline ? 'offline' : 'connected');
-    final iconColor = widget.offline ? colors.error : colors.primary;
     final enlarged = _enlarged ? 38.0 : 30.0;
     final labelPainter = TextPainter(
       text: TextSpan(
@@ -126,39 +132,52 @@ class _ConnectionIndicatorState extends State<_ConnectionIndicator>
                 return Transform.scale(scale: scale, child: child);
               },
               child: AnimatedContainer(
-                duration: Duration(milliseconds: reduceMotion ? 560 : 390),
+                duration: Duration(milliseconds: reduceMotion ? 360 : 220),
                 curve: Curves.easeInOutCubic,
                 height: enlarged,
                 width: _expanded ? messageWidth + enlarged - 2 : enlarged,
                 padding: const EdgeInsets.symmetric(horizontal: 6),
                 decoration: BoxDecoration(
-                  color: colors.surface.withValues(alpha: .96),
+                  color: indicatorSurface.withValues(alpha: .96),
                   borderRadius: BorderRadius.circular(enlarged),
                   border: Border.all(color: iconColor.withValues(alpha: .22)),
                   boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: .10), blurRadius: 12, offset: const Offset(0, 3))],
                 ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(widget.offline ? Icons.wifi_off_rounded : Icons.wifi_rounded, size: 17, color: iconColor),
-                    const SizedBox(width: 7),
-                    Flexible(
-                      child: AnimatedSwitcher(
-                        duration: Duration(milliseconds: reduceMotion ? 240 : 180),
-                        transitionBuilder: (child, animation) => FadeTransition(
-                          opacity: animation,
-                          child: SlideTransition(
-                            position: Tween<Offset>(begin: const Offset(.08, 0), end: Offset.zero).animate(animation),
-                            child: child,
+                child: AnimatedSwitcher(
+                  duration: Duration(milliseconds: reduceMotion ? 180 : 140),
+                  switchInCurve: Curves.easeOutCubic,
+                  switchOutCurve: Curves.easeInCubic,
+                  child: _expanded
+                      ? Directionality(
+                          textDirection: TextDirection.rtl,
+                          child: Row(
+                            key: const ValueKey('connection-expanded'),
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(widget.offline ? Icons.wifi_off_rounded : Icons.wifi_rounded, size: 17, color: iconColor),
+                              const SizedBox(width: 7),
+                              Flexible(
+                                child: Directionality(
+                                  textDirection: Directionality.of(context),
+                                  child: Text(
+                                    label,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: indicatorForeground),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        )
+                      : Center(
+                          key: const ValueKey('connection-collapsed'),
+                          child: Icon(
+                            widget.offline ? Icons.wifi_off_rounded : Icons.wifi_rounded,
+                            size: 17,
+                            color: iconColor,
                           ),
                         ),
-                        child: _expanded
-                            ? Text(label, key: const ValueKey('connection-label'), maxLines: 1, overflow: TextOverflow.ellipsis,
-                                style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: colors.onSurface))
-                            : const SizedBox(key: ValueKey('connection-empty'), width: 0),
-                      ),
-                    ),
-                  ],
                 ),
               ),
             ),

@@ -15,7 +15,6 @@ void main() {
         'getStarted',
         'toolsTitle',
         'unitConverterTitle',
-        'gpaCalculatorTitle',
         'resistorDecoderTitle',
         'engineeringRefsTitle',
         'guestWelcomeTitle',

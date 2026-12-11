@@ -35,11 +35,13 @@ class _PdfMaterialViewerScreenState extends State<PdfMaterialViewerScreen> {
   bool _askingEinoPage = false;
   Object? _loadError;
   final PdfViewerController _pdfController = PdfViewerController();
+  final ValueNotifier<double> _readingProgress = ValueNotifier<double>(0);
 
   @override
   void initState() {
     super.initState();
     EinoImmersiveSurfaces.enter();
+    _pdfController.addListener(_updateContinuousReadingProgress);
     _loadPdfToDisk();
   }
 
@@ -104,6 +106,25 @@ class _PdfMaterialViewerScreenState extends State<PdfMaterialViewerScreen> {
     }
   }
 
+
+  void _updateContinuousReadingProgress() {
+    if (!_pdfController.isReady) return;
+    final documentHeight = _pdfController.documentSize.height;
+    final visibleRect = _pdfController.visibleRect;
+    if (!documentHeight.isFinite || documentHeight <= 0 ||
+        !visibleRect.height.isFinite || visibleRect.height <= 0) {
+      return;
+    }
+    final maxScroll = (documentHeight - visibleRect.height).clamp(0.0, double.infinity);
+    final next = maxScroll <= 1
+        ? 1.0
+        : (visibleRect.top.clamp(0.0, maxScroll) / maxScroll)
+            .clamp(0.0, 1.0)
+            .toDouble();
+    if ((next - _readingProgress.value).abs() >= 0.001) {
+      _readingProgress.value = next;
+    }
+  }
 
   Future<void> _askEinoAboutPage() async {
     final file = _localPdf;
@@ -191,6 +212,9 @@ class _PdfMaterialViewerScreenState extends State<PdfMaterialViewerScreen> {
       final target = savedPage.clamp(1, _pdfController.pageCount).toInt();
       _pdfController.goToPage(pageNumber: target);
       _pageRestored = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _updateContinuousReadingProgress();
+      });
     } catch (_) {
       // Page restoration is best-effort; it must never prevent opening the PDF.
     }
@@ -244,6 +268,8 @@ class _PdfMaterialViewerScreenState extends State<PdfMaterialViewerScreen> {
   @override
   void dispose() {
     _progressTimer?.cancel();
+    _pdfController.removeListener(_updateContinuousReadingProgress);
+    _readingProgress.dispose();
     EinoImmersiveSurfaces.leave();
     super.dispose();
   }
@@ -271,14 +297,8 @@ class _PdfMaterialViewerScreenState extends State<PdfMaterialViewerScreen> {
         bottom: widget.trackProgress
             ? PreferredSize(
                 preferredSize: const Size.fromHeight(4),
-                child: TweenAnimationBuilder<double>(
-                  tween: Tween<double>(
-                    end: _pageCount > 0
-                        ? (_currentPage / _pageCount).clamp(0.0, 1.0).toDouble()
-                        : 0.0,
-                  ),
-                  duration: const Duration(milliseconds: 180),
-                  curve: Curves.easeOutCubic,
+                child: ValueListenableBuilder<double>(
+                  valueListenable: _readingProgress,
                   builder: (context, value, _) => LinearProgressIndicator(
                     value: value,
                     minHeight: 4,

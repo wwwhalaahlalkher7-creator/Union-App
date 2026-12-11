@@ -221,5 +221,3 @@ class _UnitConverterTabState extends State<_UnitConverterTab> {
 }
 
 // -------------------------------------------------------------
-// 2. GPA Calculator Tab
-// -------------------------------------------------------------
