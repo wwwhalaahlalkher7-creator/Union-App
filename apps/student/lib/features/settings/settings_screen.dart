@@ -188,8 +188,8 @@ class _SettingsScreenState extends State<SettingsScreen>
       ]);
       if (!mounted) return;
       setState(() {
-        _wifiOnly = values[0] as bool;
-        _exportPublic = values[1] as bool;
+        _wifiOnly = values[0];
+        _exportPublic = values[1];
         _loadingDownloadPreferences = false;
       });
     } catch (_) {
