@@ -8,6 +8,8 @@ class StudentProfile {
     this.departmentName,
     this.semesterId,
     this.semesterName,
+    this.avatarUrl,
+    this.coverId,
     this.isModerator = false,
   });
 
@@ -19,6 +21,8 @@ class StudentProfile {
   final String? departmentName;
   final String? semesterId;
   final String? semesterName;
+  final String? avatarUrl;
+  final String? coverId;
   final bool isModerator;
 
   String get studentNumber => number;
@@ -35,6 +39,8 @@ class StudentProfile {
             j['semesterId']?.toString(),
         semesterName: j['semesterName']?.toString() ??
             j['currentSemesterName']?.toString(),
+        avatarUrl: j['avatarUrl']?.toString(),
+        coverId: j['coverId']?.toString(),
         isModerator: j['isModerator'] == true || j['isModerator'] == 1 || j['is_moderator'] == 1,
       );
 }

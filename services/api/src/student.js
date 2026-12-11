@@ -8,15 +8,232 @@ import {
   R2_MAX_OBJECT_BYTES, R2_MAX_STORAGE_BYTES, R2_MAX_CLASS_A_MONTHLY, R2_MAX_UPLOAD_FILES_PER_REQUEST, R2_ALLOWED_TYPES,
 } from './core.js';
 import { auth, issueSession, staffAuth, studentAuth } from './auth.js';
+const PROFILE_COVER_IDS = new Set([
+  'blueprint', 'emerald', 'sunset', 'violet', 'sand', 'ocean', 'graphite', 'olive',
+]);
+const PROFILE_AVATAR_MAX_BYTES = 512 * 1024;
+
+function profileMediaUrl(ctx, key) {
+  if (!key) return null;
+  const encoded = String(key).split('/').map(encodeURIComponent).join('/');
+  return `${new URL(ctx.request.url).origin}/api/v1/media/${encoded}`;
+}
+
+/** Keep student-only identifiers private. The authenticated owner may see their
+ * own university number and all profile values; every other student receives
+ * only fields whose visibility flag is enabled. */
+export function serializeStudentProfile(ctx, row, viewerStudentId) {
+  const own = String(row.id || row.studentId || '') === String(viewerStudentId || '');
+  const coverId = PROFILE_COVER_IDS.has(String(row.profile_cover_id || ''))
+    ? String(row.profile_cover_id)
+    : 'blueprint';
+  const visible = (value) => Number(value) === 1;
+  return {
+    studentId: row.id || row.studentId,
+    fullName: row.fullName || row.full_name || '',
+    departmentName: own || visible(row.profile_department_public)
+      ? (row.departmentName || row.department_name || null)
+      : null,
+    semesterName: own || visible(row.profile_semester_public)
+      ? (row.semesterName || row.semester_name || null)
+      : null,
+    bio: own || visible(row.profile_bio_public) ? (row.profile_bio || null) : null,
+    location: own || visible(row.profile_location_public) ? (row.profile_location || null) : null,
+    coverId,
+    avatarUrl: profileMediaUrl(ctx, row.profile_avatar_key),
+    isOwnProfile: own,
+    ...(own ? {
+      studentNumber: row.studentNumber || row.student_number || null,
+      privacy: {
+        bio: visible(row.profile_bio_public),
+        location: visible(row.profile_location_public),
+        department: visible(row.profile_department_public),
+        semester: visible(row.profile_semester_public),
+      },
+    } : {}),
+  };
+}
+
+async function loadStudentProfileRow(ctx, studentId) {
+  return queryOne(ctx.env, `SELECT st.id, st.student_number AS studentNumber, st.email,
+      st.department_id AS departmentId, st.current_semester_id AS currentSemesterId, st.is_moderator AS isModerator,
+      st.full_name AS fullName, st.profile_bio, st.profile_location,
+      st.profile_cover_id, st.profile_avatar_key,
+      st.profile_bio_public, st.profile_location_public,
+      st.profile_department_public, st.profile_semester_public,
+      d.name_ar AS departmentName, se.name_ar AS semesterName
+    FROM students st
+    LEFT JOIN departments d ON d.id = st.department_id
+    LEFT JOIN semesters se ON se.id = st.current_semester_id
+    WHERE st.id = ? AND st.active = 1 LIMIT 1`, studentId);
+}
+
 export async function studentMe(ctx) {
   const a = await studentAuth(ctx);
   if (a.response) return a.response;
-  const row = await queryOne(
-    ctx.env,
-    `SELECT st.id AS studentId, st.student_number AS studentNumber, st.full_name AS fullName, st.email, st.department_id AS departmentId, d.name_ar AS departmentName, st.current_semester_id AS currentSemesterId, se.name_ar AS semesterName, st.is_moderator AS isModerator FROM students st LEFT JOIN departments d ON d.id = st.department_id LEFT JOIN semesters se ON se.id = st.current_semester_id WHERE st.id = ? AND st.active = 1`,
-    a.session.student_id,
-  );
-  return ok(ctx, row || sanitizeSession(a.session));
+  const row = await loadStudentProfileRow(ctx, a.session.student_id);
+  if (!row) return error('STUDENT_NOT_FOUND', 'حساب الطالب غير موجود أو غير فعال.', 404, ctx.requestId, ctx.cors);
+  return ok(ctx, {
+    ...serializeStudentProfile(ctx, row, a.session.student_id),
+    email: row.email || null,
+    departmentId: row.departmentId || null,
+    currentSemesterId: row.currentSemesterId || null,
+    isModerator: row.isModerator === 1,
+  });
+}
+
+export async function studentProfileUpdate(ctx) {
+  const a = await studentAuth(ctx);
+  if (a.response) return a.response;
+  const body = await parseJson(ctx.request);
+  if (!body || typeof body !== 'object' || Array.isArray(body)) {
+    return error('PROFILE_INPUT_INVALID', 'بيانات الملف الشخصي غير صالحة.', 400, ctx.requestId, ctx.cors);
+  }
+
+  const updates = [];
+  const values = [];
+  const textFields = {
+    bio: { column: 'profile_bio', max: 180, label: 'النبذة' },
+    location: { column: 'profile_location', max: 100, label: 'مكان الإقامة' },
+  };
+  for (const [key, rule] of Object.entries(textFields)) {
+    if (!Object.prototype.hasOwnProperty.call(body, key)) continue;
+    const raw = body[key];
+    if (raw !== null && typeof raw !== 'string') {
+      return error('PROFILE_FIELD_INVALID', `قيمة ${rule.label} غير صالحة.`, 400, ctx.requestId, ctx.cors);
+    }
+    const value = String(raw || '').trim().replace(/[\u0000-\u001f\u007f]/g, '');
+    if (value.length > rule.max) {
+      return error('PROFILE_FIELD_TOO_LONG', `${rule.label} يجب ألا تتجاوز ${rule.max} حرفًا.`, 400, ctx.requestId, ctx.cors);
+    }
+    updates.push(`${rule.column} = ?`);
+    values.push(value || null);
+  }
+
+  if (Object.prototype.hasOwnProperty.call(body, 'coverId')) {
+    const coverId = String(body.coverId || '').trim();
+    if (!PROFILE_COVER_IDS.has(coverId)) {
+      return error('PROFILE_COVER_INVALID', 'الغلاف المحدد غير متاح في هذا الإصدار.', 400, ctx.requestId, ctx.cors);
+    }
+    updates.push('profile_cover_id = ?');
+    values.push(coverId);
+  }
+
+  const privacyFields = {
+    showBio: 'profile_bio_public',
+    showLocation: 'profile_location_public',
+    showDepartment: 'profile_department_public',
+    showSemester: 'profile_semester_public',
+  };
+  for (const [key, column] of Object.entries(privacyFields)) {
+    if (!Object.prototype.hasOwnProperty.call(body, key)) continue;
+    const value = body[key];
+    if (![true, false, 1, 0].includes(value)) {
+      return error('PROFILE_PRIVACY_INVALID', 'أحد إعدادات الخصوصية غير صالح.', 400, ctx.requestId, ctx.cors);
+    }
+    updates.push(`${column} = ?`);
+    values.push(value === true || value === 1 ? 1 : 0);
+  }
+
+  if (!updates.length) return error('PROFILE_UPDATE_EMPTY', 'لم يتم تحديد أي تعديل.', 400, ctx.requestId, ctx.cors);
+  values.push(a.session.student_id);
+  await ctx.env.DB.prepare(`UPDATE students SET ${updates.join(', ')}, updated_at=CURRENT_TIMESTAMP WHERE id=? AND active=1`).bind(...values).run();
+  const saved = await loadStudentProfileRow(ctx, a.session.student_id);
+  return ok(ctx, serializeStudentProfile(ctx, saved, a.session.student_id));
+}
+
+export async function studentProfileAvatarUpload(ctx) {
+  const a = await studentAuth(ctx);
+  if (a.response) return a.response;
+  if (!ctx.env.MEDIA_BUCKET) return error('R2_NOT_CONFIGURED', 'تخزين الصور غير مهيأ على الخادم.', 503, ctx.requestId, ctx.cors);
+
+  let form;
+  try { form = await ctx.request.formData(); } catch (_) {
+    return error('PROFILE_AVATAR_MULTIPART_REQUIRED', 'تعذر قراءة الصورة المرسلة.', 400, ctx.requestId, ctx.cors);
+  }
+  const file = form.get('file');
+  if (!(file instanceof File)) return error('PROFILE_AVATAR_REQUIRED', 'اختر صورة شخصية أولاً.', 400, ctx.requestId, ctx.cors);
+  const type = String(file.type || '').toLowerCase();
+  if (type !== 'image/webp') return error('PROFILE_AVATAR_FORMAT_INVALID', 'يجب إرسال الصورة الشخصية بصيغة WebP محسّنة.', 415, ctx.requestId, ctx.cors);
+  if (!Number.isFinite(file.size) || file.size <= 0 || file.size > PROFILE_AVATAR_MAX_BYTES) {
+    return error('PROFILE_AVATAR_SIZE_INVALID', 'حجم الصورة الشخصية يجب ألا يتجاوز 512 كيلوبايت.', 413, ctx.requestId, ctx.cors);
+  }
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  if (bytes.length < 12 || new TextDecoder().decode(bytes.slice(0, 4)) !== 'RIFF' || new TextDecoder().decode(bytes.slice(8, 12)) !== 'WEBP') {
+    return error('PROFILE_AVATAR_CONTENT_INVALID', 'محتوى الصورة لا يطابق صيغة WebP.', 400, ctx.requestId, ctx.cors);
+  }
+
+  // Resolve the current avatar and digest before reserving quota so a read or
+  // hashing failure cannot leave an unused storage reservation behind.
+  const old = await queryOne(ctx.env, 'SELECT profile_avatar_key FROM students WHERE id=? AND active=1 LIMIT 1', a.session.student_id);
+  if (!old) return error('STUDENT_NOT_FOUND', 'حساب الطالب غير موجود أو غير فعال.', 404, ctx.requestId, ctx.cors);
+  const oldKey = old.profile_avatar_key || null;
+  const digest = await crypto.subtle.digest('SHA-256', bytes);
+  const sha = [...new Uint8Array(digest)].map(b => b.toString(16).padStart(2, '0')).join('');
+
+  const month = currentQuotaMonth();
+  const reserved = await ctx.env.DB.prepare(`
+    UPDATE media_quota
+       SET storage_bytes = storage_bytes + ?,
+           class_a_used = CASE WHEN quota_month = ? THEN class_a_used + 1 ELSE 1 END,
+           quota_month = ?, updated_at=CURRENT_TIMESTAMP
+     WHERE id=1 AND storage_bytes + ? <= ?
+       AND (CASE WHEN quota_month = ? THEN class_a_used ELSE 0 END) < ?
+  `).bind(bytes.length, month, month, bytes.length, R2_MAX_STORAGE_BYTES, month, R2_MAX_CLASS_A_MONTHLY).run();
+  if (!reserved.meta?.changes) return error('PROFILE_AVATAR_QUOTA_REACHED', 'تعذر حفظ الصورة بسبب بلوغ حد التخزين الآمن.', 429, ctx.requestId, ctx.cors);
+
+  const key = `media/profile-avatars/${a.session.student_id}/${crypto.randomUUID()}.webp`;
+  try {
+    await ctx.env.MEDIA_BUCKET.put(key, bytes, {
+      httpMetadata: { contentType: 'image/webp', cacheControl: 'public, max-age=31536000, immutable' },
+      customMetadata: { sha256: sha, ownerType: 'student-avatar' },
+    });
+    await ctx.env.DB.batch([
+      ctx.env.DB.prepare(`INSERT INTO media_assets (id, object_key, content_type, size_bytes, sha256, original_name, created_by, attached_at)
+        VALUES (?,?,?,?,?,'student-avatar',NULL,CURRENT_TIMESTAMP)`)
+        .bind(crypto.randomUUID(), key, 'image/webp', bytes.length, sha),
+      ctx.env.DB.prepare('UPDATE students SET profile_avatar_key=?, updated_at=CURRENT_TIMESTAMP WHERE id=? AND active=1')
+        .bind(key, a.session.student_id),
+    ]);
+    const confirmed = await queryOne(ctx.env, 'SELECT profile_avatar_key FROM students WHERE id=? AND active=1 LIMIT 1', a.session.student_id);
+    if (confirmed?.profile_avatar_key !== key) throw new Error('Student avatar reference was not updated.');
+  } catch (e) {
+    // If the D1 batch committed but its follow-up confirmation failed, restore
+    // the former pointer before cleaning the new object.
+    try {
+      await ctx.env.DB.prepare(`UPDATE students SET profile_avatar_key=?, updated_at=CURRENT_TIMESTAMP
+        WHERE id=? AND profile_avatar_key=?`).bind(oldKey, a.session.student_id, key).run();
+    } catch (_) {}
+    let removedNewObject = false;
+    try {
+      await ctx.env.MEDIA_BUCKET.delete(key);
+      removedNewObject = true;
+    } catch (_) {}
+    if (removedNewObject) {
+      try { await ctx.env.DB.prepare('DELETE FROM media_assets WHERE object_key=?').bind(key).run(); } catch (_) {}
+      await ctx.env.DB.prepare('UPDATE media_quota SET storage_bytes=MAX(0,storage_bytes-?),updated_at=CURRENT_TIMESTAMP WHERE id=1').bind(bytes.length).run();
+    }
+    throw e;
+  }
+
+  // The new object and DB pointer are in place before the previous avatar is removed.
+  if (oldKey && oldKey !== key) {
+    try {
+      await ctx.env.MEDIA_BUCKET.delete(oldKey);
+      const oldAsset = await queryOne(ctx.env, 'SELECT size_bytes FROM media_assets WHERE object_key=? LIMIT 1', oldKey);
+      await ctx.env.DB.prepare('DELETE FROM media_assets WHERE object_key=?').bind(oldKey).run();
+      if (oldAsset) {
+        await ctx.env.DB.prepare('UPDATE media_quota SET storage_bytes=MAX(0,storage_bytes-?),updated_at=CURRENT_TIMESTAMP WHERE id=1')
+          .bind(Number(oldAsset.size_bytes || 0)).run();
+      }
+    } catch (_) {
+      // The new avatar remains active. A failed old-object cleanup does not roll
+      // back a successful profile update; the asset row remains for later audit.
+    }
+  }
+
+  const saved = await loadStudentProfileRow(ctx, a.session.student_id);
+  return ok(ctx, serializeStudentProfile(ctx, saved, a.session.student_id));
 }
 
 export async function updateStudentSemester(ctx) {

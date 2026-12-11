@@ -7,7 +7,8 @@ import {
   EINO_STUDENT_DAILY_LIMIT_DEFAULT, EINO_GUEST_DAILY_LIMIT_DEFAULT, EINO_GLOBAL_DAILY_LIMIT_DEFAULT,
   R2_MAX_OBJECT_BYTES, R2_MAX_STORAGE_BYTES, R2_MAX_CLASS_A_MONTHLY, R2_MAX_UPLOAD_FILES_PER_REQUEST, R2_ALLOWED_TYPES,
 } from './core.js';
-import { auth } from './auth.js';
+import { auth, studentAuth } from './auth.js';
+import { serializeStudentProfile } from './student.js';
 export function publicVersion(ctx) {
   const appVersion = ctx.env.APP_VERSION || 'unknown';
   const minimumAppVersion = ctx.env.MINIMUM_APP_VERSION || null;
@@ -46,15 +47,22 @@ export async function health(ctx) {
 export async function publicStudentProfile(ctx, studentId) {
   const id = String(studentId || '').trim();
   if (!id || id.length > 128) return error('STUDENT_NOT_FOUND', 'الطالب غير موجود.', 404, ctx.requestId, ctx.cors);
-  const row = await queryOne(ctx.env, `SELECT st.id AS studentId, st.full_name AS fullName,
+  const viewer = await studentAuth(ctx);
+  if (viewer.response) return viewer.response;
+  const row = await queryOne(ctx.env, `SELECT st.id, st.student_number AS studentNumber,
+      st.full_name AS fullName, st.profile_bio, st.profile_location,
+      st.profile_cover_id, st.profile_avatar_key,
+      st.profile_bio_public, st.profile_location_public,
+      st.profile_department_public, st.profile_semester_public,
       d.name_ar AS departmentName, se.name_ar AS semesterName
     FROM students st
     LEFT JOIN departments d ON d.id = st.department_id
     LEFT JOIN semesters se ON se.id = st.current_semester_id
     WHERE st.id = ? AND st.active = 1 LIMIT 1`, id);
   if (!row) return error('STUDENT_NOT_FOUND', 'الطالب غير موجود أو غير متاح.', 404, ctx.requestId, ctx.cors);
-  // Never expose student number, email, authentication or internal account fields.
-  return ok(ctx, { studentId: row.studentId, fullName: row.fullName, departmentName: row.departmentName || null, semesterName: row.semesterName || null });
+  // The public profile is visible to authenticated students only. Never expose
+  // university number, email or authentication fields to another student.
+  return ok(ctx, serializeStudentProfile(ctx, row, viewer.session.student_id));
 }
 
 export async function publicContentDetail(ctx) {

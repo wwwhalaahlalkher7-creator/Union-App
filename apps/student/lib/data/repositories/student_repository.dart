@@ -14,8 +14,29 @@ class StudentRepository {
 
   Future<Map<String, dynamic>> publicProfile(String studentId) async {
     final safeId = Uri.encodeComponent(studentId);
-    final j = await _client.getJson('/api/v1/public/students/$safeId', cacheTtl: const Duration(minutes: 2));
+    final j = await _client.getJson('/api/v1/public/students/$safeId');
     return RepositoryParser.map(j);
+  }
+
+  Future<Map<String, dynamic>> profileDetails() async {
+    final response = await _client.getJson('/api/v1/student/profile');
+    return RepositoryParser.map(response);
+  }
+
+  Future<Map<String, dynamic>> updateProfile(Map<String, dynamic> changes) async {
+    final response = await _client.patchJson('/api/v1/student/profile', body: changes);
+    return RepositoryParser.map(response);
+  }
+
+  Future<Map<String, dynamic>> uploadProfileAvatar(List<int> bytes) async {
+    final response = await _client.postMultipartBytes(
+      '/api/v1/student/profile/avatar',
+      bytes: bytes,
+      filename: 'profile-avatar.webp',
+      fieldName: 'file',
+      contentType: 'image/webp',
+    );
+    return RepositoryParser.map(response);
   }
 
   Future<Map<String, dynamic>> stats() async {

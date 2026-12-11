@@ -29,6 +29,16 @@ chat_api = (ROOT / 'services/api/src/chat.js').read_text(encoding='utf-8')
 student_api = (ROOT / 'services/api/src/student.js').read_text(encoding='utf-8')
 notifications = (student / 'features/notifications/notifications_screen.dart').read_text(encoding='utf-8')
 localizations = (student / 'core/localization/app_localizations.dart').read_text(encoding='utf-8')
+profile_screen = (student / 'features/student/student_public_profile_screen.dart').read_text(encoding='utf-8')
+profile_edit = (student / 'features/student/student_profile_edit_screen.dart').read_text(encoding='utf-8')
+profile_covers = (student / 'features/student/profile_covers.dart').read_text(encoding='utf-8')
+profile_crop = (student / 'features/student/profile_avatar_crop_dialog.dart').read_text(encoding='utf-8')
+profile_repository = (student / 'data/repositories/student_repository.dart').read_text(encoding='utf-8')
+profile_model = (ROOT / 'apps/student/lib/data/models/student_profile.dart').read_text(encoding='utf-8')
+profile_api = (ROOT / 'services/api/src/student.js').read_text(encoding='utf-8')
+profile_public_api = (ROOT / 'services/api/src/public.js').read_text(encoding='utf-8')
+profile_migration = (ROOT / 'services/api/migrations/0046_student_public_profile.sql').read_text(encoding='utf-8')
+profile_router = (ROOT / 'apps/student/lib/app/router.dart').read_text(encoding='utf-8')
 
 checks = {
     'shake detector runs at app root across route changes': 'accelerometerEventStream(' in app and '_startShakeDetection();' in app and 'accelerometerEventStream' not in shell,
@@ -56,6 +66,15 @@ checks = {
     'chat highlight fades for one second and quoted message navigates': 'Duration(milliseconds: 1000)' in chat and '_jumpToMessage(targetId)' in chat,
     'message deletion uses local shatter effect': '_MessageShatterEffect' in chat and '_MessageShatterPainter' in chat and 'milliseconds: 440' in chat,
     'chat report notifications localized in all supported locales': all(key in localizations for key in ['chatReportNotificationTitle', 'chatReportNotificationBody']),
+    'profile uses bundled stable cover IDs and local images': all(f"id: '{cover}'" in profile_covers and (ROOT / f'apps/student/assets/images/profile_covers/{cover}.webp').is_file() for cover in ['blueprint', 'emerald', 'sunset', 'violet', 'sand', 'ocean', 'graphite', 'olive']),
+    'profile screen is restructured in place with owner edit and visitor share actions': 'StudentPublicProfileScreen' in profile_screen and "profile['isOwnProfile'] == true" in profile_screen and "'/student/profile/${Uri.encodeComponent(widget.studentId)}/edit'" in profile_screen and 'SharePlus.instance.share' in profile_screen,
+    'profile edit route is authenticated and bound to the requested owner ID': "StudentAccessGate(child: StudentProfileEditScreen(studentId:" in profile_router and "profile['studentId']" in profile_edit and 'widget.studentId' in profile_edit,
+    'avatar crop produces square optimized WebP without public-device export': 'img.bakeOrientation' in profile_crop and 'width: 512' in profile_crop and 'height: 512' in profile_crop and 'CompressFormat.webp' in profile_crop and 'keepExif: false' in profile_crop and '512 * 1024' in profile_crop,
+    'profile client calls authenticated update and avatar endpoints': "'/api/v1/student/profile'" in profile_repository and "'/api/v1/student/profile/avatar'" in profile_repository,
+    'profile API enforces student auth, WebP size and one active avatar pointer': 'studentProfileAvatarUpload' in profile_api and 'studentAuth(ctx)' in profile_api and "type !== 'image/webp'" in profile_api and 'PROFILE_AVATAR_MAX_BYTES' in profile_api and 'profile_avatar_key=?' in profile_api,
+    'profile public API hides university number from other students and applies privacy flags': 'studentAuth(ctx)' in profile_public_api and 'serializeStudentProfile(ctx, row, viewer.session.student_id)' in profile_public_api and '...(own ? {' in profile_api and "'profile_department_public'" in profile_api,
+    'profile migration adds privacy fields and avatar/cover references': all(column in profile_migration for column in ['profile_bio', 'profile_location', 'profile_cover_id', 'profile_avatar_key', 'profile_bio_public', 'profile_location_public', 'profile_department_public', 'profile_semester_public']),
+    'no personal preferences or interests are added to the profile editor': all(term not in profile_edit.lower() for term in ['interest', 'preference', 'hobby', 'skill']),
 }
 
 failed = [label for label, passed in checks.items() if not passed]

@@ -9,7 +9,7 @@ import {
   refresh, logout, authMe,
 } from './auth.js';
 import {
-  studentMe, updateStudentSemester, studentStats, studentNotifications, studentNotificationRead, studentNotificationDelete,
+  studentMe, studentProfileUpdate, studentProfileAvatarUpload, updateStudentSemester, studentStats, studentNotifications, studentNotificationRead, studentNotificationDelete,
   studentNotificationPreferencesGet, studentNotificationPreferencesUpdate, registerNotificationDevice, unregisterNotificationDevice,
 } from './student.js';
 import {
@@ -128,6 +128,8 @@ export default {
 
       if (path === '/student/me' && request.method === 'GET') return studentMe(ctx);
       if (path === '/student/profile' && request.method === 'GET') return studentMe(ctx);
+      if (path === '/student/profile' && request.method === 'PATCH') return studentProfileUpdate(ctx);
+      if (path === '/student/profile/avatar' && request.method === 'POST') return studentProfileAvatarUpload(ctx);
       if ((path === '/student/feedback' || path === '/feedback') && request.method === 'POST') return submitStudentFeedback(ctx);
       if (path === '/usage/events' && request.method === 'POST') return recordUsageEvent(ctx);
       if (path === '/chat/messages' && request.method === 'GET') return publicChatMessages(ctx);

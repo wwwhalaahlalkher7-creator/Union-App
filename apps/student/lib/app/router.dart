@@ -23,6 +23,7 @@ import '../features/schedule/schedule_screen.dart';
 import '../features/settings/settings_screen.dart';
 import '../features/student/student_screen.dart';
 import '../features/student/student_public_profile_screen.dart';
+import '../features/student/student_profile_edit_screen.dart';
 import '../features/splash/splash_screen.dart';
 import '../features/tools/tools_screen.dart';
 import '../features/xp/xp_screen.dart';
@@ -117,6 +118,9 @@ GoRouter buildRouter({
         return const MediaScreen();
       }),
     ]),
+    // Editing the signed-in student's profile is a separate form route; the
+    // profile itself remains the existing public profile screen, restructured.
+    GoRoute(path: '/student/profile/:id/edit', builder: (_, state) => StudentAccessGate(child: StudentProfileEditScreen(studentId: state.pathParameters['id'] ?? ''))),
     // Keep the public profile on the root navigator, like general chat.
     // This avoids crossing ShellRoute navigator boundaries when opening a
     // student's profile from chat and preserves the pushed route on screen.

@@ -10,6 +10,7 @@ import '../../core/di/app_dependencies.dart';
 import '../../shared/widgets/app_card.dart';
 import '../../shared/widgets/login_required_card.dart';
 import '../../shared/widgets/app_state_view.dart';
+import '../../shared/widgets/app_network_image.dart';
 
 class StudentScreen extends StatefulWidget {
   const StudentScreen({super.key});
@@ -101,19 +102,35 @@ class _StudentScreenState extends State<StudentScreen> {
                     Container(
                       width: 88,
                       height: 88,
+                      padding: const EdgeInsets.all(3),
                       decoration: BoxDecoration(
                         shape: BoxShape.circle,
-                        gradient: LinearGradient(
-                          colors: [
-                            context.colors.secondary,
-                            context.colors.primary,
-                          ],
-                        ),
+                        color: context.colors.surface,
+                        border: Border.all(color: context.colors.outlineVariant),
                       ),
-                      child: const Icon(
-                        Icons.person_rounded,
-                        color: Colors.white,
-                        size: 48,
+                      child: ClipOval(
+                        child: (profile.avatarUrl ?? '').trim().isEmpty
+                            ? ColoredBox(
+                                color: context.colors.primaryContainer,
+                                child: Icon(
+                                  Icons.person_rounded,
+                                  color: context.colors.onPrimaryContainer,
+                                  size: 48,
+                                ),
+                              )
+                            : AppNetworkImage(
+                                profile.avatarUrl!,
+                                fit: BoxFit.cover,
+                                maxCacheWidth: 512,
+                                errorBuilder: (_) => ColoredBox(
+                                  color: context.colors.primaryContainer,
+                                  child: Icon(
+                                    Icons.person_rounded,
+                                    color: context.colors.onPrimaryContainer,
+                                    size: 48,
+                                  ),
+                                ),
+                              ),
                       ),
                     ),
                     const SizedBox(height: 10),

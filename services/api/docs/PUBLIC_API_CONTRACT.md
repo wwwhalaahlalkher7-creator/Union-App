@@ -17,7 +17,7 @@ Base:
 - `GET /public/news`
 - `GET /public/events`
 - `GET /public/activities` — compatibility alias to the current events catalogue.
-- `GET /public/students/:id` — public-safe student profile; excludes student number, email and authentication fields.
+- `GET /public/students/:id` — profile visible to authenticated students; returns only fields allowed by the owner privacy settings and never returns the university number to another student.
 - `GET /public/announcements`
 - - `GET /public/news/:id`
 - `GET /public/events/:id`
@@ -43,7 +43,9 @@ Public content routes `/news`, `/events`, `/announcements`, `/achievements` are 
 ## Student endpoints
 
 - `GET /student/me`
-- `GET /student/profile`
+- `GET /student/profile` — own profile, including the university number and privacy settings.
+- `PATCH /student/profile` — updates `bio` (max 180 chars), `location` (max 100 chars), `coverId`, and boolean visibility fields `showBio`, `showLocation`, `showDepartment`, and `showSemester`.
+- `POST /student/profile/avatar` — multipart field `file`, WebP only, maximum 512 KiB. The new image is stored before the old avatar is deleted; the student has one active avatar object.
 - `GET /student/stats`
 - `GET /student/notifications`
 - `GET /student/notification-preferences` — returns the authenticated student's notification category preferences.

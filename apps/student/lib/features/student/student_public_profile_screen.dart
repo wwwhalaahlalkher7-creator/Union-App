@@ -1,14 +1,26 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:share_plus/share_plus.dart';
+
 import '../../core/di/app_dependencies.dart';
 import '../../core/localization/app_localizations.dart';
 import '../../shared/widgets/app_card.dart';
+import '../../shared/widgets/app_network_image.dart';
 import '../../shared/widgets/app_state_view.dart';
-import '../../shared/widgets/list_skeleton.dart';
+import '../../shared/widgets/app_feedback.dart';
+import 'profile_covers.dart';
 
-/// Public profile exposes only fields explicitly allowed by the API.
-/// Email, student number, and account/authentication details are never rendered.
+/// Reuses the existing student profile route but presents it as a compact
+/// social-style profile. Private fields are filtered by the API before they
+/// reach this widget; the university number is returned only to its owner.
 class StudentPublicProfileScreen extends StatefulWidget {
-  const StudentPublicProfileScreen({super.key, required this.studentId, this.name = '', this.department = '', this.semester = ''});
+  const StudentPublicProfileScreen({
+    super.key,
+    required this.studentId,
+    this.name = '',
+    this.department = '',
+    this.semester = '',
+  });
+
   final String studentId;
   final String name;
   final String department;
@@ -27,28 +39,95 @@ class _StudentPublicProfileScreenState extends State<StudentPublicProfileScreen>
     _future = _load();
   }
 
-  Future<Map<String, dynamic>> _load() => AppDependencies.instance.student.publicProfile(widget.studentId);
+  Future<Map<String, dynamic>> _load() =>
+      AppDependencies.instance.student.publicProfile(widget.studentId);
 
   void _retry() => setState(() => _future = _load());
+
+  Future<void> _reload() async {
+    final next = _load();
+    setState(() => _future = next);
+    await next;
+  }
+
+  Future<void> _editProfile() async {
+    final changed = await context.push<bool>(
+      '/student/profile/${Uri.encodeComponent(widget.studentId)}/edit',
+    );
+    if (!mounted) return;
+    if (changed == true) await _reload();
+  }
+
+  Future<void> _shareProfile(Map<String, dynamic> profile) async {
+    final l10n = AppLocalizations.of(context);
+    final details = <String>[
+      (profile['fullName'] ?? '').toString(),
+      if ((profile['departmentName'] ?? '').toString().trim().isNotEmpty)
+        '${l10n.t('profileDepartment')}: ${profile['departmentName']}',
+      if ((profile['semesterName'] ?? '').toString().trim().isNotEmpty)
+        '${l10n.t('profileSemester')}: ${profile['semesterName']}',
+      if ((profile['bio'] ?? '').toString().trim().isNotEmpty)
+        profile['bio'].toString().trim(),
+      if ((profile['location'] ?? '').toString().trim().isNotEmpty)
+        '${l10n.t('profileLocation')}: ${profile['location']}',
+      'TRINEX',
+    ];
+    try {
+      await SharePlus.instance.share(ShareParams(text: details.join('\n')));
+    } catch (_) {
+      if (!mounted) return;
+      AppFeedback.show(
+        context,
+        message: l10n.t('profileShareFailed'),
+        type: AppFeedbackType.error,
+      );
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
-    final scheme = Theme.of(context).colorScheme;
+    final colors = Theme.of(context).colorScheme;
     return Scaffold(
-      appBar: AppBar(title: Text(widget.name.trim().isEmpty ? l10n.t('publicStudentProfile') : widget.name)),
+      appBar: AppBar(
+        title: FutureBuilder<Map<String, dynamic>>(
+          future: _future,
+          builder: (context, snapshot) {
+            final name = (snapshot.data?['fullName'] ?? widget.name).toString().trim();
+            return Text(
+              name.isEmpty ? l10n.t('publicStudentProfile') : name,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            );
+          },
+        ),
+        actions: [
+          FutureBuilder<Map<String, dynamic>>(
+            future: _future,
+            builder: (context, snapshot) {
+              final profile = snapshot.data;
+              if (profile == null) return const SizedBox.shrink();
+              if (profile['isOwnProfile'] == true) {
+                return IconButton(
+                  tooltip: l10n.t('profileEdit'),
+                  onPressed: _editProfile,
+                  icon: const Icon(Icons.edit_outlined),
+                );
+              }
+              return IconButton(
+                tooltip: l10n.t('profileShare'),
+                onPressed: () => _shareProfile(profile),
+                icon: const Icon(Icons.share_outlined),
+              );
+            },
+          ),
+        ],
+      ),
       body: FutureBuilder<Map<String, dynamic>>(
         future: _future,
         builder: (context, snapshot) {
           if (snapshot.connectionState == ConnectionState.waiting) {
-            return ListView(
-              padding: const EdgeInsets.all(16),
-              children: [
-                const ProfileHeaderSkeleton(),
-                const SizedBox(height: 12),
-                const ContentCardSkeleton(withImage: false),
-              ],
-            );
+            return const Center(child: CircularProgressIndicator());
           }
           if (snapshot.hasError || !snapshot.hasData) {
             return AppStateView.error(
@@ -57,31 +136,237 @@ class _StudentPublicProfileScreenState extends State<StudentPublicProfileScreen>
               retry: _retry,
             );
           }
+
           final profile = snapshot.data!;
-          final name = (profile['fullName'] ?? profile['full_name'] ?? widget.name).toString().trim();
-          final department = (profile['departmentName'] ?? profile['department_name'] ?? widget.department).toString().trim();
-          final semester = (profile['semesterName'] ?? profile['semester_name'] ?? widget.semester).toString().trim();
-          return ListView(padding: const EdgeInsets.all(16), children: [
-            AppCard(padding: const EdgeInsets.all(22), child: Column(children: [
-              CircleAvatar(radius: 42, backgroundColor: scheme.primaryContainer, child: Icon(Icons.person_rounded, size: 46, color: scheme.onPrimaryContainer)),
-              const SizedBox(height: 12),
-              Text(name.isEmpty ? l10n.t('publicStudentProfile') : name, style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w900), textAlign: TextAlign.center),
-              if (department.isNotEmpty) ...[const SizedBox(height: 5), Text(department, textAlign: TextAlign.center, style: TextStyle(color: scheme.primary, fontWeight: FontWeight.w700))],
-              if (semester.isNotEmpty) ...[const SizedBox(height: 4), Text(semester, style: TextStyle(color: scheme.onSurfaceVariant))],
-            ])),
-            const SizedBox(height: 12),
-            AppCard(padding: const EdgeInsets.all(16), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(l10n.t('academicInterests'), style: const TextStyle(fontWeight: FontWeight.w800)),
-              const SizedBox(height: 8),
-              Text(l10n.t('profileInterestsPlaceholder'), style: TextStyle(color: scheme.onSurfaceVariant)),
-            ])),
-            const SizedBox(height: 12),
-            AppCard(padding: const EdgeInsets.all(16), child: Row(children: [
-              Icon(Icons.forum_outlined, color: scheme.primary), const SizedBox(width: 10),
-              Expanded(child: Text(l10n.t('studentMessagingComingSoon'), style: TextStyle(color: scheme.onSurfaceVariant))),
-            ])),
-          ]);
+          final name = (profile['fullName'] ?? widget.name).toString().trim();
+          final departmentValue = profile.containsKey('departmentName')
+              ? profile['departmentName']
+              : widget.department;
+          final semesterValue = profile.containsKey('semesterName')
+              ? profile['semesterName']
+              : widget.semester;
+          final department = (departmentValue ?? '').toString().trim();
+          final semester = (semesterValue ?? '').toString().trim();
+          final bio = (profile['bio'] ?? '').toString().trim();
+          final location = (profile['location'] ?? '').toString().trim();
+          final avatarUrl = (profile['avatarUrl'] ?? '').toString().trim();
+          final coverId = (profile['coverId'] ?? 'blueprint').toString();
+          final own = profile['isOwnProfile'] == true;
+          final studentNumber = (profile['studentNumber'] ?? '').toString().trim();
+          final hasPersonalDetails = location.isNotEmpty || (own && studentNumber.isNotEmpty);
+
+          return RefreshIndicator(
+            onRefresh: _reload,
+            child: ListView(
+              padding: const EdgeInsetsDirectional.fromSTEB(0, 0, 0, 36),
+              children: [
+                _ProfileHero(coverId: coverId, avatarUrl: avatarUrl),
+                Padding(
+                  padding: const EdgeInsetsDirectional.fromSTEB(18, 16, 18, 0),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Text(
+                        name.isEmpty ? l10n.t('publicStudentProfile') : name,
+                        textAlign: TextAlign.center,
+                        style: Theme.of(context).textTheme.headlineSmall?.copyWith(
+                              fontWeight: FontWeight.w900,
+                              letterSpacing: -.3,
+                            ),
+                      ),
+                      if (department.isNotEmpty || semester.isNotEmpty) ...[
+                        const SizedBox(height: 8),
+                        Wrap(
+                          alignment: WrapAlignment.center,
+                          spacing: 9,
+                          runSpacing: 7,
+                          children: [
+                            if (department.isNotEmpty)
+                              _ProfileMeta(icon: Icons.school_outlined, label: department),
+                            if (semester.isNotEmpty)
+                              _ProfileMeta(icon: Icons.menu_book_outlined, label: semester),
+                          ],
+                        ),
+                      ],
+                      if (bio.isNotEmpty) ...[
+                        const SizedBox(height: 18),
+                        AppCard(
+                          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+                          child: Text(
+                            bio,
+                            textAlign: TextAlign.center,
+                            style: Theme.of(context).textTheme.bodyLarge?.copyWith(height: 1.5),
+                          ),
+                        ),
+                      ],
+                      const SizedBox(height: 18),
+                      Text(
+                        l10n.t('profilePersonalDetails'),
+                        textAlign: TextAlign.end,
+                        style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                              fontWeight: FontWeight.w900,
+                            ),
+                      ),
+                      const SizedBox(height: 9),
+                      AppCard(
+                        padding: const EdgeInsets.all(16),
+                        child: Column(
+                          children: [
+                            if (location.isNotEmpty)
+                              _ProfileDetailRow(
+                                icon: Icons.location_on_outlined,
+                                label: l10n.t('profileLocation'),
+                                value: location,
+                              ),
+                            if (own && studentNumber.isNotEmpty)
+                              _ProfileDetailRow(
+                                icon: Icons.badge_outlined,
+                                label: l10n.t('studentNumber'),
+                                value: studentNumber,
+                              ),
+                            if (!hasPersonalDetails)
+                              Padding(
+                                padding: const EdgeInsets.symmetric(vertical: 8),
+                                child: Text(
+                                  l10n.t('profileNoPublicDetails'),
+                                  style: TextStyle(color: colors.onSurfaceVariant),
+                                  textAlign: TextAlign.center,
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          );
         },
+      ),
+    );
+  }
+}
+
+class _ProfileHero extends StatelessWidget {
+  const _ProfileHero({
+    required this.coverId,
+    required this.avatarUrl,
+  });
+
+  final String coverId;
+  final String avatarUrl;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return Column(
+      children: [
+        SizedBox(
+          height: 218,
+          child: Stack(
+            clipBehavior: Clip.none,
+            alignment: Alignment.bottomCenter,
+            children: [
+              PositionedDirectional(
+                top: 0,
+                start: 0,
+                end: 0,
+                child: SizedBox(
+                  height: 174,
+                  child: ProfileCoverImage(coverId: coverId),
+                ),
+              ),
+              Positioned(
+                bottom: 0,
+                child: Container(
+                  width: 116,
+                  height: 116,
+                  padding: const EdgeInsets.all(5),
+                  decoration: BoxDecoration(
+                    color: colors.surface,
+                    shape: BoxShape.circle,
+                    border: Border.all(color: colors.surface, width: 3),
+                    boxShadow: [
+                      BoxShadow(
+                        color: Colors.black.withValues(alpha: .12),
+                        blurRadius: 16,
+                        offset: const Offset(0, 4),
+                      ),
+                    ],
+                  ),
+                  child: ClipOval(
+                    child: avatarUrl.isEmpty
+                        ? ColoredBox(
+                            color: colors.primaryContainer,
+                            child: Icon(Icons.person_rounded, size: 58, color: colors.onPrimaryContainer),
+                          )
+                        : AppNetworkImage(
+                            avatarUrl,
+                            fit: BoxFit.cover,
+                            maxCacheWidth: 720,
+                            errorBuilder: (_) => ColoredBox(
+                              color: colors.primaryContainer,
+                              child: Icon(Icons.person_rounded, size: 58, color: colors.onPrimaryContainer),
+                            ),
+                          ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _ProfileMeta extends StatelessWidget {
+  const _ProfileMeta({required this.icon, required this.label});
+
+  final IconData icon;
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(icon, size: 17, color: Theme.of(context).colorScheme.primary),
+        const SizedBox(width: 5),
+        Text(label, style: const TextStyle(fontWeight: FontWeight.w700)),
+      ],
+    );
+  }
+}
+
+class _ProfileDetailRow extends StatelessWidget {
+  const _ProfileDetailRow({required this.icon, required this.label, required this.value});
+
+  final IconData icon;
+  final String label;
+  final String value;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 9),
+      child: Row(
+        children: [
+          Icon(icon, color: colors.onSurfaceVariant, size: 23),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                Text(label, style: TextStyle(fontSize: 11, color: colors.onSurfaceVariant)),
+                const SizedBox(height: 2),
+                Text(value, textAlign: TextAlign.end, style: const TextStyle(fontWeight: FontWeight.w800)),
+              ],
+            ),
+          ),
+        ],
       ),
     );
   }

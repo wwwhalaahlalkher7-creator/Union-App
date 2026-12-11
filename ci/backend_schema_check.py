@@ -34,6 +34,14 @@ tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type=
 missing = sorted(required_tables - tables)
 if missing:
     raise SystemExit(f"Missing required tables: {missing}")
+student_columns = {row[1] for row in conn.execute("PRAGMA table_info(students)")}
+required_profile_columns = {
+    "profile_bio", "profile_location", "profile_cover_id", "profile_avatar_key",
+    "profile_bio_public", "profile_location_public", "profile_department_public", "profile_semester_public",
+}
+missing_profile_columns = sorted(required_profile_columns - student_columns)
+if missing_profile_columns:
+    raise SystemExit(f"Missing student profile columns: {missing_profile_columns}")
 
 required_indexes = {
     "idx_material_progress_material_student",
