@@ -14,6 +14,19 @@ class ScreenPrivacy extends StatefulWidget {
   final Widget child;
   final bool enabled;
 
+  @visibleForTesting
+  static set debugIsAndroidOverride(bool? value) {
+    _ScreenPrivacyState.debugIsAndroidOverride = value;
+  }
+
+  @visibleForTesting
+  static Future<void> debugWaitForPendingOperations() =>
+      _ScreenPrivacyState.debugWaitForPendingOperations();
+
+  @visibleForTesting
+  static Future<void> debugResetForTesting() =>
+      _ScreenPrivacyState.debugResetForTesting();
+
   @override
   State<ScreenPrivacy> createState() => _ScreenPrivacyState();
 }
@@ -24,11 +37,31 @@ class _ScreenPrivacyState extends State<ScreenPrivacy> {
   static Future<void> _channelQueue = Future<void>.value();
   static bool? _lastRequestedBlocked;
 
+  // Tests use this override instead of mutating Flutter's global
+  // debugDefaultTargetPlatformOverride, which violates widget-test invariants.
+  @visibleForTesting
+  static bool? debugIsAndroidOverride;
+
+  @visibleForTesting
+  static Future<void> debugWaitForPendingOperations() => _channelQueue;
+
+  @visibleForTesting
+  static Future<void> debugResetForTesting() async {
+    await _channelQueue;
+    _activeLeases.clear();
+    _lastRequestedBlocked = null;
+    _channelQueue = Future<void>.value();
+    debugIsAndroidOverride = null;
+  }
+
+  static bool get _isAndroid =>
+      debugIsAndroidOverride ?? defaultTargetPlatform == TargetPlatform.android;
+
   final Object _leaseToken = Object();
   bool _holdingLease = false;
 
   static Future<void> _enqueuePrivacyState(bool blocked) {
-    if (defaultTargetPlatform != TargetPlatform.android) {
+    if (!_isAndroid) {
       return Future<void>.value();
     }
 
@@ -57,6 +90,11 @@ class _ScreenPrivacyState extends State<ScreenPrivacy> {
   }
 
   static Future<void> _synchronizeNativeState() {
+    // Do not cache a requested state on platforms where there is no native
+    // implementation. This also keeps tests and platform transitions from
+    // suppressing the first real Android update.
+    if (!_isAndroid) return _channelQueue;
+
     final blocked = _activeLeases.isNotEmpty;
     if (_lastRequestedBlocked == blocked) {
       return _channelQueue;
