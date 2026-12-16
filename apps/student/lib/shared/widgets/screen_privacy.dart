@@ -6,7 +6,8 @@ import 'package:material_ui/material_ui.dart';
 
 /// Prevents Android screenshots/recording only while the supplied condition is
 /// active. Password screens enable it when a password is explicitly revealed.
-/// The reference count allows multiple sensitive fields/routes to overlap.
+/// Independent leases keep nested sensitive routes from releasing protection
+/// while another sensitive route is still visible.
 class ScreenPrivacy extends StatefulWidget {
   const ScreenPrivacy({required this.child, this.enabled = true, super.key});
 
@@ -19,9 +20,11 @@ class ScreenPrivacy extends StatefulWidget {
 
 class _ScreenPrivacyState extends State<ScreenPrivacy> {
   static const MethodChannel _channel = MethodChannel('app.trinex/privacy');
-  static int _activeLeases = 0;
+  static final Set<Object> _activeLeases = <Object>{};
   static Future<void> _channelQueue = Future<void>.value();
+  static bool? _lastRequestedBlocked;
 
+  final Object _leaseToken = Object();
   bool _holdingLease = false;
 
   static Future<void> _enqueuePrivacyState(bool blocked) {
@@ -44,9 +47,8 @@ class _ScreenPrivacyState extends State<ScreenPrivacy> {
       }
     }
 
-    // Recover from an earlier failed channel operation before sending the
-    // newest state. Otherwise one failed Future could silently block every
-    // subsequent enable/disable request in this process.
+    // Keep native transitions ordered, while recovering from any failed
+    // previous operation so a failed request cannot block future requests.
     _channelQueue = _channelQueue.then<void>(
       (_) => sendState(),
       onError: (Object _, StackTrace __) => sendState(),
@@ -54,18 +56,29 @@ class _ScreenPrivacyState extends State<ScreenPrivacy> {
     return _channelQueue;
   }
 
-  static Future<void> _acquire() {
-    final wasInactive = _activeLeases == 0;
-    _activeLeases += 1;
-    return wasInactive ? _enqueuePrivacyState(true) : Future<void>.value();
+  static Future<void> _synchronizeNativeState() {
+    final blocked = _activeLeases.isNotEmpty;
+    if (_lastRequestedBlocked == blocked) {
+      return _channelQueue;
+    }
+
+    // Record the desired state before queueing. Additional overlapping leases
+    // must not issue duplicate calls; only transitions between zero and one
+    // active leases change the Android window flag.
+    _lastRequestedBlocked = blocked;
+    return _enqueuePrivacyState(blocked);
   }
 
-  static Future<void> _release() {
-    if (_activeLeases == 0) return Future<void>.value();
-    _activeLeases -= 1;
-    return _activeLeases == 0
-        ? _enqueuePrivacyState(false)
-        : Future<void>.value();
+  void _syncLease(bool shouldHold) {
+    if (shouldHold == _holdingLease) return;
+
+    _holdingLease = shouldHold;
+    if (shouldHold) {
+      _activeLeases.add(_leaseToken);
+    } else {
+      _activeLeases.remove(_leaseToken);
+    }
+    unawaited(_synchronizeNativeState());
   }
 
   @override
@@ -77,27 +90,12 @@ class _ScreenPrivacyState extends State<ScreenPrivacy> {
   @override
   void didUpdateWidget(covariant ScreenPrivacy oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.enabled != widget.enabled) {
-      _syncLease(widget.enabled);
-    }
-  }
-
-  void _syncLease(bool shouldHold) {
-    if (shouldHold && !_holdingLease) {
-      _holdingLease = true;
-      unawaited(_acquire());
-    } else if (!shouldHold && _holdingLease) {
-      _holdingLease = false;
-      unawaited(_release());
-    }
+    _syncLease(widget.enabled);
   }
 
   @override
   void dispose() {
-    if (_holdingLease) {
-      _holdingLease = false;
-      unawaited(_release());
-    }
+    _syncLease(false);
     super.dispose();
   }
 

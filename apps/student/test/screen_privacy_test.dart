@@ -6,10 +6,9 @@ import 'package:leo_association/shared/widgets/screen_privacy.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  const channel = MethodChannel('app.trinex/privacy');
 
-  testWidgets('keeps Android capture blocked until the last sensitive route exits', (tester) async {
-    const channel = MethodChannel('app.trinex/privacy');
-    final calls = <bool>[];
+  void installCaptureMock(List<bool> calls) {
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(channel, (call) async {
       if (call.method == 'setCaptureBlocked') {
@@ -18,8 +17,21 @@ void main() {
       }
       return null;
     });
+  }
 
+  tearDown(() {
+    debugDefaultTargetPlatformOverride = null;
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, null);
+  });
+
+  testWidgets(
+    'keeps Android capture blocked until the last sensitive scope exits',
+    (tester) async {
+    final calls = <bool>[];
+    installCaptureMock(calls);
     debugDefaultTargetPlatformOverride = TargetPlatform.android;
+
     await tester.pumpWidget(
       const Directionality(
         textDirection: TextDirection.ltr,
@@ -53,25 +65,15 @@ void main() {
     await tester.pump();
     await tester.idle();
     expect(calls, <bool>[true, false]);
-
-    debugDefaultTargetPlatformOverride = null;
-    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(channel, null);
   });
 
-  testWidgets('only blocks screenshots while explicitly enabled', (tester) async {
-    const channel = MethodChannel('app.trinex/privacy');
+  testWidgets(
+    'only blocks screenshots while explicitly enabled',
+    (tester) async {
     final calls = <bool>[];
-    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(channel, (call) async {
-      if (call.method == 'setCaptureBlocked') {
-        calls.add(call.arguments['blocked'] as bool);
-        return true;
-      }
-      return null;
-    });
-
+    installCaptureMock(calls);
     debugDefaultTargetPlatformOverride = TargetPlatform.android;
+
     await tester.pumpWidget(
       const Directionality(
         textDirection: TextDirection.ltr,
@@ -85,6 +87,8 @@ void main() {
     await tester.idle();
     expect(calls, isEmpty);
 
+    // Keep the same ScreenPrivacy State mounted while toggling the reveal
+    // condition, matching how the password visibility control rebuilds it.
     await tester.pumpWidget(
       const Directionality(
         textDirection: TextDirection.ltr,
@@ -111,8 +115,13 @@ void main() {
     await tester.idle();
     expect(calls, <bool>[true, false]);
 
-    debugDefaultTargetPlatformOverride = null;
-    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(channel, null);
+    await tester.pumpWidget(
+      const Directionality(
+        textDirection: TextDirection.ltr,
+        child: Text('Public content'),
+      ),
+    );
+    await tester.pump();
+    await tester.idle();
   });
 }
