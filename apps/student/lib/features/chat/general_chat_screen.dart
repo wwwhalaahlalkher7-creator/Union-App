@@ -545,80 +545,139 @@ class _GeneralChatScreenState extends State<GeneralChatScreen> with TickerProvid
           const SizedBox(width: 7),
         ],
         Flexible(
-          child: _SwipeToReplyBubble(
-            mine: mine,
-            rtl: Directionality.of(context) == TextDirection.rtl,
-            onReply: () => _startReply(message),
-            child: _MessageShatterEffect(
-              active: _deletingMessageIds.contains(messageId),
-              color: mine ? scheme.primaryContainer : scheme.surfaceContainerHighest,
-              child: Container(
-                constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * .72),
-                padding: const EdgeInsets.fromLTRB(10, 6, 9, 5),
-                decoration: BoxDecoration(
-                  color: mine ? scheme.primaryContainer.withValues(alpha: .92) : scheme.surfaceContainerHighest.withValues(alpha: .58),
-                  borderRadius: BorderRadiusDirectional.only(
-                    topStart: Radius.circular(groupedWithPrevious ? 5 : 16),
-                    topEnd: Radius.circular(groupedWithPrevious ? 5 : 16),
-                    bottomStart: Radius.circular(groupedWithNext ? 5 : (mine ? 16 : 4)),
-                    bottomEnd: Radius.circular(groupedWithNext ? 5 : (mine ? 4 : 16)),
+          child: Align(
+            alignment: mine
+                ? AlignmentDirectional.centerEnd
+                : AlignmentDirectional.centerStart,
+            widthFactor: 1,
+            child: _SwipeToReplyBubble(
+              mine: mine,
+              rtl: Directionality.of(context) == TextDirection.rtl,
+              onReply: () => _startReply(message),
+              child: _MessageShatterEffect(
+                active: _deletingMessageIds.contains(messageId),
+                color: mine ? scheme.primaryContainer : scheme.surfaceContainerHighest,
+                child: Container(
+                  constraints: BoxConstraints(
+                    maxWidth: MediaQuery.sizeOf(context).width * .70,
                   ),
-                  border: Border.all(color: (mine ? scheme.primary : scheme.outlineVariant).withValues(alpha: .22)),
-                ),
-                child: DecoratedBox(
+                  padding: const EdgeInsets.fromLTRB(10, 6, 9, 5),
                   decoration: BoxDecoration(
-                    color: _highlightedMessageId == messageId
-                        ? scheme.tertiaryContainer.withValues(alpha: _highlightOpacity.value)
-                        : Colors.transparent,
-                    borderRadius: BorderRadius.circular(16),
-                    boxShadow: _highlightedMessageId == messageId && _highlightOpacity.value > 0
-                        ? [BoxShadow(color: scheme.tertiary.withValues(alpha: _highlightOpacity.value * .75), blurRadius: 14, spreadRadius: 1)]
-                        : const [],
+                    color: mine
+                        ? scheme.primaryContainer.withValues(alpha: .92)
+                        : scheme.surfaceContainerHighest.withValues(alpha: .58),
+                    borderRadius: BorderRadiusDirectional.only(
+                      topStart: Radius.circular(groupedWithPrevious ? 5 : 16),
+                      topEnd: Radius.circular(groupedWithPrevious ? 5 : 16),
+                      bottomStart: Radius.circular(
+                        groupedWithNext ? 5 : (mine ? 16 : 4),
+                      ),
+                      bottomEnd: Radius.circular(
+                        groupedWithNext ? 5 : (mine ? 4 : 16),
+                      ),
+                    ),
+                    border: Border.all(
+                      color: (mine ? scheme.primary : scheme.outlineVariant)
+                          .withValues(alpha: .22),
+                    ),
                   ),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      if ('${message['replyToMessageId'] ?? ''}'.isNotEmpty) _buildQuotedMessagePreview(context, message),
-                      if (!groupedWithPrevious)
-                        InkWell(
-                          onTap: () => _openStudent(message),
-                          borderRadius: BorderRadius.circular(5),
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: _highlightedMessageId == messageId
+                          ? scheme.tertiaryContainer.withValues(
+                              alpha: _highlightOpacity.value,
+                            )
+                          : Colors.transparent,
+                      borderRadius: BorderRadius.circular(16),
+                      boxShadow: _highlightedMessageId == messageId &&
+                              _highlightOpacity.value > 0
+                          ? [
+                              BoxShadow(
+                                color: scheme.tertiary.withValues(
+                                  alpha: _highlightOpacity.value * .75,
+                                ),
+                                blurRadius: 14,
+                                spreadRadius: 1,
+                              ),
+                            ]
+                          : const [],
+                    ),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        if ('${message['replyToMessageId'] ?? ''}'.isNotEmpty)
+                          _buildQuotedMessagePreview(context, message),
+                        if (!groupedWithPrevious)
+                          InkWell(
+                            onTap: () => _openStudent(message),
+                            borderRadius: BorderRadius.circular(5),
+                            child: Padding(
+                              padding: const EdgeInsets.only(top: 1, bottom: 2),
+                              child: Text(
+                                name.isEmpty
+                                    ? l10n.t('studentFallback')
+                                    : name,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  color: mine
+                                      ? scheme.onPrimaryContainer
+                                      : scheme.primary,
+                                  fontWeight: FontWeight.w700,
+                                  fontSize: 11,
+                                ),
+                              ),
+                            ),
+                          ),
+                        GestureDetector(
+                          behavior: HitTestBehavior.opaque,
+                          onLongPress: () => _showMessageMenu(message, mine: mine),
                           child: Padding(
-                            padding: const EdgeInsets.only(top: 1, bottom: 2),
-                            child: Text(
-                              name.isEmpty ? l10n.t('studentFallback') : name,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(color: mine ? scheme.onPrimaryContainer : scheme.primary, fontWeight: FontWeight.w700, fontSize: 11),
+                            padding: const EdgeInsetsDirectional.only(top: 1),
+                            child: Text.rich(
+                              TextSpan(
+                                children: [
+                                  TextSpan(
+                                    text: '${message['body'] ?? ''}',
+                                    style: TextStyle(
+                                      color: mine
+                                          ? scheme.onPrimaryContainer
+                                          : scheme.onSurface,
+                                      fontSize: 14,
+                                      height: 1.35,
+                                    ),
+                                  ),
+                                  if (time.isNotEmpty)
+                                    WidgetSpan(
+                                      alignment: PlaceholderAlignment.baseline,
+                                      baseline: TextBaseline.alphabetic,
+                                      child: Padding(
+                                        padding:
+                                            const EdgeInsetsDirectional.only(
+                                          start: 7,
+                                        ),
+                                        child: Text(
+                                          time,
+                                          style: TextStyle(
+                                            color: mine
+                                                ? scheme.onPrimaryContainer
+                                                    .withValues(alpha: .62)
+                                                : scheme.onSurfaceVariant
+                                                    .withValues(alpha: .82),
+                                            fontSize: 9,
+                                            height: 1,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                ],
+                              ),
                             ),
                           ),
                         ),
-                      GestureDetector(
-                        behavior: HitTestBehavior.opaque,
-                        onLongPress: () => _showMessageMenu(message, mine: mine),
-                        child: Padding(
-                          padding: const EdgeInsetsDirectional.only(top: 1),
-                          child: Text.rich(
-                            TextSpan(children: [
-                              TextSpan(
-                                text: '${message['body'] ?? ''}',
-                                style: TextStyle(color: mine ? scheme.onPrimaryContainer : scheme.onSurface, fontSize: 14, height: 1.35),
-                              ),
-                              if (time.isNotEmpty)
-                                WidgetSpan(
-                                  alignment: PlaceholderAlignment.baseline,
-                                  baseline: TextBaseline.alphabetic,
-                                  child: Padding(
-                                    padding: const EdgeInsetsDirectional.only(start: 7),
-                                    child: Text(time, style: TextStyle(color: mine ? scheme.onPrimaryContainer.withValues(alpha: .62) : scheme.onSurfaceVariant.withValues(alpha: .82), fontSize: 9, height: 1)),
-                                  ),
-                                ),
-                            ]),
-                          ),
-                        ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
                 ),
               ),
