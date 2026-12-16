@@ -34,6 +34,10 @@ tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type=
 missing = sorted(required_tables - tables)
 if missing:
     raise SystemExit(f"Missing required tables: {missing}")
+chat_columns = {row[1] for row in conn.execute("PRAGMA table_info(public_chat_messages)")}
+if "sequence" not in chat_columns:
+    raise SystemExit("Stable public-chat sequence column is missing")
+
 student_columns = {row[1] for row in conn.execute("PRAGMA table_info(students)")}
 required_profile_columns = {
     "profile_bio", "profile_location", "profile_cover_id", "profile_avatar_key",
@@ -54,11 +58,27 @@ required_indexes = {
     "idx_schedules_department_semester_active_time",
     "idx_notification_targets_student_read",
     "idx_student_chat_report_notifications_moderator",
+    "idx_public_chat_sequence",
+    "idx_public_chat_visible_sequence",
 }
 indexes = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='index'")}
 missing_indexes = sorted(required_indexes - indexes)
 if missing_indexes:
     raise SystemExit(f"Missing hardening indexes: {missing_indexes}")
+
+# Rapid chat posts must receive monotonically increasing server sequence values,
+# independently of timestamp precision or random UUID ordering.
+conn.execute("INSERT INTO departments (id, name_ar, code) VALUES ('chat-test-dept', 'قسم اختبار', 'CHAT-TEST')")
+conn.execute("INSERT INTO students (id, student_number, full_name, department_id) VALUES ('chat-test-student', 'CHAT-TEST-001', 'طالب اختبار', 'chat-test-dept')")
+for message_id in ('z-message-id-000000000000', 'a-message-id-000000000000', 'm-message-id-000000000000'):
+    conn.execute("INSERT INTO public_chat_messages (id, student_id, body, created_at, sequence) VALUES (?, 'chat-test-student', 'test', '2026-12-16 12:00:00', (SELECT COALESCE(MAX(sequence), 0) + 1 FROM public_chat_messages))", (message_id,))
+sequence_rows = list(conn.execute("SELECT id, sequence FROM public_chat_messages ORDER BY sequence"))
+if [row[0] for row in sequence_rows] != ['z-message-id-000000000000', 'a-message-id-000000000000', 'm-message-id-000000000000']:
+    raise SystemExit("Public chat sequence does not preserve database insertion order")
+first_sequence = sequence_rows[0][1]
+after_rows = list(conn.execute("SELECT id FROM public_chat_messages WHERE sequence > ? ORDER BY sequence", (first_sequence,)))
+if len(after_rows) != 2 or after_rows[0][0] != 'a-message-id-000000000000':
+    raise SystemExit("Public chat incremental after cursor is not sequence ordered")
 
 # Verify the intentional material policy: students may explicitly browse
 # historical semesters, including archived/inactive terms, while remaining

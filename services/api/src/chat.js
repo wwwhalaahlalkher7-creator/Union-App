@@ -1,9 +1,12 @@
 import { ok, error, parseJson, queryAll, queryOne, clampInt } from './core.js';
 import { studentAuth } from './auth.js';
+import { mediaUrlFor } from './media.js';
 
 const MAX_BODY = 1000;
-const SELECT_MESSAGE = `SELECT m.id, m.student_id AS studentId, s.full_name AS fullName,
-  NULL AS avatarUrl,
+const MAX_SEND_BATCH = 5;
+const MAX_MESSAGES_PER_WINDOW = 5;
+const SELECT_MESSAGE = `SELECT m.id, m.sequence AS sequence, m.student_id AS studentId, s.full_name AS fullName,
+  s.profile_avatar_key AS profileAvatarKey,
   s.department_id AS departmentId, d.name_ar AS departmentName,
   s.current_semester_id AS semesterId, se.name_ar AS semesterName,
   m.body, m.created_at AS createdAt, m.updated_at AS updatedAt,
@@ -15,52 +18,141 @@ const SELECT_MESSAGE = `SELECT m.id, m.student_id AS studentId, s.full_name AS f
   LEFT JOIN public_chat_messages rm ON rm.id=m.reply_to_message_id AND rm.status='visible'
   LEFT JOIN students rs ON rs.id=rm.student_id`;
 
+
+export function serializeChatMessage(ctx, row) {
+  if (!row) return row;
+  const { profileAvatarKey, ...message } = row;
+  return {
+    ...message,
+    avatarUrl: profileAvatarKey ? mediaUrlFor(ctx, profileAvatarKey) : null,
+  };
+}
+
 export async function publicChatMessages(ctx) {
   const a = await studentAuth(ctx); if (a.response) return a.response;
   const limit = clampInt(ctx.url.searchParams.get('limit'), 50, 1, 100);
   const before = String(ctx.url.searchParams.get('before') || '').trim();
+  const after = String(ctx.url.searchParams.get('after') || '').trim();
   const around = String(ctx.url.searchParams.get('around') || '').trim();
   let rows;
   if (around) {
     if (around.length > 128) return error('CHAT_CURSOR_INVALID', 'تعذر تحميل الرسائل المطلوبة.', 400, ctx.requestId, ctx.cors);
-    const anchor = await queryOne(ctx.env, "SELECT created_at, id FROM public_chat_messages WHERE id=? AND status='visible'", around);
+    const anchor = await queryOne(ctx.env, 'SELECT sequence FROM public_chat_messages WHERE id=?', around);
     if (!anchor) return error('CHAT_MESSAGE_NOT_FOUND', 'الرسالة المطلوبة لم تعد متاحة.', 404, ctx.requestId, ctx.cors);
     const beforeLimit = Math.max(1, Math.floor(limit / 2));
-    const beforeRows = await queryAll(ctx.env, `${SELECT_MESSAGE} WHERE m.status='visible' AND (m.created_at < ? OR (m.created_at = ? AND m.id < ?)) ORDER BY m.created_at DESC, m.id DESC LIMIT ?`, anchor.created_at, anchor.created_at, anchor.id, beforeLimit);
-    const afterRows = await queryAll(ctx.env, `${SELECT_MESSAGE} WHERE m.status='visible' AND (m.created_at > ? OR (m.created_at = ? AND m.id >= ?)) ORDER BY m.created_at ASC, m.id ASC LIMIT ?`, anchor.created_at, anchor.created_at, anchor.id, Math.max(1, limit - beforeRows.length));
+    const beforeRows = await queryAll(ctx.env, `${SELECT_MESSAGE} WHERE m.status='visible' AND m.sequence < ? ORDER BY m.sequence DESC LIMIT ?`, anchor.sequence, beforeLimit);
+    const afterRows = await queryAll(ctx.env, `${SELECT_MESSAGE} WHERE m.status='visible' AND m.sequence >= ? ORDER BY m.sequence ASC LIMIT ?`, anchor.sequence, Math.max(1, limit - beforeRows.length));
     rows = [...beforeRows.reverse(), ...afterRows];
   } else if (before) {
     if (before.length > 128) return error('CHAT_CURSOR_INVALID', 'تعذر تحميل الرسائل السابقة.', 400, ctx.requestId, ctx.cors);
-    const cursor = await queryOne(ctx.env, "SELECT created_at, id FROM public_chat_messages WHERE id=? AND status='visible'", before);
+    const cursor = await queryOne(ctx.env, 'SELECT sequence FROM public_chat_messages WHERE id=?', before);
     if (!cursor) return error('CHAT_CURSOR_INVALID', 'تعذر تحميل الرسائل السابقة.', 400, ctx.requestId, ctx.cors);
-    rows = await queryAll(ctx.env, `${SELECT_MESSAGE} WHERE m.status='visible' AND (m.created_at < ? OR (m.created_at = ? AND m.id < ?)) ORDER BY m.created_at DESC, m.id DESC LIMIT ?`, cursor.created_at, cursor.created_at, cursor.id, limit);
+    rows = await queryAll(ctx.env, `${SELECT_MESSAGE} WHERE m.status='visible' AND m.sequence < ? ORDER BY m.sequence DESC LIMIT ?`, cursor.sequence, limit);
     rows.reverse();
+  } else if (after) {
+    if (after.length > 128) return error('CHAT_CURSOR_INVALID', 'تعذر تحميل الرسائل الجديدة.', 400, ctx.requestId, ctx.cors);
+    const cursor = await queryOne(ctx.env, 'SELECT sequence FROM public_chat_messages WHERE id=?', after);
+    if (!cursor) return error('CHAT_CURSOR_INVALID', 'تعذر تحميل الرسائل الجديدة.', 400, ctx.requestId, ctx.cors);
+    rows = await queryAll(ctx.env, `${SELECT_MESSAGE} WHERE m.status='visible' AND m.sequence > ? ORDER BY m.sequence ASC LIMIT ?`, cursor.sequence, limit);
   } else {
-    rows = await queryAll(ctx.env, `${SELECT_MESSAGE} WHERE m.status='visible' ORDER BY m.created_at DESC, m.id DESC LIMIT ?`, limit);
+    rows = await queryAll(ctx.env, `${SELECT_MESSAGE} WHERE m.status='visible' ORDER BY m.sequence DESC LIMIT ?`, limit);
     rows.reverse();
   }
-  return ok(ctx, rows, { count: rows.length, limit, hasMore: rows.length === limit });
+  return ok(ctx, rows.map((row) => serializeChatMessage(ctx, row)), { count: rows.length, limit, hasMore: rows.length === limit });
+}
+
+async function createChatMessages(ctx, inputMessages, { batch = false } = {}) {
+  const a = await studentAuth(ctx); if (a.response) return a.response;
+  if (!Array.isArray(inputMessages) || inputMessages.length < 1 || inputMessages.length > (batch ? MAX_SEND_BATCH : 1)) {
+    return error('CHAT_BATCH_INVALID', 'تعذر تجهيز الرسائل للإرسال.', 400, ctx.requestId, ctx.cors);
+  }
+
+  const normalized = [];
+  const ids = new Set();
+  for (const raw of inputMessages) {
+    const item = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
+    const body = String(item.body ?? '').replace(/\r\n?/g, '\n').trim();
+    const replyTo = String(item.replyToMessageId ?? '').trim();
+    const id = String(item.id ?? item.clientMessageId ?? '').trim() || crypto.randomUUID();
+    if (!/^[A-Za-z0-9_-]{16,128}$/.test(id) || ids.has(id)) {
+      return error('CHAT_MESSAGE_ID_INVALID', 'معرّف الرسالة غير صالح.', 400, ctx.requestId, ctx.cors);
+    }
+    ids.add(id);
+    if (!body) return error('CHAT_MESSAGE_EMPTY', 'اكتب رسالة أولًا.', 400, ctx.requestId, ctx.cors);
+    if (body.length > MAX_BODY || /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/.test(body)) {
+      return error('CHAT_MESSAGE_INVALID', 'الرسالة أطول من الحد المسموح أو تحتوي محارف غير مدعومة.', 400, ctx.requestId, ctx.cors);
+    }
+    if (replyTo && replyTo.length > 128) return error('CHAT_REPLY_TARGET_INVALID', 'الرسالة المراد الرد عليها غير صالحة.', 400, ctx.requestId, ctx.cors);
+    normalized.push({ id, body, replyTo });
+  }
+
+  // The client-generated message id is also the idempotency key. A retry after
+  // a timeout therefore returns the original row instead of inserting a copy.
+  const fresh = [];
+  const idsSql = normalized.map(() => '?').join(', ');
+  const priorRows = await queryAll(ctx.env,
+    `SELECT id, student_id AS studentId, body, reply_to_message_id AS replyToMessageId, status FROM public_chat_messages WHERE id IN (${idsSql})`,
+    ...normalized.map((item) => item.id));
+  const priorById = new Map(priorRows.map((row) => [row.id, row]));
+  for (const item of normalized) {
+    const prior = priorById.get(item.id);
+    if (!prior) {
+      fresh.push(item);
+      continue;
+    }
+    if (prior.studentId !== a.session.student_id || prior.body !== item.body || (prior.replyToMessageId || '') !== item.replyTo) {
+      return error('CHAT_MESSAGE_ID_CONFLICT', 'تعذر استخدام معرّف الرسالة.', 409, ctx.requestId, ctx.cors);
+    }
+    if (prior.status !== 'visible') {
+      return error('CHAT_MESSAGE_ALREADY_REMOVED', 'هذه الرسالة لم تعد متاحة.', 409, ctx.requestId, ctx.cors);
+    }
+  }
+
+  const replyIds = [...new Set(fresh.map((item) => item.replyTo).filter(Boolean))];
+  if (replyIds.length) {
+    const replySql = replyIds.map(() => '?').join(', ');
+    const parents = await queryAll(ctx.env,
+      `SELECT id FROM public_chat_messages WHERE status='visible' AND id IN (${replySql})`,
+      ...replyIds);
+    const validReplies = new Set(parents.map((row) => row.id));
+    if (replyIds.some((id) => !validReplies.has(id))) {
+      return error('CHAT_REPLY_TARGET_NOT_FOUND', 'الرسالة المراد الرد عليها لم تعد متاحة.', 404, ctx.requestId, ctx.cors);
+    }
+  }
+
+  if (fresh.length) {
+    const recent = await queryOne(ctx.env, "SELECT COUNT(*) AS count FROM public_chat_messages WHERE student_id=? AND created_at >= datetime('now','-15 seconds')", a.session.student_id);
+    if (Number(recent?.count || 0) + fresh.length > MAX_MESSAGES_PER_WINDOW) {
+      return error('CHAT_RATE_LIMITED', 'تمهل قليلًا قبل إرسال رسائل أخرى.', 429, ctx.requestId, ctx.cors);
+    }
+    const statements = fresh.map((item) => ctx.env.DB.prepare(`
+      INSERT OR IGNORE INTO public_chat_messages (id, student_id, body, reply_to_message_id, sequence)
+      VALUES (?, ?, ?, ?, (SELECT COALESCE(MAX(sequence), 0) + 1 FROM public_chat_messages))
+    `).bind(item.id, a.session.student_id, item.body, item.replyTo || null));
+    // D1 batches execute in order and atomically. The sequence column gives
+    // every message a stable server order even when timestamps share a second.
+    await ctx.env.DB.batch(statements);
+  }
+
+  const savedRows = await queryAll(ctx.env,
+    `${SELECT_MESSAGE} WHERE m.id IN (${idsSql}) AND m.status='visible'`,
+    ...normalized.map((item) => item.id));
+  const savedById = new Map(savedRows.map((row) => [row.id, row]));
+  const rows = normalized.map((item) => serializeChatMessage(ctx, savedById.get(item.id)));
+  if (rows.some((row) => !row || row.studentId !== a.session.student_id)) {
+    return error('CHAT_MESSAGE_SAVE_FAILED', 'تعذر حفظ الرسالة.', 503, ctx.requestId, ctx.cors);
+  }
+  return ok(ctx, batch ? rows : rows[0], null, 201);
 }
 
 export async function createPublicChatMessage(ctx) {
-  const a = await studentAuth(ctx); if (a.response) return a.response;
   const body = await parseJson(ctx.request) || {};
-  const message = String(body.body ?? '').replace(/\r\n?/g, '\n').trim();
-  const replyTo = String(body.replyToMessageId ?? '').trim();
-  if (!message) return error('CHAT_MESSAGE_EMPTY', 'اكتب رسالة أولًا.', 400, ctx.requestId, ctx.cors);
-  if (message.length > MAX_BODY || /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/.test(message)) return error('CHAT_MESSAGE_INVALID', 'الرسالة أطول من الحد المسموح أو تحتوي محارف غير مدعومة.', 400, ctx.requestId, ctx.cors);
-  if (replyTo) {
-    if (replyTo.length > 128) return error('CHAT_REPLY_TARGET_INVALID', 'الرسالة المراد الرد عليها غير صالحة.', 400, ctx.requestId, ctx.cors);
-    const parent = await queryOne(ctx.env, "SELECT id FROM public_chat_messages WHERE id=? AND status='visible'", replyTo);
-    if (!parent) return error('CHAT_REPLY_TARGET_NOT_FOUND', 'الرسالة المراد الرد عليها لم تعد متاحة.', 404, ctx.requestId, ctx.cors);
-  }
-  const recent = await queryOne(ctx.env, "SELECT COUNT(*) AS count FROM public_chat_messages WHERE student_id=? AND created_at >= datetime('now','-15 seconds')", a.session.student_id);
-  if (Number(recent?.count || 0) >= 5) return error('CHAT_RATE_LIMITED', 'تمهل قليلًا قبل إرسال رسائل أخرى.', 429, ctx.requestId, ctx.cors);
-  const id = crypto.randomUUID();
-  await ctx.env.DB.prepare('INSERT INTO public_chat_messages (id, student_id, body, reply_to_message_id) VALUES (?, ?, ?, ?)')
-    .bind(id, a.session.student_id, message, replyTo || null).run();
-  const row = await queryOne(ctx.env, `${SELECT_MESSAGE} WHERE m.id=? AND m.status='visible'`, id);
-  return ok(ctx, row, null, 201);
+  return createChatMessages(ctx, [body]);
+}
+
+export async function createPublicChatMessagesBatch(ctx) {
+  const body = await parseJson(ctx.request) || {};
+  return createChatMessages(ctx, body.messages, { batch: true });
 }
 
 export async function deleteOwnPublicChatMessage(ctx, id) {

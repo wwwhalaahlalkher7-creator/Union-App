@@ -34,3 +34,23 @@ npm run deploy
 ```
 
 The API will fail closed for media uploads if the R2 binding is missing.
+
+## Read caching
+
+Media objects use immutable UUID-based object keys. Wrangler Workers Cache is
+enabled for the API Worker. Successful public media responses carry explicit
+`Cache-Control` headers, so Cloudflare can return a cache hit before executing
+the Worker and before reading R2. API JSON responses default to `no-store`, and
+private material responses remain private/authenticated, so student data is not
+made publicly cacheable. A deploy starts a fresh versioned cache by default.
+
+The student app renders remote images through Flutter's in-memory `ImageCache`
+only; it does not create a persistent disk copy of downloaded images. Repeated
+use of an avatar URL in one running app session reuses the decoded image in
+memory. This reduces repeat image requests while the app remains open, while
+Workers Cache absorbs later public media requests at Cloudflare's edge.
+
+A Workers Cache hit skips Worker execution and the R2 read, but the incoming
+request still counts as a Worker request under Cloudflare's request pricing.
+It reduces execution/CPU and storage-origin work; it is not a request-quota
+exemption.

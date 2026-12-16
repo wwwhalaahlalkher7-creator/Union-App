@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
 import '../features/auth/login_screen.dart';
@@ -99,7 +101,9 @@ GoRouter buildRouter({
         return FeedbackScreen(
           openedByShake: extra['openedByShake'] == true,
           initialCategory: extra['initialCategory']?.toString(),
-          initialAttachmentPath: extra['attachmentPath']?.toString(),
+          initialAttachmentBytes: extra['attachmentBytes'] is Uint8List
+              ? extra['attachmentBytes'] as Uint8List
+              : null,
         );
       }),
       GoRoute(path: '/more', builder: (_, _) => const MoreScreen()),

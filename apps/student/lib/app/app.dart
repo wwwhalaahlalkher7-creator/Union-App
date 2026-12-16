@@ -1,11 +1,16 @@
 import 'dart:async';
 import 'dart:io';
 import 'dart:math' as math;
-import 'dart:typed_data' show ByteData;
+import 'dart:typed_data' show ByteData, Uint8List;
 import 'dart:ui' show ImageByteFormat;
 
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/rendering.dart' show RenderRepaintBoundary;
 import 'package:go_router/go_router.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:path_provider/path_provider.dart';
+import 'package:sensors_plus/sensors_plus.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../core/app_version.dart';
 import '../core/analytics/usage_analytics.dart';
@@ -18,10 +23,6 @@ import '../core/update/update_service.dart';
 import '../core/update/update_info.dart';
 import '../core/startup_preloader.dart';
 import '../core/notifications/push_notification_service.dart';
-import 'package:url_launcher/url_launcher.dart';
-import 'package:path_provider/path_provider.dart';
-import 'package:sensors_plus/sensors_plus.dart';
-import 'package:flutter/rendering.dart' show RenderRepaintBoundary;
 import 'router.dart';
 
 class TrinexApp extends StatefulWidget {
@@ -130,7 +131,7 @@ class _TrinexAppState extends State<TrinexApp> with WidgetsBindingObserver {
     unawaited(_openFeedbackFromShake());
   }
 
-  Future<String?> _captureCurrentScreen() async {
+  Future<Uint8List?> _captureCurrentScreen() async {
     try {
       await WidgetsBinding.instance.endOfFrame;
       final object = _appScreenCaptureKey.currentContext?.findRenderObject();
@@ -146,12 +147,12 @@ class _TrinexAppState extends State<TrinexApp> with WidgetsBindingObserver {
         if (encoded != null && encoded.lengthInBytes <= 850 * 1024) break;
       }
       if (encoded == null || encoded.lengthInBytes > 850 * 1024) return null;
-      final directory = await getTemporaryDirectory();
-      final cache = Directory('${directory.path}/trinex_feedback_attachments');
-      if (!await cache.exists()) await cache.create(recursive: true);
-      final file = File('${cache.path}/capture-${DateTime.now().millisecondsSinceEpoch}.tmp');
-      await file.writeAsBytes(encoded.buffer.asUint8List(), flush: true);
-      return file.path;
+      // Keep the one-shot screenshot in memory. The feedback form already
+      // serializes these bytes for upload, so an app-private file copy is not
+      // needed and could remain on the device after an interrupted session.
+      return Uint8List.fromList(
+        encoded.buffer.asUint8List(encoded.offsetInBytes, encoded.lengthInBytes),
+      );
     } catch (error, stackTrace) {
       debugPrint('Could not capture shake feedback screenshot: $error\n$stackTrace');
       return null;
@@ -160,14 +161,14 @@ class _TrinexAppState extends State<TrinexApp> with WidgetsBindingObserver {
 
   Future<void> _openFeedbackFromShake() async {
     try {
-      final screenshotPath = await _captureCurrentScreen();
+      final screenshotBytes = await _captureCurrentScreen();
       if (!mounted) return;
       await _router.push<void>(
         '/feedback',
         extra: <String, Object?>{
           'openedByShake': true,
           'initialCategory': 'bug',
-          'attachmentPath': ?screenshotPath,
+          'attachmentBytes': ?screenshotBytes,
         },
       );
     } catch (error, stackTrace) {
@@ -177,25 +178,6 @@ class _TrinexAppState extends State<TrinexApp> with WidgetsBindingObserver {
     }
   }
 
-
-  Future<void> _cleanupAbandonedFeedbackAttachments() async {
-    try {
-      final directory = await getTemporaryDirectory();
-      final cache = Directory('${directory.path}/trinex_feedback_attachments');
-      if (!await cache.exists()) return;
-      await for (final entity in cache.list(followLinks: false)) {
-        if (entity is File) {
-          try {
-            await entity.delete();
-          } catch (_) {
-            // A stale temporary attachment must never block app startup.
-          }
-        }
-      }
-    } catch (_) {
-      // Cache cleanup is best-effort and must not block app startup.
-    }
-  }
 
   void _trackCurrentRoute() {
     final path = _router.routeInformationProvider.value.uri.path;
@@ -214,10 +196,12 @@ class _TrinexAppState extends State<TrinexApp> with WidgetsBindingObserver {
   }
 
   Future<void> _bootstrap() async {
-    await _runStartupStage('temporary feedback attachment cleanup', _cleanupAbandonedFeedbackAttachments);
     // Run startup stages separately so a device-only failure can be traced to
     // the exact plugin/service instead of being hidden by Future.wait.
     await _runStartupStage('preferences', _loadPreferences);
+    // Remove the bounded disk cache created by older app versions. New image
+    // loads are memory-only, so this is a one-time, non-blocking cleanup.
+    unawaited(_cleanupLegacyImageDiskCache());
 
     // Tests may inject an additional startup gate; preferences must still be
     // initialized because the splash uses the configured onboarding state.
@@ -304,6 +288,25 @@ class _TrinexAppState extends State<TrinexApp> with WidgetsBindingObserver {
     });
   }
 
+
+  Future<void> _cleanupLegacyImageDiskCache() async {
+    if (kIsWeb || _preferences.legacyImageDiskCacheCleared) return;
+    try {
+      final temporaryDirectory = await getTemporaryDirectory();
+      final legacyCache = Directory(
+        '${temporaryDirectory.path}${Platform.pathSeparator}trinexStudentImages',
+      );
+      if (await legacyCache.exists()) {
+        await legacyCache.delete(recursive: true);
+      }
+      await _preferences.markLegacyImageDiskCacheCleared();
+      debugPrint('TRINEX legacy image disk cache cleanup completed.');
+    } catch (error, stackTrace) {
+      // A cache cleanup failure must never block startup; the next launch
+      // retries because the completion flag is written only after success.
+      debugPrint('TRINEX legacy image cache cleanup deferred: $error\n$stackTrace');
+    }
+  }
 
   Future<void> _checkForUpdate() async {
     try {

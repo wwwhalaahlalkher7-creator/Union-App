@@ -3,9 +3,21 @@ import 'package:leo_association/shared/widgets/app_network_image.dart';
 import 'package:material_ui/material_ui.dart';
 
 void main() {
-  test('student image disk cache stays bounded', () {
-    expect(TrinexImageCacheManager.maxCacheObjects, 80);
-    expect(TrinexImageCacheManager.cacheStalePeriod, const Duration(days: 7));
+  testWidgets('remote images use Flutter network image loading without a file-cache widget', (tester) async {
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Scaffold(
+          body: SizedBox(
+            width: 120,
+            height: 80,
+            child: AppNetworkImage('https://example.invalid/avatar.webp'),
+          ),
+        ),
+      ),
+    );
+
+    expect(find.byType(Image), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('shows the supplied loading placeholder before the image resolves', (tester) async {

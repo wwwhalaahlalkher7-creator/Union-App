@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
@@ -26,15 +27,24 @@ class _GeneralChatScreenState extends State<GeneralChatScreen> with TickerProvid
   final FocusNode _focusNode = FocusNode();
   final List<Map<String, dynamic>> _messages = [];
   final Map<String, GlobalKey> _messageKeys = <String, GlobalKey>{};
+  final Set<String> _animateOutgoingIds = <String>{};
   Timer? _pollTimer;
+  Timer? _sendDebounceTimer;
+  final List<Map<String, dynamic>> _outgoingQueue = <Map<String, dynamic>>[];
+  late final AnimationController _pendingClockController;
+  int _localMessageOrder = 0;
+  bool _flushingSendQueue = false;
   late final AnimationController _highlightController;
   late final Animation<double> _highlightOpacity;
   String? _highlightedMessageId;
   final Set<String> _deletingMessageIds = <String>{};
   String? _studentId;
+  String? _studentName;
+  String? _studentAvatarUrl;
+  String? _studentDepartmentName;
+  String? _studentSemesterName;
   bool _isModerator = false;
   bool _loading = true;
-  bool _sending = false;
   bool _refreshing = false;
   String? _loadError;
   Map<String, dynamic>? _replyingTo;
@@ -43,6 +53,7 @@ class _GeneralChatScreenState extends State<GeneralChatScreen> with TickerProvid
   void initState() {
     super.initState();
     _highlightController = AnimationController(vsync: this, duration: const Duration(milliseconds: 1000));
+    _pendingClockController = AnimationController(vsync: this, duration: const Duration(milliseconds: 900));
     _highlightOpacity = TweenSequence<double>([
       TweenSequenceItem(
         tween: Tween<double>(begin: 0, end: .30).chain(CurveTween(curve: Curves.easeOutCubic)),
@@ -60,7 +71,7 @@ class _GeneralChatScreenState extends State<GeneralChatScreen> with TickerProvid
       }
     });
     _initialLoad();
-    _pollTimer = Timer.periodic(const Duration(seconds: 5), (_) => _refreshMessages(silent: true));
+    _pollTimer = Timer.periodic(const Duration(seconds: 8), (_) => _refreshMessages(silent: true));
   }
 
   void _onHighlightTick() {
@@ -72,6 +83,10 @@ class _GeneralChatScreenState extends State<GeneralChatScreen> with TickerProvid
     try {
       final StudentProfile profile = await AppDependencies.instance.student.profile();
       _studentId = profile.id;
+      _studentName = profile.name;
+      _studentAvatarUrl = profile.avatarUrl;
+      _studentDepartmentName = profile.departmentName;
+      _studentSemesterName = profile.semesterName;
       _isModerator = profile.isModerator;
       final messages = await _repository.messages(aroundMessageId: widget.highlightMessageId);
       if (!mounted) return;
@@ -96,63 +111,276 @@ class _GeneralChatScreenState extends State<GeneralChatScreen> with TickerProvid
     }
   }
 
+  String? get _lastServerMessageId {
+    for (final message in _messages.reversed) {
+      if (message['_localSendState'] == null) {
+        final id = '${message['id'] ?? ''}'.trim();
+        if (id.isNotEmpty) return id;
+      }
+    }
+    return null;
+  }
+
   Future<void> _refreshMessages({bool silent = false}) async {
     if (_refreshing || _loading || !mounted) return;
+    // Automatic refreshes use a sequence cursor and only download messages
+    // newer than the last server-confirmed row. Manual refresh still reloads
+    // the latest window so moderation/deletion changes are reconciled.
+    final cursor = silent ? _lastServerMessageId : null;
     _refreshing = true;
     final wasNearBottom = !_scrollController.hasClients ||
         _scrollController.position.maxScrollExtent - _scrollController.position.pixels < 100;
     try {
-      final messages = await _repository.messages(aroundMessageId: widget.highlightMessageId);
+      final messages = await _repository.messages(
+        limit: 50,
+        afterMessageId: cursor,
+        aroundMessageId: silent ? null : widget.highlightMessageId,
+      );
       if (!mounted) return;
-      final oldIds = _messages.map((m) => '${m['id']}').join('|');
-      final newIds = messages.map((m) => '${m['id']}').join('|');
-      final changed = oldIds != newIds;
-      if (changed) {
-        setState(() {
-          _messages
-            ..clear()
-            ..addAll(messages);
-          _loadError = null;
-        });
-        if (wasNearBottom) _scrollToBottom();
-      } else if (_loadError != null) {
-        setState(() => _loadError = null);
+      setState(() {
+        _mergeServerMessages(messages, replaceWindow: !silent);
+        _loadError = null;
+      });
+      _syncPendingClock();
+      if (wasNearBottom && messages.isNotEmpty) _scrollToBottom();
+      if (_outgoingQueue.isNotEmpty && !_messages.any((message) => message['_localSendState'] == 'failed')) {
+        _scheduleQueueFlush(delay: const Duration(milliseconds: 80));
       }
-    } catch (_) {
-      if (!silent && mounted) _showSnack(AppLocalizations.of(context).t('chatLoadFailed'));
+    } catch (error) {
+      // A cursor can disappear if its author account is deleted and its rows
+      // cascade away. Recover only for that explicit API response, never for
+      // ordinary offline failures (which should not trigger another request).
+      if (silent && cursor != null && error.toString().contains('CHAT_CURSOR_INVALID') && mounted) {
+        try {
+          final latest = await _repository.messages(limit: 50);
+          if (mounted) {
+            setState(() => _mergeServerMessages(latest, replaceWindow: true));
+            _syncPendingClock();
+            if (wasNearBottom && latest.isNotEmpty) _scrollToBottom();
+            if (_outgoingQueue.isNotEmpty && !_messages.any((message) => message['_localSendState'] == 'failed')) {
+              _scheduleQueueFlush(delay: const Duration(milliseconds: 80));
+            }
+          }
+        } catch (_) { /* Keep the already rendered timeline. */ }
+      } else if (!silent && mounted) {
+        _showSnack(AppLocalizations.of(context).t('chatLoadFailed'));
+      }
     } finally {
       _refreshing = false;
     }
   }
 
+  void _mergeServerMessages(List<Map<String, dynamic>> incoming, {bool replaceWindow = false}) {
+    final pending = <String, Map<String, dynamic>>{};
+    final merged = <String, Map<String, dynamic>>{};
+    for (final current in _messages) {
+      final id = '${current['id'] ?? ''}';
+      if (current['_localSendState'] != null) {
+        pending[id] = current;
+      } else if (!replaceWindow && id.isNotEmpty) {
+        merged[id] = current;
+      }
+    }
+    final acknowledgedIds = <String>{};
+    for (final message in incoming) {
+      final id = '${message['id'] ?? ''}';
+      if (id.isEmpty) continue;
+      pending.remove(id); // A poll can acknowledge a send before POST returns.
+      acknowledgedIds.add(id);
+      _animateOutgoingIds.remove(id);
+      merged[id] = Map<String, dynamic>.from(message);
+    }
+    if (acknowledgedIds.isNotEmpty) {
+      _outgoingQueue.removeWhere((item) => acknowledgedIds.contains('${item['id']}'));
+    }
+    // Keep not-yet-confirmed bubbles visible across refreshes.
+    merged.addAll(pending);
+    _messages
+      ..clear()
+      ..addAll(merged.values);
+    _sortMessages();
+  }
+
+  void _syncPendingClock() {
+    final shouldAnimate = _messages.any((message) =>
+        message['_localSendState'] != null && message['_localSendState'] != 'failed');
+    if (shouldAnimate && !_pendingClockController.isAnimating) {
+      _pendingClockController.repeat();
+    } else if (!shouldAnimate && _pendingClockController.isAnimating) {
+      _pendingClockController.stop();
+      _pendingClockController.value = 0;
+    }
+  }
+
+  void _sortMessages() {
+    _messages.sort((a, b) {
+      final aPending = a['_localSendState'] != null;
+      final bPending = b['_localSendState'] != null;
+      if (aPending && bPending) {
+        return (a['_localOrder'] as int? ?? 0).compareTo(b['_localOrder'] as int? ?? 0);
+      }
+      if (aPending) return 1;
+      if (bPending) return -1;
+      final aSequence = int.tryParse('${a['sequence'] ?? ''}') ?? 0;
+      final bSequence = int.tryParse('${b['sequence'] ?? ''}') ?? 0;
+      final bySequence = aSequence.compareTo(bSequence);
+      if (bySequence != 0) return bySequence;
+      return '${a['id'] ?? ''}'.compareTo('${b['id'] ?? ''}');
+    });
+    // Keep the live timeline bounded while polling incrementally. Pending
+    // bubbles remain at the end and are never discarded by this window.
+    final confirmed = _messages.where((message) => message['_localSendState'] == null).toList();
+    if (confirmed.length > 100) {
+      final removedIds = confirmed.take(confirmed.length - 100).map((message) => '${message['id']}').toSet();
+      _messages.removeWhere((message) => removedIds.contains('${message['id']}'));
+      _messageKeys.removeWhere((id, _) => removedIds.contains(id));
+    }
+  }
+
+  String _newClientMessageId() {
+    final random = math.Random.secure();
+    final bytes = List<int>.generate(16, (_) => random.nextInt(256));
+    bytes[6] = (bytes[6] & 0x0f) | 0x40;
+    bytes[8] = (bytes[8] & 0x3f) | 0x80;
+    final hex = bytes.map((value) => value.toRadixString(16).padLeft(2, '0')).join();
+    return '${hex.substring(0, 8)}-${hex.substring(8, 12)}-${hex.substring(12, 16)}-${hex.substring(16, 20)}-${hex.substring(20)}';
+  }
+
   Future<void> _sendMessage() async {
     final text = _composer.text.trim();
-    if (text.isEmpty || _sending) return;
+    if (text.isEmpty) return;
+    if (_studentId == null || _loading) {
+      _showSnack(AppLocalizations.of(context).t('chatLoadFailed'));
+      return;
+    }
     final l10n = AppLocalizations.of(context);
-    setState(() => _sending = true);
-    try {
-      final target = _replyingTo;
-      final message = await _repository.send(text, replyToMessageId: target == null ? null : '${target['id']}');
-      if (!mounted) return;
+    if (_outgoingQueue.length >= 10) {
+      _showSnack(l10n.t('chatSlowDown'));
+      return;
+    }
+    final target = _replyingTo;
+    final id = _newClientMessageId();
+    final createdAt = DateTime.now().toUtc().toIso8601String();
+    final pending = <String, dynamic>{
+      'id': id,
+      'studentId': _studentId ?? '',
+      'fullName': _studentName ?? l10n.t('studentFallback'),
+      'avatarUrl': _studentAvatarUrl,
+      'departmentName': _studentDepartmentName,
+      'semesterName': _studentSemesterName,
+      'body': text,
+      'createdAt': createdAt,
+      'replyToMessageId': target == null ? null : '${target['id']}',
+      'replyToBody': target?['body'],
+      'replyToFullName': target?['fullName'] ?? target?['full_name'],
+      '_localSendState': 'queued',
+      '_localOrder': ++_localMessageOrder,
+    };
+    setState(() {
+      _outgoingQueue.add({
+        'id': id,
+        'body': text,
+        if (target != null) 'replyToMessageId': '${target['id']}',
+      });
+      _messages.add(pending);
+      _animateOutgoingIds.add(id);
+      _replyingTo = null;
       _composer.clear();
+      _sortMessages();
+      _loadError = null;
+    });
+    _syncPendingClock();
+    _scrollToBottom();
+    _focusNode.requestFocus();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_animateOutgoingIds.remove(id)) return;
+      setState(() {});
+    });
+    _scheduleQueueFlush();
+  }
+
+  void _scheduleQueueFlush({Duration delay = const Duration(milliseconds: 280)}) {
+    if (_flushingSendQueue || _outgoingQueue.isEmpty || !mounted) return;
+    _sendDebounceTimer?.cancel();
+    _sendDebounceTimer = Timer(delay, _flushSendQueue);
+  }
+
+  Future<void> _flushSendQueue() async {
+    if (_flushingSendQueue || _outgoingQueue.isEmpty || !mounted) return;
+    final l10n = AppLocalizations.of(context);
+    _sendDebounceTimer?.cancel();
+    _sendDebounceTimer = null;
+    final failedExists = _messages.any((message) => message['_localSendState'] == 'failed');
+    if (failedExists) return; // Preserve FIFO order until the failed head is retried.
+    final now = DateTime.now();
+    final recentOwnTimes = _messages
+        .where((message) => message['_localSendState'] == null &&
+            '${message['studentId'] ?? message['student_id'] ?? ''}' == _studentId)
+        .map((message) => _parseChatDate('${message['createdAt'] ?? message['created_at'] ?? ''}'))
+        .whereType<DateTime>()
+        .where((created) => !now.difference(created).isNegative &&
+            now.difference(created) < const Duration(seconds: 15))
+        .toList()
+      ..sort();
+    final availableSlots = 5 - recentOwnTimes.length;
+    if (availableSlots <= 0) {
+      final wait = const Duration(seconds: 15) - now.difference(recentOwnTimes.first) + const Duration(milliseconds: 1100);
+      _scheduleQueueFlush(delay: wait.isNegative ? Duration.zero : wait);
+      return;
+    }
+    final batch = _outgoingQueue.take(math.min(5, availableSlots))
+        .map((item) => Map<String, dynamic>.from(item)).toList();
+    final ids = batch.map((item) => '${item['id']}').toSet();
+    _flushingSendQueue = true;
+    if (mounted) {
       setState(() {
-        _replyingTo = null;
-        if (!_messages.any((m) => m['id'] == message['id'])) _messages.add(message);
+        for (final message in _messages) {
+          if (ids.contains('${message['id']}')) message['_localSendState'] = 'sending';
+        }
+      });
+    }
+    try {
+      final sent = await _repository.sendBatch(batch);
+      if (sent.length != batch.length) throw StateError('The chat server returned an incomplete batch.');
+      if (!mounted) return;
+      setState(() {
+        _outgoingQueue.removeWhere((item) => ids.contains('${item['id']}'));
+        _mergeServerMessages(sent);
         _loadError = null;
       });
-      _scrollToBottom();
-      _focusNode.requestFocus();
-    } catch (e) {
+      _syncPendingClock();
+    } catch (error) {
       if (!mounted) return;
-      final message = e.toString().contains('CHAT_RATE_LIMITED')
+      setState(() {
+        for (final message in _messages) {
+          if (ids.contains('${message['id']}')) message['_localSendState'] = 'failed';
+        }
+      });
+      _syncPendingClock();
+      final errorText = error.toString();
+      final message = errorText.contains('CHAT_RATE_LIMITED')
           ? l10n.t('chatSlowDown')
-          : e.toString().contains('CHAT_MESSAGE_TOO_LONG')
+          : errorText.contains('CHAT_MESSAGE_TOO_LONG') || errorText.contains('CHAT_MESSAGE_INVALID')
               ? l10n.t('chatMessageTooLong')
               : l10n.t('chatSendFailed');
       _showSnack(message);
     } finally {
-      if (mounted) setState(() => _sending = false);
+      _flushingSendQueue = false;
+      if (mounted && _outgoingQueue.isNotEmpty && !_messages.any((message) => message['_localSendState'] == 'failed')) {
+        _scheduleQueueFlush(delay: const Duration(milliseconds: 80));
+      }
     }
+  }
+
+  void _retryOutgoingMessages() {
+    if (_flushingSendQueue || _outgoingQueue.isEmpty) return;
+    setState(() {
+      for (final message in _messages) {
+        if (message['_localSendState'] == 'failed') message['_localSendState'] = 'queued';
+      }
+    });
+    _syncPendingClock();
+    _scheduleQueueFlush(delay: Duration.zero);
   }
 
 
@@ -314,6 +542,8 @@ class _GeneralChatScreenState extends State<GeneralChatScreen> with TickerProvid
   @override
   void dispose() {
     _pollTimer?.cancel();
+    _sendDebounceTimer?.cancel();
+    _pendingClockController.dispose();
     _highlightController.removeListener(_onHighlightTick);
     _highlightController.dispose();
     _composer.dispose();
@@ -372,11 +602,9 @@ class _GeneralChatScreenState extends State<GeneralChatScreen> with TickerProvid
                 height: 44,
                 width: 44,
                 child: FilledButton(
-                  onPressed: _sending ? null : _sendMessage,
+                  onPressed: _sendMessage,
                   style: FilledButton.styleFrom(shape: const CircleBorder(), padding: EdgeInsets.zero),
-                  child: _sending
-                      ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
-                      : const Icon(Icons.send_rounded),
+                  child: const Icon(Icons.send_rounded),
                 ),
               ),
             ]),
@@ -522,10 +750,17 @@ class _GeneralChatScreenState extends State<GeneralChatScreen> with TickerProvid
     final time = _formatTime('${message['createdAt'] ?? ''}');
     final avatarUrl = '${message['avatarUrl'] ?? message['avatar_url'] ?? ''}'.trim();
     final messageId = '${message['id'] ?? ''}';
+    final sendState = message['_localSendState']?.toString();
+    final isPending = mine && sendState != null;
+    final isSendFailed = sendState == 'failed';
     final messageKey = _messageKeys.putIfAbsent(messageId, () => GlobalKey());
     return KeyedSubtree(
       key: messageKey,
-      child: Padding(
+      child: AnimatedSlide(
+        offset: _animateOutgoingIds.contains(messageId) ? const Offset(0, .28) : Offset.zero,
+        duration: const Duration(milliseconds: 260),
+        curve: Curves.easeOutCubic,
+        child: Padding(
       padding: EdgeInsets.only(top: groupedWithPrevious ? 1 : 5, bottom: groupedWithNext ? 1 : 5),
       child: Row(crossAxisAlignment: CrossAxisAlignment.end, mainAxisAlignment: mine ? MainAxisAlignment.end : MainAxisAlignment.start, children: [
         if (!mine) ...[
@@ -536,7 +771,9 @@ class _GeneralChatScreenState extends State<GeneralChatScreen> with TickerProvid
               child: CircleAvatar(
                 radius: 17,
                 backgroundColor: scheme.tertiaryContainer,
-                backgroundImage: avatarUrl.startsWith('https://') ? NetworkImage(avatarUrl) : null,
+                backgroundImage: avatarUrl.startsWith('https://')
+                    ? ResizeImage(NetworkImage(avatarUrl), width: 96, height: 96)
+                    : null,
                 child: avatarUrl.startsWith('https://') ? null : Text(_initial(name), style: TextStyle(color: scheme.onTertiaryContainer, fontWeight: FontWeight.w800)),
               ),
             )
@@ -632,7 +869,7 @@ class _GeneralChatScreenState extends State<GeneralChatScreen> with TickerProvid
                           ),
                         GestureDetector(
                           behavior: HitTestBehavior.opaque,
-                          onLongPress: () => _showMessageMenu(message, mine: mine),
+                          onLongPress: isPending ? null : () => _showMessageMenu(message, mine: mine),
                           child: Padding(
                             padding: const EdgeInsetsDirectional.only(top: 1),
                             child: Text.rich(
@@ -684,8 +921,28 @@ class _GeneralChatScreenState extends State<GeneralChatScreen> with TickerProvid
             ),
           ),
         ),
-        if (mine) const SizedBox(width: 4),
+        if (mine && isPending) ...[
+          const SizedBox(width: 6),
+          Tooltip(
+            message: isSendFailed ? l10n.t('retry') : l10n.t('chatSending'),
+            child: InkWell(
+              onTap: isSendFailed ? _retryOutgoingMessages : null,
+              borderRadius: BorderRadius.circular(16),
+              child: Padding(
+                padding: const EdgeInsets.all(3),
+                child: isSendFailed
+                    ? Icon(Icons.refresh_rounded, size: 17, color: scheme.error)
+                    : RotationTransition(
+                        turns: _pendingClockController,
+                        child: Icon(Icons.schedule_rounded, size: 16, color: scheme.onSurfaceVariant),
+                      ),
+              ),
+            ),
+          ),
+        ] else if (mine)
+          const SizedBox(width: 4),
       ]),
+        ),
       ),
     );
   }

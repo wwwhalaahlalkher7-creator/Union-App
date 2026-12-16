@@ -2,6 +2,11 @@ name = "leo-association-api"
 main = "src/index.js"
 compatibility_date = "2026-09-10"
 
+# Cache only responses explicitly marked public by their Cache-Control header.
+# API JSON responses use no-store; public media is cached before Worker execution.
+[cache]
+enabled = true
+
 [vars]
 APP_VERSION = "2.1.0"
 MINIMUM_APP_VERSION = "2.0.0"

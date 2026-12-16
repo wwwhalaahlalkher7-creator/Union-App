@@ -2,7 +2,7 @@ import { databaseErrorResponse, error, logEvent } from './core.js';
 export { TrinexScheduler } from './scheduler.js';
 import { publicVersion, appUpdate, health, publicContentDetail, publicStudentProfile, publicList, publicMaterials, publicSettings, publicMarketItems } from './public.js';
 import { mediaGet, adminMediaUpload } from './media.js';
-import { publicChatMessages, createPublicChatMessage, deleteOwnPublicChatMessage, reportPublicChatMessage } from './chat.js';
+import { publicChatMessages, createPublicChatMessage, createPublicChatMessagesBatch, deleteOwnPublicChatMessage, reportPublicChatMessage } from './chat.js';
 import { recordUsageEvent } from './analytics.js';
 import {
   login, registerStudent, studentChangePassword, forgotStudentPassword, resetStudentPassword, staffLogin, staffBootstrap, staffMe, staffUpdateProfile, staffChangePassword,
@@ -132,6 +132,7 @@ export default {
       if (path === '/student/profile/avatar' && request.method === 'POST') return studentProfileAvatarUpload(ctx);
       if ((path === '/student/feedback' || path === '/feedback') && request.method === 'POST') return submitStudentFeedback(ctx);
       if (path === '/usage/events' && request.method === 'POST') return recordUsageEvent(ctx);
+      if (path === '/chat/messages/batch' && request.method === 'POST') return createPublicChatMessagesBatch(ctx);
       if (path === '/chat/messages' && request.method === 'GET') return publicChatMessages(ctx);
       if (path === '/chat/messages' && request.method === 'POST') return createPublicChatMessage(ctx);
       if (/^\/chat\/messages\/[^/]+\/report$/.test(path) && request.method === 'POST') return reportPublicChatMessage(ctx, decodeURIComponent(path.split('/')[3]));

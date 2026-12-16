@@ -10,6 +10,7 @@ class AppPreferences {
   static const _accentKey = 'accent_color_id';
   static const _guidedTourPendingKey = 'first_authenticated_guided_tour_pending';
   static const _guidedTourCompletedKey = 'first_authenticated_guided_tour_completed';
+  static const _legacyImageDiskCacheClearedKey = 'legacy_student_image_disk_cache_cleared_v1';
 
   late SharedPreferences _prefs;
 
@@ -108,6 +109,14 @@ class AppPreferences {
   Future<void> completeGuidedTour() async {
     await _prefs.setBool(_guidedTourCompletedKey, true);
     await _prefs.remove(_guidedTourPendingKey);
+  }
+
+  /// True after the old package-managed image files have been removed once.
+  bool get legacyImageDiskCacheCleared =>
+      _prefs.getBool(_legacyImageDiskCacheClearedKey) ?? false;
+
+  Future<void> markLegacyImageDiskCacheCleared() async {
+    await _prefs.setBool(_legacyImageDiskCacheClearedKey, true);
   }
 
 }

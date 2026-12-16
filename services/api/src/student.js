@@ -185,7 +185,7 @@ export async function studentProfileAvatarUpload(ctx) {
   const key = `media/profile-avatars/${a.session.student_id}/${crypto.randomUUID()}.webp`;
   try {
     await ctx.env.MEDIA_BUCKET.put(key, bytes, {
-      httpMetadata: { contentType: 'image/webp', cacheControl: 'public, max-age=31536000, immutable' },
+      httpMetadata: { contentType: 'image/webp', cacheControl: 'public, max-age=86400, s-maxage=604800, immutable' },
       customMetadata: { sha256: sha, ownerType: 'student-avatar' },
     });
     await ctx.env.DB.batch([

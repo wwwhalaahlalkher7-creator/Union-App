@@ -79,7 +79,9 @@ Public content routes `/news`, `/events`, `/announcements`, `/achievements` are 
 
 ### General chat, feedback and analytics
 
-- `GET/POST /chat/messages`
+- `GET /chat/messages` — supports `before`, `around`, and incremental `after` sequence cursors.
+- `POST /chat/messages` — single-message compatibility endpoint.
+- `POST /chat/messages/batch` — atomically stores up to five ordered messages; client message IDs make retries idempotent, with a per-student limit of five messages per 15 seconds.
 - `DELETE /chat/messages/:id` — own messages or student-moderator removals.
 - `POST /chat/messages/:id/report`
 - `POST /feedback` — authenticated student feedback with suggestion/bug/content/other categories.

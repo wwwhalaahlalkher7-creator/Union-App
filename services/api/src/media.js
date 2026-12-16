@@ -119,7 +119,7 @@ export async function adminMediaUpload(ctx) {
     for (const item of prepared) {
       const key = `media/${month}/${crypto.randomUUID()}.${item.ext}`;
       await ctx.env.MEDIA_BUCKET.put(key, item.bytes, {
-        httpMetadata: { contentType: item.type, cacheControl: 'public, max-age=86400, s-maxage=86400, immutable' },
+        httpMetadata: { contentType: item.type, cacheControl: 'public, max-age=86400, s-maxage=604800, immutable' },
         customMetadata: { sha256: item.sha, originalName: String(item.file.name || '').slice(0, 200) },
       });
       stored.push({ key, sizeBytes: item.bytes.byteLength });
@@ -159,14 +159,18 @@ export async function mediaGet(ctx) {
   let key;
   try { key = rawKey.split('/').map(decodeURIComponent).join('/'); } catch (_) { return error('MEDIA_KEY_INVALID', 'معرّف الوسيط غير صالح.', 400, ctx.requestId, ctx.cors); }
   if (!key || key.includes('..') || !key.startsWith('media/')) return error('MEDIA_KEY_INVALID', 'معرّف الوسيط غير صالح.', 400, ctx.requestId, ctx.cors);
+
   const object = await ctx.env.MEDIA_BUCKET.get(key);
   if (!object) return error('MEDIA_NOT_FOUND', 'الوسيط غير موجود.', 404, ctx.requestId, ctx.cors);
   const h = new Headers();
   object.writeHttpMetadata(h);
   h.set('etag', object.httpEtag);
-  h.set('cache-control', h.get('cache-control') || 'public, max-age=86400, s-maxage=86400, immutable');
+  h.set('cache-control', h.get('cache-control') || 'public, max-age=86400, s-maxage=604800, immutable');
   h.set('x-content-type-options', 'nosniff');
   h.set('content-security-policy', "default-src 'none'; frame-ancestors 'none'; object-src 'none'");
+  // Wrangler Workers Cache serves immutable public responses before the
+  // Worker executes on subsequent requests. API JSON responses default to
+  // `no-store`, so student data is not cached by this Worker-level setting.
   return new Response(object.body, { status: 200, headers: h });
 }
 
