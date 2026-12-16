@@ -1,31 +1,18 @@
-import 'dart:async';
-
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
-/// Prevents Android screenshots/recording only while the supplied condition is
-/// active. Password screens enable it when a password is explicitly revealed.
-/// Independent leases keep nested sensitive routes from releasing protection
-/// while another sensitive route is still visible.
+/// Prevents Android screenshots and screen recording only while a sensitive
+/// condition is active (for example, while a password is revealed).
+///
+/// Each mounted instance owns one lease. The native secure flag is enabled
+/// when the first lease is acquired and cleared only after the last lease is
+/// released, so overlapping sensitive screens cannot unlock each other.
 class ScreenPrivacy extends StatefulWidget {
-  const ScreenPrivacy({required this.child, this.enabled = true, super.key});
+  const ScreenPrivacy({required this.child, this.enabled = false, super.key});
 
   final Widget child;
   final bool enabled;
-
-  @visibleForTesting
-  static set debugIsAndroidOverride(bool? value) {
-    _ScreenPrivacyState.debugIsAndroidOverride = value;
-  }
-
-  @visibleForTesting
-  static Future<void> debugWaitForPendingOperations() =>
-      _ScreenPrivacyState.debugWaitForPendingOperations();
-
-  @visibleForTesting
-  static Future<void> debugResetForTesting() =>
-      _ScreenPrivacyState.debugResetForTesting();
 
   @override
   State<ScreenPrivacy> createState() => _ScreenPrivacyState();
@@ -34,77 +21,41 @@ class ScreenPrivacy extends StatefulWidget {
 class _ScreenPrivacyState extends State<ScreenPrivacy> {
   static const MethodChannel _channel = MethodChannel('app.trinex/privacy');
   static final Set<Object> _activeLeases = <Object>{};
-  static Future<void> _channelQueue = Future<void>.value();
-  static bool? _lastRequestedBlocked;
-
-  // Tests use this override instead of mutating Flutter's global
-  // debugDefaultTargetPlatformOverride, which violates widget-test invariants.
-  @visibleForTesting
-  static bool? debugIsAndroidOverride;
-
-  @visibleForTesting
-  static Future<void> debugWaitForPendingOperations() => _channelQueue;
-
-  @visibleForTesting
-  static Future<void> debugResetForTesting() async {
-    await _channelQueue;
-    _activeLeases.clear();
-    _lastRequestedBlocked = null;
-    _channelQueue = Future<void>.value();
-    debugIsAndroidOverride = null;
-  }
-
-  static bool get _isAndroid =>
-      debugIsAndroidOverride ?? defaultTargetPlatform == TargetPlatform.android;
+  static Future<void> _nativeQueue = Future<void>.value();
 
   final Object _leaseToken = Object();
   bool _holdingLease = false;
 
-  static Future<void> _enqueuePrivacyState(bool blocked) {
-    if (!_isAndroid) {
-      return Future<void>.value();
-    }
+  static void _queueNativeState(bool blocked) {
+    if (defaultTargetPlatform != TargetPlatform.android) return;
 
-    Future<void> sendState() async {
+    // Native transitions must remain ordered. Catch errors inside the queued
+    // operation so one failed channel call cannot prevent later transitions.
+    _nativeQueue = _nativeQueue.then<void>((_) async {
       try {
-        await _channel.invokeMethod<void>(
+        await _channel.invokeMethod<bool>(
           'setCaptureBlocked',
           <String, Object>{'blocked': blocked},
         );
       } on MissingPluginException {
-        // A missing native handler must never prevent access to the screen.
+        // Protection is best-effort if the native handler is unavailable.
       } on PlatformException {
-        // Screenshot protection is best-effort and Android-only.
+        // Never block access to the screen because protection failed.
       } catch (_) {
-        // A platform-channel failure must not poison later state updates.
+        // Keep the queue usable after an unexpected channel failure.
       }
-    }
-
-    // Keep native transitions ordered, while recovering from any failed
-    // previous operation so a failed request cannot block future requests.
-    _channelQueue = _channelQueue.then<void>(
-      (_) => sendState(),
-      onError: (Object _, StackTrace __) => sendState(),
-    );
-    return _channelQueue;
+    });
   }
 
-  static Future<void> _synchronizeNativeState() {
-    // Do not cache a requested state on platforms where there is no native
-    // implementation. This also keeps tests and platform transitions from
-    // suppressing the first real Android update.
-    if (!_isAndroid) return _channelQueue;
+  static void _acquireLease(Object token) {
+    final wasUnprotected = _activeLeases.isEmpty;
+    if (!_activeLeases.add(token)) return;
+    if (wasUnprotected) _queueNativeState(true);
+  }
 
-    final blocked = _activeLeases.isNotEmpty;
-    if (_lastRequestedBlocked == blocked) {
-      return _channelQueue;
-    }
-
-    // Record the desired state before queueing. Additional overlapping leases
-    // must not issue duplicate calls; only transitions between zero and one
-    // active leases change the Android window flag.
-    _lastRequestedBlocked = blocked;
-    return _enqueuePrivacyState(blocked);
+  static void _releaseLease(Object token) {
+    if (!_activeLeases.remove(token)) return;
+    if (_activeLeases.isEmpty) _queueNativeState(false);
   }
 
   void _syncLease(bool shouldHold) {
@@ -112,11 +63,10 @@ class _ScreenPrivacyState extends State<ScreenPrivacy> {
 
     _holdingLease = shouldHold;
     if (shouldHold) {
-      _activeLeases.add(_leaseToken);
+      _acquireLease(_leaseToken);
     } else {
-      _activeLeases.remove(_leaseToken);
+      _releaseLease(_leaseToken);
     }
-    unawaited(_synchronizeNativeState());
   }
 
   @override
