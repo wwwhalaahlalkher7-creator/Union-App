@@ -4,15 +4,14 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
-/// Prevents Android screenshots/recording while a sensitive route is visible.
-///
-/// The reference count allows sensitive routes to be stacked safely (for
-/// example, opening password recovery from account settings). Other platforms
-/// deliberately remain unchanged.
+/// Prevents Android screenshots/recording only while the supplied condition is
+/// active. Password screens enable it when a password is explicitly revealed.
+/// The reference count allows multiple sensitive fields/routes to overlap.
 class ScreenPrivacy extends StatefulWidget {
-  const ScreenPrivacy({required this.child, super.key});
+  const ScreenPrivacy({required this.child, this.enabled = true, super.key});
 
   final Widget child;
+  final bool enabled;
 
   @override
   State<ScreenPrivacy> createState() => _ScreenPrivacyState();
@@ -22,6 +21,8 @@ class _ScreenPrivacyState extends State<ScreenPrivacy> {
   static const MethodChannel _channel = MethodChannel('app.trinex/privacy');
   static int _activeLeases = 0;
   static Future<void> _channelQueue = Future<void>.value();
+
+  bool _holdingLease = false;
 
   static Future<void> _enqueuePrivacyState(bool blocked) {
     if (defaultTargetPlatform != TargetPlatform.android) {
@@ -60,12 +61,33 @@ class _ScreenPrivacyState extends State<ScreenPrivacy> {
   @override
   void initState() {
     super.initState();
-    unawaited(_acquire());
+    _syncLease(widget.enabled);
+  }
+
+  @override
+  void didUpdateWidget(covariant ScreenPrivacy oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.enabled != widget.enabled) {
+      _syncLease(widget.enabled);
+    }
+  }
+
+  void _syncLease(bool shouldHold) {
+    if (shouldHold && !_holdingLease) {
+      _holdingLease = true;
+      unawaited(_acquire());
+    } else if (!shouldHold && _holdingLease) {
+      _holdingLease = false;
+      unawaited(_release());
+    }
   }
 
   @override
   void dispose() {
-    unawaited(_release());
+    if (_holdingLease) {
+      _holdingLease = false;
+      unawaited(_release());
+    }
     super.dispose();
   }
 

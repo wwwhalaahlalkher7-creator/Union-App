@@ -253,6 +253,10 @@ class _GeneralChatScreenState extends State<GeneralChatScreen> with TickerProvid
       _showSnack(AppLocalizations.of(context).t('studentProfileUnavailable'));
       return;
     }
+    if (id == _studentId) {
+      context.push('/student');
+      return;
+    }
     final name = '${message['fullName'] ?? message['full_name'] ?? message['studentName'] ?? message['student_name'] ?? ''}'.trim();
     final department = '${message['departmentName'] ?? message['department_name'] ?? ''}'.trim();
     final semester = '${message['semesterName'] ?? message['semester_name'] ?? ''}'.trim();
@@ -529,7 +533,7 @@ class _GeneralChatScreenState extends State<GeneralChatScreen> with TickerProvid
               active: _deletingMessageIds.contains(messageId),
               color: mine ? scheme.primaryContainer : scheme.surfaceContainerHighest,
               child: Container(
-                constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * .78),
+                constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * .70),
                 padding: const EdgeInsets.fromLTRB(12, 8, 8, 7),
                 decoration: BoxDecoration(
                   color: mine ? scheme.primaryContainer : scheme.surfaceContainerHighest.withValues(alpha: .72),
@@ -580,6 +584,7 @@ class _GeneralChatScreenState extends State<GeneralChatScreen> with TickerProvid
                       ),
                       Align(
                         alignment: AlignmentDirectional.centerEnd,
+                        widthFactor: 1,
                         child: Padding(
                           padding: const EdgeInsetsDirectional.only(end: 3, top: 3),
                           child: Text(
@@ -626,7 +631,7 @@ class _GeneralChatScreenState extends State<GeneralChatScreen> with TickerProvid
     final name = '${message['replyToFullName'] ?? ''}'.trim();
     final body = '${message['replyToBody'] ?? ''}'.trim();
     return ConstrainedBox(
-      constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * .68),
+      constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * .66),
       child: Container(
         margin: const EdgeInsets.only(bottom: 5),
         padding: const EdgeInsetsDirectional.only(start: 8, end: 6, top: 5, bottom: 5),

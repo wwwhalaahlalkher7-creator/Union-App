@@ -1,6 +1,7 @@
 import 'dart:typed_data';
 
 import 'package:file_picker/file_picker.dart';
+import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/di/app_dependencies.dart';
@@ -132,6 +133,26 @@ class _StudentProfileEditScreenState extends State<StudentProfileEditScreen> {
     }
   }
 
+  Future<void> _previewAsOthers() async {
+    if (_loading || _saving) return;
+    final draft = Map<String, dynamic>.from(_profile)
+      ..['bio'] = _bioController.text.trim()
+      ..['location'] = _locationController.text.trim()
+      ..['coverId'] = _coverId
+      ..['privacy'] = <String, bool>{
+        'bio': _showBio,
+        'location': _showLocation,
+        'department': _showDepartment,
+        'semester': _showSemester,
+      }
+      ..['isOwnProfile'] = true
+      ..['previewAvatarBytes'] = _pendingAvatar;
+    await context.push(
+      '/student/profile/${Uri.encodeComponent(widget.studentId)}?preview=1',
+      extra: draft,
+    );
+  }
+
   Future<void> _save() async {
     if (_saving) return;
     final l10n = AppLocalizations.of(context);
@@ -191,6 +212,12 @@ class _StudentProfileEditScreenState extends State<StudentProfileEditScreen> {
               : ListView(
               padding: const EdgeInsetsDirectional.fromSTEB(16, 12, 16, 32),
               children: [
+                OutlinedButton.icon(
+                  onPressed: _saving ? null : _previewAsOthers,
+                  icon: const Icon(Icons.visibility_outlined),
+                  label: Text(l10n.t('profilePreviewAsOthers')),
+                ),
+                const SizedBox(height: 14),
                 Text(
                   l10n.t('profileVisualIdentity'),
                   textAlign: TextAlign.end,

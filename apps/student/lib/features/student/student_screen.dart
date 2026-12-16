@@ -46,6 +46,14 @@ class _StudentScreenState extends State<StudentScreen> {
     await _future;
   }
 
+  Future<void> _editStudentProfile(String studentId) async {
+    final saved = await context.push<bool>(
+      '/student/profile/${Uri.encodeComponent(studentId)}/edit',
+    );
+    if (!mounted) return;
+    if (saved == true) await _reload();
+  }
+
 
 
   @override
@@ -95,10 +103,17 @@ class _StudentScreenState extends State<StudentScreen> {
             ),
             children: [
               AppCard(
-                onTap: () => context.push('/student/profile/${Uri.encodeComponent(profile.id)}?name=${Uri.encodeComponent(profile.name)}&department=${Uri.encodeComponent(profile.departmentName ?? '')}&semester=${Uri.encodeComponent(profile.semesterName ?? '')}'),
                 padding: const EdgeInsets.all(16),
                 child: Column(
                   children: [
+                    Align(
+                      alignment: AlignmentDirectional.centerEnd,
+                      child: IconButton(
+                        tooltip: l10n.t('profileEdit'),
+                        onPressed: () => _editStudentProfile(profile.id),
+                        icon: const Icon(Icons.edit_outlined),
+                      ),
+                    ),
                     Container(
                       width: 88,
                       height: 88,
@@ -212,9 +227,9 @@ class _StudentScreenState extends State<StudentScreen> {
                   const SizedBox(width: 8),
                   Expanded(
                     child: _Action(
-                      l10n.t('editProfile'),
-                      Icons.edit_rounded,
-                      () => context.push('/edit-profile'),
+                      l10n.t('accountSettings'),
+                      Icons.manage_accounts_outlined,
+                      () => context.push('/account-settings'),
                     ),
                   ),
                 ],

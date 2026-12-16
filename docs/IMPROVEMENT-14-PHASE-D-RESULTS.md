@@ -35,14 +35,14 @@
 - The first image is used as the cover; remaining images stay in the gallery.
 - Existing title, body, event metadata, achievement highlights, like action, and comments remain in the detail content.
 
-### 5. Selective screenshot/recording blocking on Android student app
+### 5. Conditional password screenshot/recording blocking on Android student app
 
-- Added `ScreenPrivacy`, a reference-counted route wrapper using a MethodChannel.
-- Android `MainActivity` applies `WindowManager.LayoutParams.FLAG_SECURE` while one or more sensitive routes are active.
-- Protected routes: login, registration, password recovery, student private profile, Eino conversation, edit profile, and account settings.
-- Public educational content remains capturable; protection is not applied globally.
-- Nested sensitive routes do not prematurely clear the secure flag while another protected route remains mounted.
-- Native protection is best-effort and Android-only in this phase.
+- `ScreenPrivacy` remains a reference-counted wrapper using a MethodChannel and supports an explicit `enabled` condition.
+- Android `MainActivity` applies `WindowManager.LayoutParams.FLAG_SECURE` only while at least one password field is revealed in plaintext.
+- The condition is applied on login, registration, password recovery, and account password-change screens; hiding every password field immediately releases the capture block.
+- Student profile, Eino, educational content, and other non-password pages remain capturable.
+- Nested active password screens do not prematurely clear the secure flag while another enabled password screen remains mounted.
+- Native protection is best-effort and Android-only.
 
 ### 6. Compact admin navigation policy testability
 

@@ -39,6 +39,12 @@ profile_api = (ROOT / 'services/api/src/student.js').read_text(encoding='utf-8')
 profile_public_api = (ROOT / 'services/api/src/public.js').read_text(encoding='utf-8')
 profile_migration = (ROOT / 'services/api/migrations/0046_student_public_profile.sql').read_text(encoding='utf-8')
 profile_router = (ROOT / 'apps/student/lib/app/router.dart').read_text(encoding='utf-8')
+screen_privacy = (student / 'shared/widgets/screen_privacy.dart').read_text(encoding='utf-8')
+login_screen = (student / 'features/auth/login_screen.dart').read_text(encoding='utf-8')
+register_screen = (student / 'features/auth/register_screen.dart').read_text(encoding='utf-8')
+forgot_password_screen = (student / 'features/auth/forgot_password_screen.dart').read_text(encoding='utf-8')
+student_account_screen = (student / 'features/settings/student_account_screen.dart').read_text(encoding='utf-8')
+student_private_screen = (student / 'features/student/student_screen.dart').read_text(encoding='utf-8')
 
 checks = {
     'shake detector runs at app root across route changes': 'accelerometerEventStream(' in app and '_startShakeDetection();' in app and 'accelerometerEventStream' not in shell,
@@ -76,6 +82,16 @@ checks = {
     'profile public API hides university number from other students and applies privacy flags': 'studentAuth(ctx)' in profile_public_api and 'serializeStudentProfile(ctx, row, viewer.session.student_id)' in profile_public_api and '...(own ? {' in profile_api and "'profile_department_public'" in profile_api,
     'profile migration adds privacy fields and avatar/cover references': all(column in profile_migration for column in ['profile_bio', 'profile_location', 'profile_cover_id', 'profile_avatar_key', 'profile_bio_public', 'profile_location_public', 'profile_department_public', 'profile_semester_public']),
     'no personal preferences or interests are added to the profile editor': all(term not in profile_edit.lower() for term in ['interest', 'preference', 'hobby', 'skill']),
+    'capture blocking is conditional and reference-counted': 'final bool enabled' in screen_privacy and 'didUpdateWidget' in screen_privacy and '_activeLeases' in screen_privacy and '_syncLease(widget.enabled)' in screen_privacy,
+    'capture blocking is enabled only when a password is revealed': 'enabled: !_obscurePassword' in login_screen and 'enabled: !_obscurePassword || !_obscureConfirm' in register_screen and 'enabled: _sent && (!_hidePassword || !_hideConfirm)' in forgot_password_screen and 'enabled: !_hideCurrent || !_hideNew || !_hideConfirm' in student_account_screen,
+    'capture blocking is no longer attached to general route wrappers': 'ScreenPrivacy' not in profile_router and 'ScreenPrivacy(' not in profile_screen and 'ScreenPrivacy(' not in student_private_screen,
+    'chat bubbles wrap their text and cap width below three quarters': 'maxWidth: MediaQuery.sizeOf(context).width * .70' in chat and 'widthFactor: 1' in chat and 'maxWidth: MediaQuery.sizeOf(context).width * .66' in chat,
+    'chat opens own private file and other students public profiles': "if (id == _studentId) {\n      context.push('/student');" in chat and "context.push('/student/profile/${Uri.encodeComponent(id)}?name=" in chat,
+    'private student file provides a direct route to its own profile editor': "'/student/profile/${Uri.encodeComponent(studentId)}/edit'" in student_private_screen and '_editStudentProfile(profile.id)' in student_private_screen and "context.push('/account-settings')" in student_private_screen,
+    'account details page is labelled as account settings': "l10n.t('accountSettings')" in student_account_screen,
+    'profile editor previews unsaved draft with privacy and avatar settings': "..['previewAvatarBytes'] = _pendingAvatar" in profile_edit and "?preview=1" in profile_edit and "..['privacy'] = <String, bool>" in profile_edit,
+    'preview route receives draft and applies owner visibility rules': "state.uri.queryParameters['preview'] == '1'" in profile_router and 'previewProfile:' in profile_router and "previewAsOthers && privacy['department'] != true" in profile_screen and "final studentNumber = previewAsOthers" in profile_screen and "final studentNumber = previewAsOthers\n              ? ''" in profile_screen,
+    'public profile navigation is limited to general chat and editor preview': "context.push('/student/profile/${Uri.encodeComponent(id)}?name=" in chat and "?preview=1" in profile_edit and "'/student/profile/" not in comments,
 }
 
 failed = [label for label, passed in checks.items() if not passed]

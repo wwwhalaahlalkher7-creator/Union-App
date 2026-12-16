@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
 import '../../core/localization/app_localizations.dart';
+import '../../shared/widgets/screen_privacy.dart';
 import '../../core/errors/error_message.dart';
 import '../../core/storage/auth_storage.dart';
 import '../../data/repositories/student_repository.dart';
@@ -90,8 +91,10 @@ class _StudentAccountScreenState extends State<StudentAccountScreen> {
   @override Widget build(BuildContext context){
     final l10n=AppLocalizations.of(context);
     if(_loading)return const Scaffold(body:Center(child:CircularProgressIndicator()));
-    return Scaffold(
-      appBar:AppBar(title:Text(l10n.t('editProfile'))),
+    return ScreenPrivacy(
+      enabled: !_hideCurrent || !_hideNew || !_hideConfirm,
+      child: Scaffold(
+      appBar:AppBar(title:Text(l10n.t('accountSettings'))),
       body:ListView(padding:const EdgeInsets.all(16),children:[
         Card(child:Padding(padding:const EdgeInsets.all(16),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
           Text(l10n.t('studentData'),style:Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight:FontWeight.w800)),
@@ -137,6 +140,7 @@ class _StudentAccountScreenState extends State<StudentAccountScreen> {
           ),
         ]))),
       ]),
+      ),
     );
   }
 

@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
 import 'package:share_plus/share_plus.dart';
@@ -20,12 +22,16 @@ class StudentPublicProfileScreen extends StatefulWidget {
     this.name = '',
     this.department = '',
     this.semester = '',
+    this.previewAsOthers = false,
+    this.previewProfile,
   });
 
   final String studentId;
   final String name;
   final String department;
   final String semester;
+  final bool previewAsOthers;
+  final Map<String, dynamic>? previewProfile;
 
   @override
   State<StudentPublicProfileScreen> createState() => _StudentPublicProfileScreenState();
@@ -37,7 +43,9 @@ class _StudentPublicProfileScreenState extends State<StudentPublicProfileScreen>
   @override
   void initState() {
     super.initState();
-    _future = _load();
+    _future = widget.previewProfile == null
+        ? _load()
+        : Future<Map<String, dynamic>>.value(widget.previewProfile!);
   }
 
   Future<Map<String, dynamic>> _load() =>
@@ -46,6 +54,7 @@ class _StudentPublicProfileScreenState extends State<StudentPublicProfileScreen>
   void _retry() => setState(() => _future = _load());
 
   Future<void> _reload() async {
+    if (widget.previewProfile != null) return;
     final next = _load();
     setState(() => _future = next);
     await next;
@@ -61,15 +70,23 @@ class _StudentPublicProfileScreenState extends State<StudentPublicProfileScreen>
 
   Future<void> _shareProfile(Map<String, dynamic> profile) async {
     final l10n = AppLocalizations.of(context);
+    final previewAsOthers = widget.previewAsOthers && profile['isOwnProfile'] == true;
+    final privacy = profile['privacy'] is Map
+        ? Map<String, dynamic>.from(profile['privacy'] as Map)
+        : const <String, dynamic>{};
+    final showDepartment = !previewAsOthers || privacy['department'] == true;
+    final showSemester = !previewAsOthers || privacy['semester'] == true;
+    final showBio = !previewAsOthers || privacy['bio'] == true;
+    final showLocation = !previewAsOthers || privacy['location'] == true;
     final details = <String>[
       (profile['fullName'] ?? '').toString(),
-      if ((profile['departmentName'] ?? '').toString().trim().isNotEmpty)
+      if (showDepartment && (profile['departmentName'] ?? '').toString().trim().isNotEmpty)
         '${l10n.t('profileDepartment')}: ${profile['departmentName']}',
-      if ((profile['semesterName'] ?? '').toString().trim().isNotEmpty)
+      if (showSemester && (profile['semesterName'] ?? '').toString().trim().isNotEmpty)
         '${l10n.t('profileSemester')}: ${profile['semesterName']}',
-      if ((profile['bio'] ?? '').toString().trim().isNotEmpty)
+      if (showBio && (profile['bio'] ?? '').toString().trim().isNotEmpty)
         profile['bio'].toString().trim(),
-      if ((profile['location'] ?? '').toString().trim().isNotEmpty)
+      if (showLocation && (profile['location'] ?? '').toString().trim().isNotEmpty)
         '${l10n.t('profileLocation')}: ${profile['location']}',
       'TRINEX',
     ];
@@ -108,7 +125,7 @@ class _StudentPublicProfileScreenState extends State<StudentPublicProfileScreen>
             builder: (context, snapshot) {
               final profile = snapshot.data;
               if (profile == null) return const SizedBox.shrink();
-              if (profile['isOwnProfile'] == true) {
+              if (profile['isOwnProfile'] == true && !widget.previewAsOthers) {
                 return IconButton(
                   tooltip: l10n.t('profileEdit'),
                   onPressed: _editProfile,
@@ -146,22 +163,45 @@ class _StudentPublicProfileScreenState extends State<StudentPublicProfileScreen>
           final semesterValue = profile.containsKey('semesterName')
               ? profile['semesterName']
               : widget.semester;
-          final department = (departmentValue ?? '').toString().trim();
-          final semester = (semesterValue ?? '').toString().trim();
-          final bio = (profile['bio'] ?? '').toString().trim();
-          final location = (profile['location'] ?? '').toString().trim();
-          final avatarUrl = (profile['avatarUrl'] ?? '').toString().trim();
-          final coverId = (profile['coverId'] ?? 'blueprint').toString();
           final own = profile['isOwnProfile'] == true;
-          final studentNumber = (profile['studentNumber'] ?? '').toString().trim();
-          final hasPersonalDetails = location.isNotEmpty || (own && studentNumber.isNotEmpty);
+          final previewAsOthers = widget.previewAsOthers && own;
+          final privacy = profile['privacy'] is Map
+              ? Map<String, dynamic>.from(profile['privacy'] as Map)
+              : const <String, dynamic>{};
+          final department = previewAsOthers && privacy['department'] != true
+              ? ''
+              : (departmentValue ?? '').toString().trim();
+          final semester = previewAsOthers && privacy['semester'] != true
+              ? ''
+              : (semesterValue ?? '').toString().trim();
+          final bio = previewAsOthers && privacy['bio'] != true
+              ? ''
+              : (profile['bio'] ?? '').toString().trim();
+          final location = previewAsOthers && privacy['location'] != true
+              ? ''
+              : (profile['location'] ?? '').toString().trim();
+          final avatarUrl = (profile['avatarUrl'] ?? '').toString().trim();
+          final avatarBytes = profile['previewAvatarBytes'] is Uint8List
+              ? profile['previewAvatarBytes'] as Uint8List
+              : null;
+          final coverId = (profile['coverId'] ?? 'blueprint').toString();
+          final studentNumber = previewAsOthers
+              ? ''
+              : (profile['studentNumber'] ?? '').toString().trim();
+          final showOwnerDetails = own && !previewAsOthers;
+          final hasPersonalDetails = location.isNotEmpty ||
+              (showOwnerDetails && studentNumber.isNotEmpty);
 
           return RefreshIndicator(
             onRefresh: _reload,
             child: ListView(
               padding: const EdgeInsetsDirectional.fromSTEB(0, 0, 0, 36),
               children: [
-                _ProfileHero(coverId: coverId, avatarUrl: avatarUrl),
+                _ProfileHero(
+                  coverId: coverId,
+                  avatarUrl: avatarUrl,
+                  avatarBytes: avatarBytes,
+                ),
                 Padding(
                   padding: const EdgeInsetsDirectional.fromSTEB(18, 16, 18, 0),
                   child: Column(
@@ -219,7 +259,7 @@ class _StudentPublicProfileScreenState extends State<StudentPublicProfileScreen>
                                 label: l10n.t('profileLocation'),
                                 value: location,
                               ),
-                            if (own && studentNumber.isNotEmpty)
+                            if (showOwnerDetails && studentNumber.isNotEmpty)
                               _ProfileDetailRow(
                                 icon: Icons.badge_outlined,
                                 label: l10n.t('studentNumber'),
@@ -253,10 +293,12 @@ class _ProfileHero extends StatelessWidget {
   const _ProfileHero({
     required this.coverId,
     required this.avatarUrl,
+    this.avatarBytes,
   });
 
   final String coverId;
   final String avatarUrl;
+  final Uint8List? avatarBytes;
 
   @override
   Widget build(BuildContext context) {
@@ -297,7 +339,9 @@ class _ProfileHero extends StatelessWidget {
                     ],
                   ),
                   child: ClipOval(
-                    child: avatarUrl.isEmpty
+                    child: avatarBytes != null
+                        ? Image.memory(avatarBytes!, fit: BoxFit.cover)
+                        : avatarUrl.isEmpty
                         ? ColoredBox(
                             color: colors.primaryContainer,
                             child: Icon(Icons.person_rounded, size: 58, color: colors.onPrimaryContainer),

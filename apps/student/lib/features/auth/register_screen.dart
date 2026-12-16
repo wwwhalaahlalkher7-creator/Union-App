@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../core/localization/app_localizations.dart';
+import '../../shared/widgets/screen_privacy.dart';
 import '../../core/errors/error_message.dart';
 import '../../core/errors/app_error.dart';
 import '../../core/storage/app_preferences.dart';
@@ -166,7 +167,9 @@ class _RegisterScreenState extends State<RegisterScreen> {
     final theme = Theme.of(context);
     final primary = theme.colorScheme.primary;
 
-    return Scaffold(
+    return ScreenPrivacy(
+      enabled: !_obscurePassword || !_obscureConfirm,
+      child: Scaffold(
       appBar: AppBar(
         title: Text(l10n.t('registerTitle')),
         leading: IconButton(
@@ -474,6 +477,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                   ),
                 ),
               ),
+      ),
       ),
     );
   }

@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../core/localization/app_localizations.dart';
+import '../../shared/widgets/screen_privacy.dart';
 import '../../core/errors/error_message.dart';
 import '../../core/di/app_dependencies.dart';
 import '../../core/theme/design_tokens.dart';
@@ -160,7 +161,9 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
     final l10n = AppLocalizations.of(context);
     final scheme = Theme.of(context).colorScheme;
 
-    return Scaffold(
+    return ScreenPrivacy(
+      enabled: _sent && (!_hidePassword || !_hideConfirm),
+      child: Scaffold(
       appBar: AppBar(
         title: Text(l10n.t('forgotPassword')),
         centerTitle: true,
@@ -340,6 +343,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
             ),
           ),
         ),
+      ),
       ),
     );
   }
