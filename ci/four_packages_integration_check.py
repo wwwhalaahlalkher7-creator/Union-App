@@ -11,6 +11,7 @@ def read(path: str) -> str:
     return target.read_text(encoding="utf-8")
 
 student_pubspec = read("apps/student/pubspec.yaml")
+student_lock = read("apps/student/pubspec.lock")
 admin_pubspec = read("apps/admin/pubspec.yaml")
 eino = read("apps/student/lib/features/eino/eino_screen.dart")
 student_images = read("apps/student/lib/shared/widgets/app_network_image.dart")
@@ -21,9 +22,12 @@ xp = read("apps/student/lib/features/xp/xp_screen.dart")
 student_ci = read(".github/workflows/ci.yml")
 
 checks = {
-    "student cached_network_image": "cached_network_image: ^4.1.1" in student_pubspec,
+    # Student images intentionally use Image.network and Flutter's decoded in-memory ImageCache.
+    # Disk-backed cache packages are deliberately absent from the student app.
+    "student network images use memory-only caching": "Image.network(" in student_images and "CachedNetworkImage" not in student_images and "CacheManager" not in student_images,
+    "student has no persistent image-cache dependencies": all(package not in student_pubspec and package not in student_lock for package in ("cached_network_image", "flutter_cache_manager")),
+    # The admin app still needs bounded disk-backed previews for its content workflow.
     "admin cached_network_image": "cached_network_image: ^4.1.1" in admin_pubspec,
-    "student bounded cache manager": "maxNrOfCacheObjects: maxCacheObjects" in student_images,
     "admin bounded cache manager": "maxNrOfCacheObjects: maxCacheObjects" in admin_images,
     "Android image compression dependency": "flutter_image_compress: ^2.5.1" in admin_pubspec,
     "Android native image compression": "FlutterImageCompress.compressWithList" in admin_compression,
