@@ -1,7 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:material_ui/material_ui.dart';
 import 'package:leo_association/shared/widgets/screen_privacy.dart';
 
 void main() {
@@ -21,8 +21,9 @@ void main() {
 
     debugDefaultTargetPlatformOverride = TargetPlatform.android;
     await tester.pumpWidget(
-      const MaterialApp(
-        home: ScreenPrivacy(
+      const Directionality(
+        textDirection: TextDirection.ltr,
+        child: ScreenPrivacy(
           child: ScreenPrivacy(child: Text('Private content')),
         ),
       ),
@@ -31,18 +32,24 @@ void main() {
     await tester.idle();
     expect(calls, <bool>[true]);
 
-    // Releasing the nested screen must not clear the flag while the outer
-    // sensitive route remains on the navigator stack.
+    // Releasing the nested scope must not clear the flag while the outer
+    // sensitive scope is still mounted.
     await tester.pumpWidget(
-      const MaterialApp(
-        home: ScreenPrivacy(child: Text('Still private')),
+      const Directionality(
+        textDirection: TextDirection.ltr,
+        child: ScreenPrivacy(child: Text('Still private')),
       ),
     );
     await tester.pump();
     await tester.idle();
     expect(calls, <bool>[true]);
 
-    await tester.pumpWidget(const MaterialApp(home: Text('Public content')));
+    await tester.pumpWidget(
+      const Directionality(
+        textDirection: TextDirection.ltr,
+        child: Text('Public content'),
+      ),
+    );
     await tester.pump();
     await tester.idle();
     expect(calls, <bool>[true, false]);
@@ -51,6 +58,7 @@ void main() {
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(channel, null);
   });
+
   testWidgets('only blocks screenshots while explicitly enabled', (tester) async {
     const channel = MethodChannel('app.trinex/privacy');
     final calls = <bool>[];
@@ -65,8 +73,9 @@ void main() {
 
     debugDefaultTargetPlatformOverride = TargetPlatform.android;
     await tester.pumpWidget(
-      const MaterialApp(
-        home: ScreenPrivacy(
+      const Directionality(
+        textDirection: TextDirection.ltr,
+        child: ScreenPrivacy(
           enabled: false,
           child: Text('Password is hidden'),
         ),
@@ -77,8 +86,9 @@ void main() {
     expect(calls, isEmpty);
 
     await tester.pumpWidget(
-      const MaterialApp(
-        home: ScreenPrivacy(
+      const Directionality(
+        textDirection: TextDirection.ltr,
+        child: ScreenPrivacy(
           enabled: true,
           child: Text('Password is visible'),
         ),
@@ -89,8 +99,9 @@ void main() {
     expect(calls, <bool>[true]);
 
     await tester.pumpWidget(
-      const MaterialApp(
-        home: ScreenPrivacy(
+      const Directionality(
+        textDirection: TextDirection.ltr,
+        child: ScreenPrivacy(
           enabled: false,
           child: Text('Password is hidden again'),
         ),
@@ -104,5 +115,4 @@ void main() {
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(channel, null);
   });
-
 }

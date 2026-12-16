@@ -29,7 +29,7 @@ class _ScreenPrivacyState extends State<ScreenPrivacy> {
       return Future<void>.value();
     }
 
-    _channelQueue = _channelQueue.then((_) async {
+    Future<void> sendState() async {
       try {
         await _channel.invokeMethod<void>(
           'setCaptureBlocked',
@@ -39,8 +39,18 @@ class _ScreenPrivacyState extends State<ScreenPrivacy> {
         // A missing native handler must never prevent access to the screen.
       } on PlatformException {
         // Screenshot protection is best-effort and Android-only.
+      } catch (_) {
+        // A platform-channel failure must not poison later state updates.
       }
-    });
+    }
+
+    // Recover from an earlier failed channel operation before sending the
+    // newest state. Otherwise one failed Future could silently block every
+    // subsequent enable/disable request in this process.
+    _channelQueue = _channelQueue.then<void>(
+      (_) => sendState(),
+      onError: (Object _, StackTrace __) => sendState(),
+    );
     return _channelQueue;
   }
 
