@@ -332,25 +332,17 @@ class _GeneralChatScreenState extends State<GeneralChatScreen> with TickerProvid
           Text(l10n.t('generalChat')),
           Text(l10n.t('chatOnlineSpace'), style: Theme.of(context).textTheme.labelSmall?.copyWith(color: scheme.onSurfaceVariant)),
         ]),
-        actions: [IconButton(tooltip: l10n.t('refresh'), onPressed: () => _refreshMessages(), icon: const Icon(Icons.refresh_rounded))],
+        actions: [
+          IconButton(tooltip: l10n.t('chatSafetyNotice'), onPressed: _showPrivacyNotice, icon: const Icon(Icons.shield_outlined)),
+          IconButton(tooltip: l10n.t('refresh'), onPressed: () => _refreshMessages(), icon: const Icon(Icons.refresh_rounded)),
+        ],
       ),
       body: Column(children: [
-        Container(
-          width: double.infinity,
-          margin: const EdgeInsets.fromLTRB(12, 8, 12, 4),
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
-          decoration: BoxDecoration(color: scheme.secondaryContainer.withValues(alpha: .55), borderRadius: BorderRadius.circular(12)),
-          child: Row(children: [
-            Icon(Icons.shield_outlined, size: 18, color: scheme.onSecondaryContainer),
-            const SizedBox(width: 8),
-            Expanded(child: Text(l10n.t('chatSafetyNotice'), style: TextStyle(color: scheme.onSecondaryContainer, fontSize: 12, height: 1.35))),
-          ]),
-        ),
         Expanded(child: _buildMessageArea(context)),
         SafeArea(
           top: false,
           child: Container(
-            padding: const EdgeInsets.fromLTRB(12, 8, 12, 10),
+            padding: const EdgeInsets.fromLTRB(10, 6, 10, 7),
             decoration: BoxDecoration(color: scheme.surface, border: Border(top: BorderSide(color: scheme.outlineVariant.withValues(alpha: .6)))),
             child: Column(mainAxisSize: MainAxisSize.min, children: [
               if (_replyingTo != null) _buildReplyComposerPreview(context, _replyingTo!),
@@ -369,7 +361,7 @@ class _GeneralChatScreenState extends State<GeneralChatScreen> with TickerProvid
                     counterText: '',
                     filled: true,
                     fillColor: scheme.surfaceContainerHighest.withValues(alpha: .45),
-                    contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
                     border: OutlineInputBorder(borderRadius: BorderRadius.circular(24), borderSide: BorderSide.none),
                   ),
                   onSubmitted: (_) {},
@@ -377,8 +369,8 @@ class _GeneralChatScreenState extends State<GeneralChatScreen> with TickerProvid
               ),
               const SizedBox(width: 8),
               SizedBox(
-                height: 48,
-                width: 48,
+                height: 44,
+                width: 44,
                 child: FilledButton(
                   onPressed: _sending ? null : _sendMessage,
                   style: FilledButton.styleFrom(shape: const CircleBorder(), padding: EdgeInsets.zero),
@@ -392,6 +384,34 @@ class _GeneralChatScreenState extends State<GeneralChatScreen> with TickerProvid
           ),
         ),
       ]),
+    );
+  }
+
+  Future<void> _showPrivacyNotice() async {
+    if (!mounted) return;
+    final l10n = AppLocalizations.of(context);
+    final scheme = Theme.of(context).colorScheme;
+    await showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      builder: (sheetContext) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 4, 20, 24),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Icon(Icons.shield_outlined, color: scheme.primary, size: 22),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Text(
+                  l10n.t('chatSafetyNotice'),
+                  style: Theme.of(sheetContext).textTheme.bodyMedium?.copyWith(height: 1.5),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 
@@ -443,18 +463,18 @@ class _GeneralChatScreenState extends State<GeneralChatScreen> with TickerProvid
       final nextSender = '${next?['studentId'] ?? next?['student_id'] ?? ''}';
       final previousTime = previous == null ? null : _parseChatDate('${previous['createdAt'] ?? previous['created_at'] ?? ''}');
       final nextTime = next == null ? null : _parseChatDate('${next['createdAt'] ?? next['created_at'] ?? ''}');
-      final groupedWithPrevious = previous != null && senderId == previousSender && date != null && previousTime != null && _sameCalendarDay(date, previousTime) && date.difference(previousTime).abs() <= const Duration(minutes: 5);
-      final groupedWithNext = next != null && senderId == nextSender && date != null && nextTime != null && _sameCalendarDay(date, nextTime) && nextTime.difference(date).abs() <= const Duration(minutes: 5);
+      final groupedWithPrevious = previous != null && senderId.isNotEmpty && senderId == previousSender && date != null && previousTime != null && _sameCalendarDay(date, previousTime) && date.difference(previousTime).abs() <= const Duration(minutes: 5);
+      final groupedWithNext = next != null && senderId.isNotEmpty && senderId == nextSender && date != null && nextTime != null && _sameCalendarDay(date, nextTime) && nextTime.difference(date).abs() <= const Duration(minutes: 5);
       children.add(_messageBubble(context, message, groupedWithPrevious: groupedWithPrevious, groupedWithNext: groupedWithNext));
     }
     return children;
   }
 
   Widget _buildDateSeparator(BuildContext context, String label) => Padding(
-    padding: const EdgeInsets.symmetric(vertical: 10),
+    padding: const EdgeInsets.symmetric(vertical: 7),
     child: Center(child: DecoratedBox(
       decoration: BoxDecoration(color: Theme.of(context).colorScheme.surfaceContainerHighest, borderRadius: BorderRadius.circular(20)),
-      child: Padding(padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 6), child: Text(label, style: Theme.of(context).textTheme.labelSmall?.copyWith(fontWeight: FontWeight.w800))),
+      child: Padding(padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5), child: Text(label, style: Theme.of(context).textTheme.labelSmall?.copyWith(fontWeight: FontWeight.w800))),
     )),
   );
 
@@ -533,10 +553,10 @@ class _GeneralChatScreenState extends State<GeneralChatScreen> with TickerProvid
               active: _deletingMessageIds.contains(messageId),
               color: mine ? scheme.primaryContainer : scheme.surfaceContainerHighest,
               child: Container(
-                constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * .70),
-                padding: const EdgeInsets.fromLTRB(12, 8, 8, 7),
+                constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * .72),
+                padding: const EdgeInsets.fromLTRB(10, 6, 9, 5),
                 decoration: BoxDecoration(
-                  color: mine ? scheme.primaryContainer : scheme.surfaceContainerHighest.withValues(alpha: .72),
+                  color: mine ? scheme.primaryContainer.withValues(alpha: .92) : scheme.surfaceContainerHighest.withValues(alpha: .58),
                   borderRadius: BorderRadiusDirectional.only(
                     topStart: Radius.circular(groupedWithPrevious ? 5 : 16),
                     topEnd: Radius.circular(groupedWithPrevious ? 5 : 16),
@@ -565,12 +585,12 @@ class _GeneralChatScreenState extends State<GeneralChatScreen> with TickerProvid
                           onTap: () => _openStudent(message),
                           borderRadius: BorderRadius.circular(5),
                           child: Padding(
-                            padding: const EdgeInsets.symmetric(vertical: 2),
+                            padding: const EdgeInsets.only(top: 1, bottom: 2),
                             child: Text(
                               name.isEmpty ? l10n.t('studentFallback') : name,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
-                              style: TextStyle(color: mine ? scheme.onPrimaryContainer : scheme.primary, fontWeight: FontWeight.w800, fontSize: 12),
+                              style: TextStyle(color: mine ? scheme.onPrimaryContainer : scheme.primary, fontWeight: FontWeight.w700, fontSize: 11),
                             ),
                           ),
                         ),
@@ -578,18 +598,23 @@ class _GeneralChatScreenState extends State<GeneralChatScreen> with TickerProvid
                         behavior: HitTestBehavior.opaque,
                         onLongPress: () => _showMessageMenu(message, mine: mine),
                         child: Padding(
-                          padding: const EdgeInsetsDirectional.only(end: 6, top: 2),
-                          child: Text('${message['body'] ?? ''}', style: TextStyle(color: mine ? scheme.onPrimaryContainer : scheme.onSurface, fontSize: 14, height: 1.35)),
-                        ),
-                      ),
-                      Align(
-                        alignment: AlignmentDirectional.centerEnd,
-                        widthFactor: 1,
-                        child: Padding(
-                          padding: const EdgeInsetsDirectional.only(end: 3, top: 3),
-                          child: Text(
-                            time,
-                            style: TextStyle(color: mine ? scheme.onPrimaryContainer.withValues(alpha: .68) : scheme.onSurfaceVariant, fontSize: 9),
+                          padding: const EdgeInsetsDirectional.only(top: 1),
+                          child: Text.rich(
+                            TextSpan(children: [
+                              TextSpan(
+                                text: '${message['body'] ?? ''}',
+                                style: TextStyle(color: mine ? scheme.onPrimaryContainer : scheme.onSurface, fontSize: 14, height: 1.35),
+                              ),
+                              if (time.isNotEmpty)
+                                WidgetSpan(
+                                  alignment: PlaceholderAlignment.baseline,
+                                  baseline: TextBaseline.alphabetic,
+                                  child: Padding(
+                                    padding: const EdgeInsetsDirectional.only(start: 7),
+                                    child: Text(time, style: TextStyle(color: mine ? scheme.onPrimaryContainer.withValues(alpha: .62) : scheme.onSurfaceVariant.withValues(alpha: .82), fontSize: 9, height: 1)),
+                                  ),
+                                ),
+                            ]),
                           ),
                         ),
                       ),
@@ -633,10 +658,10 @@ class _GeneralChatScreenState extends State<GeneralChatScreen> with TickerProvid
     return ConstrainedBox(
       constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * .66),
       child: Container(
-        margin: const EdgeInsets.only(bottom: 5),
-        padding: const EdgeInsetsDirectional.only(start: 8, end: 6, top: 5, bottom: 5),
+        margin: const EdgeInsets.only(bottom: 4),
+        padding: const EdgeInsetsDirectional.only(start: 7, end: 5, top: 4, bottom: 4),
         decoration: BoxDecoration(
-          color: scheme.surface.withValues(alpha: .55),
+          color: scheme.surface.withValues(alpha: .32),
           borderRadius: BorderRadius.circular(8),
           border: BorderDirectional(start: BorderSide(color: scheme.primary, width: 3)),
         ),
@@ -658,7 +683,7 @@ class _GeneralChatScreenState extends State<GeneralChatScreen> with TickerProvid
               ),
               Text(
                 body.isEmpty ? AppLocalizations.of(context).t('messageUnavailable') : body,
-                maxLines: 2,
+                maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(fontSize: 11, color: scheme.onSurfaceVariant),
               ),
