@@ -209,6 +209,9 @@ jobs:
       - name: Resolve dependencies
         run: flutter pub get
 
+      - name: Install Android NDK with retry and integrity checks
+        run: bash ../../ci/install_android_ndk.sh
+
       - name: Enforce Android compile SDK 36 for the student app
         run: |
           python3 - <<'PYCODE'

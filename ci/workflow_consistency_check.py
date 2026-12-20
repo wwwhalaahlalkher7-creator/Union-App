@@ -33,6 +33,17 @@ for action, version in {
 if 'actions/download-artifact@v8' not in release:
     raise SystemExit('Release workflow must use download-artifact@v8')
 
+# Install the exact NDK before Gradle configures Android; retry corrupted SDK downloads.
+ndk_installer = ROOT / 'ci/install_android_ndk.sh'
+if not ndk_installer.exists():
+    raise SystemExit('Shared Android NDK installer is missing')
+for workflow_name, workflow_text in (('CI', ci), ('Production App Release', release)):
+    install_marker = 'Install Android NDK with retry and integrity checks'
+    install_position = workflow_text.find(install_marker)
+    build_position = workflow_text.find('flutter build apk --release')
+    if install_position < 0 or '../../ci/install_android_ndk.sh' not in workflow_text or build_position < 0 or install_position > build_position:
+        raise SystemExit(f'{workflow_name} must install and verify the pinned Android NDK before building')
+
 
 # Routine CI deployments must keep the API's app-update manifest pinned to the
 # latest fully published GitHub Release. Only Production App Release may advance it.

@@ -153,6 +153,9 @@ jobs:
       - name: Resolve dependencies
         run: flutter pub get
 
+      - name: Install Android NDK with retry and integrity checks
+        run: bash ../../ci/install_android_ndk.sh
+
       - name: Configure production signing
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
