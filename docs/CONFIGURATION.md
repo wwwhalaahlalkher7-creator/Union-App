@@ -10,10 +10,10 @@
 
 | المتغير | النوع | الغرض |
 |---|---|---|
-| `APP_VERSION` | Variable | آخر إصدار يعلنه API؛ يولّد من `apps/student/VERSION` أثناء الـRelease |
+| `APP_VERSION` | Variable | آخر إصدار منشور رسميًا؛ لا يحدّثه CI، ويُزامن من `apps/student/VERSION` في Production App Release بعد التأكد من أن رابط التحميل الحي يقدّم APK المنشور |
 | `MINIMUM_APP_VERSION` | Variable | أقل إصدار مدعوم |
 | `APP_UPDATE_URL` | Variable | صفحة التحديث الثابتة؛ تبقى فارغة حتى تجهيز صفحة التحميل |
-| `APP_RELEASE_NOTES` | Variable | ملاحظات الإصدار؛ تؤخذ من تعليقات `apps/student/VERSION` |
+| `APP_RELEASE_NOTES` | Variable | ملاحظات آخر إصدار رسمي؛ تُحدّث مع `APP_VERSION` في Production App Release فقط |
 | `API_VERSION` | Variable | عقد API، حاليًا `v1` |
 | `EINO_*_DAILY_LIMIT` | Variable | حدود Eino اليومية |
 | `GOOGLE_APPS_SCRIPT_DRIVE_URL` | GitHub Secret → Worker Variable | رابط Web App لمشروع TRINEX Drive، يُحقن وقت النشر |

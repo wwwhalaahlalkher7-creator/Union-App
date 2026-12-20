@@ -101,9 +101,9 @@ python3 ci/web_security_check.py
 
 ## GitHub Actions
 
-- `ci.yml`: فحوصات الطلاب وBackend والويب. تغييرات كل مكوّن تُحدد قبل تشغيل خطوات النشر لتجنب نشر API أو الموقع بسبب تغيير تطبيق الإدارة وحده.
+- `ci.yml`: فحوصات الطلاب وBackend والويب. نشر Backend الاعتيادي يحافظ على `APP_VERSION` لآخر GitHub Release منشور.
 - `admin-ci.yml`: تحليل واختبارات تطبيق الإدارة، وبناء APK وWindows.
-- `release.yml`: إصدار تطبيق الطلاب عند تأكيد الإصدار يدويًا.
+- `release.yml`: إصدار تطبيق الطلاب يدويًا، ويتحقق من رابط APK الحي قبل نشر رقم الإصدار الجديد إلى Backend.
 
 قبل تفعيل النشر في مستودع جديد، أعد إعداد GitHub Secrets / Variables المطلوبة في `docs/CONFIGURATION.md` وراجع `docs/DEPLOYMENT.md`. لم يتم تنفيذ نشر فعلي أو الاتصال بخدمات الإنتاج خلال إعداد هذا المستودع.
 

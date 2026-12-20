@@ -7,6 +7,8 @@ ROOT = Path(__file__).resolve().parents[1]
 ci = (ROOT / '.github/workflows/ci.yml').read_text(encoding='utf-8')
 release = (ROOT / '.github/workflows/release.yml').read_text(encoding='utf-8')
 provider = (ROOT / 'ci/eino_provider_check.py').read_text(encoding='utf-8')
+deploy_script_path = ROOT / 'ci/deploy_backend.sh'
+deploy_script = deploy_script_path.read_text(encoding='utf-8') if deploy_script_path.exists() else ''
 
 required = [
     ROOT / '.github/workflows/ci.yml',
@@ -31,6 +33,57 @@ for action, version in {
 if 'actions/download-artifact@v8' not in release:
     raise SystemExit('Release workflow must use download-artifact@v8')
 
+
+# Routine CI deployments must keep the API's app-update manifest pinned to the
+# latest fully published GitHub Release. Only Production App Release may advance it.
+if 'gh api "repos/$GITHUB_REPOSITORY/releases/latest"' not in ci:
+    raise SystemExit('CI must resolve APP_VERSION from the latest published GitHub Release')
+if 'Latest published release $tag does not contain TRINEX.apk' not in ci:
+    raise SystemExit('CI must refuse to announce a release without its official APK asset')
+if 'PRODUCTION_APP_VERSION: ${{ steps.published_app.outputs.app_version }}' not in ci:
+    raise SystemExit('CI must pass the published version to the backend deployment')
+if 'bash ci/deploy_backend.sh' not in ci:
+    raise SystemExit('CI must use the shared backend deployment script')
+ci_resolve_position = ci.find('Resolve latest published app version')
+ci_deploy_position = ci.find('Deploy backend on main (preserve published app version)')
+ci_verify_position = ci.find('Verify production API and preserved app version')
+if min(ci_resolve_position, ci_deploy_position, ci_verify_position) < 0 or not (ci_resolve_position < ci_deploy_position < ci_verify_position):
+    raise SystemExit('CI must resolve the published app version before backend deployment and verify it afterward')
+if 'ci/sync_release_metadata.py' in ci:
+    raise SystemExit('CI must not synchronize candidate release metadata into the backend')
+if '--var "APP_VERSION:$PRODUCTION_APP_VERSION"' not in deploy_script:
+    raise SystemExit('Shared backend deployment must explicitly pin APP_VERSION')
+version_check = (ROOT / 'ci/version_consistency_check.py').read_text(encoding='utf-8')
+if 'Worker APP_VERSION does not exceed the app candidate' not in version_check:
+    raise SystemExit('Version consistency check must permit an unpublished app candidate while keeping backend APP_VERSION valid')
+if not deploy_script_path.exists():
+    raise SystemExit('Shared backend deployment script is missing')
+
+# Production release order: publish assets -> prove the live site serves the
+# exact APK -> synchronize metadata -> deploy backend -> verify API version.
+release_markers = [
+    'Create or update GitHub Release',
+    'Verify published release and website download',
+    'Synchronize backend metadata for the approved release',
+    'Deploy backend and publish the approved app version',
+    'Verify production API announces the released version',
+]
+release_positions = [release.find(marker) for marker in release_markers]
+if any(position < 0 for position in release_positions) or release_positions != sorted(release_positions):
+    raise SystemExit('Production App Release must verify the published site APK before updating the backend version')
+if 'releases/latest/download/TRINEX.apk' not in release:
+    raise SystemExit('Production App Release must verify the website stable APK download URL')
+if 'is_prerelease' not in release:
+    raise SystemExit('Production App Release must reject prereleases before publishing appVersion')
+metadata_sync_position = release.find('ci/sync_release_metadata.py')
+website_verification_position = release.find('Verify published release and website download')
+if metadata_sync_position < 0 or metadata_sync_position < website_verification_position:
+    raise SystemExit('Release metadata must not be synchronized before the live APK download is verified')
+if 'PRODUCTION_APP_VERSION: ${{ needs.gate.outputs.version }}' not in release:
+    raise SystemExit('Production App Release must deploy the exact approved app version')
+if 'group: union-app-production-backend' not in ci or 'group: union-app-production-backend' not in release:
+    raise SystemExit('CI and Production App Release must serialize production backend deployments to prevent version races')
+
 if 'SamKirkland/FTP-Deploy-Action@v4.4.0' not in ci:
     raise SystemExit('CI workflow must use FTP-Deploy-Action@v4.4.0 for website deployment')
 
@@ -45,8 +98,10 @@ if 'Build Signed Production APK & AAB' in release:
 if 'npx wrangler deploy' not in ci:
     raise SystemExit('CI workflow must contain the backend deployment path')
 
+if 'bash ci/deploy_backend.sh' not in release:
+    raise SystemExit('Production App Release must deploy the backend after website verification')
 if 'npx wrangler deploy' in release:
-    raise SystemExit('Production app release must not deploy the backend')
+    raise SystemExit('Backend deployment must use the shared ci/deploy_backend.sh script')
 
 if 'releases/latest/download/TRINEX.apk' not in (ROOT / 'web/portal/download.html').read_text(encoding='utf-8'):
     raise SystemExit('Download page must use the stable GitHub latest APK URL')

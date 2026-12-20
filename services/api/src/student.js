@@ -135,9 +135,125 @@ export async function studentProfileUpdate(ctx) {
     values.push(value === true || value === 1 ? 1 : 0);
   }
 
+  // A changed avatar is carried in the same PATCH as text, cover and privacy
+  // changes. It is validated and stored before the one D1 batch switches the
+  // active avatar pointer and applies the rest of the profile update.
+  let avatarUpload = null;
+  if (Object.prototype.hasOwnProperty.call(body, 'avatarWebpBase64')) {
+    if (!ctx.env.MEDIA_BUCKET) {
+      return error('R2_NOT_CONFIGURED', 'تخزين الصور غير مهيأ على الخادم.', 503, ctx.requestId, ctx.cors);
+    }
+    const encoded = body.avatarWebpBase64;
+    const maxBase64Length = Math.ceil(PROFILE_AVATAR_MAX_BYTES / 3) * 4;
+    if (typeof encoded !== 'string' || encoded.length === 0 || encoded.length > maxBase64Length ||
+        !/^[A-Za-z0-9+/]+={0,2}$/.test(encoded)) {
+      return error('PROFILE_AVATAR_SIZE_INVALID', 'بيانات الصورة الشخصية غير صالحة أو تتجاوز 512 كيلوبايت.', 413, ctx.requestId, ctx.cors);
+    }
+    let bytes;
+    try {
+      const binary = atob(encoded);
+      bytes = Uint8Array.from(binary, (character) => character.charCodeAt(0));
+    } catch (_) {
+      return error('PROFILE_AVATAR_CONTENT_INVALID', 'تعذر فك بيانات الصورة الشخصية.', 400, ctx.requestId, ctx.cors);
+    }
+    if (bytes.length <= 0 || bytes.length > PROFILE_AVATAR_MAX_BYTES) {
+      return error('PROFILE_AVATAR_SIZE_INVALID', 'حجم الصورة الشخصية يجب ألا يتجاوز 512 كيلوبايت.', 413, ctx.requestId, ctx.cors);
+    }
+    if (bytes.length < 12 || new TextDecoder().decode(bytes.slice(0, 4)) !== 'RIFF' ||
+        new TextDecoder().decode(bytes.slice(8, 12)) !== 'WEBP') {
+      return error('PROFILE_AVATAR_CONTENT_INVALID', 'محتوى الصورة لا يطابق صيغة WebP.', 400, ctx.requestId, ctx.cors);
+    }
+
+    const old = await queryOne(ctx.env, 'SELECT profile_avatar_key FROM students WHERE id=? AND active=1 LIMIT 1', a.session.student_id);
+    if (!old) return error('STUDENT_NOT_FOUND', 'حساب الطالب غير موجود أو غير فعال.', 404, ctx.requestId, ctx.cors);
+    const oldKey = old.profile_avatar_key || null;
+    const digest = await crypto.subtle.digest('SHA-256', bytes);
+    const sha = [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('');
+    const month = currentQuotaMonth();
+    const reserved = await ctx.env.DB.prepare(`
+      UPDATE media_quota
+         SET storage_bytes = storage_bytes + ?,
+             class_a_used = CASE WHEN quota_month = ? THEN class_a_used + 1 ELSE 1 END,
+             quota_month = ?, updated_at=CURRENT_TIMESTAMP
+       WHERE id=1 AND storage_bytes + ? <= ?
+         AND (CASE WHEN quota_month = ? THEN class_a_used ELSE 0 END) < ?
+    `).bind(bytes.length, month, month, bytes.length, R2_MAX_STORAGE_BYTES, month, R2_MAX_CLASS_A_MONTHLY).run();
+    if (!reserved.meta?.changes) {
+      return error('PROFILE_AVATAR_QUOTA_REACHED', 'تعذر حفظ الصورة بسبب بلوغ حد التخزين الآمن.', 429, ctx.requestId, ctx.cors);
+    }
+
+    const key = `media/profile-avatars/${a.session.student_id}/${crypto.randomUUID()}.webp`;
+    try {
+      await ctx.env.MEDIA_BUCKET.put(key, bytes, {
+        httpMetadata: { contentType: 'image/webp', cacheControl: 'public, max-age=86400, s-maxage=604800, immutable' },
+        customMetadata: { sha256: sha, ownerType: 'student-avatar' },
+      });
+    } catch (e) {
+      await ctx.env.DB.prepare('UPDATE media_quota SET storage_bytes=MAX(0,storage_bytes-?),updated_at=CURRENT_TIMESTAMP WHERE id=1')
+        .bind(bytes.length).run();
+      throw e;
+    }
+    avatarUpload = { key, bytes, sha, oldKey };
+    updates.push('profile_avatar_key = ?');
+    values.push(key);
+  }
+
   if (!updates.length) return error('PROFILE_UPDATE_EMPTY', 'لم يتم تحديد أي تعديل.', 400, ctx.requestId, ctx.cors);
   values.push(a.session.student_id);
-  await ctx.env.DB.prepare(`UPDATE students SET ${updates.join(', ')}, updated_at=CURRENT_TIMESTAMP WHERE id=? AND active=1`).bind(...values).run();
+  const updateStatement = ctx.env.DB.prepare(
+    `UPDATE students SET ${updates.join(', ')}, updated_at=CURRENT_TIMESTAMP WHERE id=? AND active=1`,
+  ).bind(...values);
+
+  try {
+    if (avatarUpload) {
+      // D1 batch keeps the asset record and all profile fields in one commit.
+      await ctx.env.DB.batch([
+        ctx.env.DB.prepare(`INSERT INTO media_assets
+          (id, object_key, content_type, size_bytes, sha256, original_name, created_by, attached_at)
+          VALUES (?,?,?,?,?,'student-avatar',NULL,CURRENT_TIMESTAMP)`)
+          .bind(crypto.randomUUID(), avatarUpload.key, 'image/webp', avatarUpload.bytes.length, avatarUpload.sha),
+        updateStatement,
+      ]);
+      const confirmed = await queryOne(ctx.env, 'SELECT profile_avatar_key FROM students WHERE id=? AND active=1 LIMIT 1', a.session.student_id);
+      if (confirmed?.profile_avatar_key !== avatarUpload.key) throw new Error('Student avatar reference was not updated.');
+    } else {
+      await updateStatement.run();
+    }
+  } catch (e) {
+    if (avatarUpload) {
+      try {
+        await ctx.env.DB.prepare(`UPDATE students SET profile_avatar_key=?, updated_at=CURRENT_TIMESTAMP
+          WHERE id=? AND profile_avatar_key=?`).bind(avatarUpload.oldKey, a.session.student_id, avatarUpload.key).run();
+      } catch (_) {}
+      let removedNewObject = false;
+      try {
+        await ctx.env.MEDIA_BUCKET.delete(avatarUpload.key);
+        removedNewObject = true;
+      } catch (_) {}
+      if (removedNewObject) {
+        try { await ctx.env.DB.prepare('DELETE FROM media_assets WHERE object_key=?').bind(avatarUpload.key).run(); } catch (_) {}
+        await ctx.env.DB.prepare('UPDATE media_quota SET storage_bytes=MAX(0,storage_bytes-?),updated_at=CURRENT_TIMESTAMP WHERE id=1')
+          .bind(avatarUpload.bytes.length).run();
+      }
+    }
+    throw e;
+  }
+
+  // Replace the old object only after the single profile update has committed.
+  if (avatarUpload?.oldKey && avatarUpload.oldKey !== avatarUpload.key) {
+    try {
+      const oldAsset = await queryOne(ctx.env, 'SELECT size_bytes FROM media_assets WHERE object_key=? LIMIT 1', avatarUpload.oldKey);
+      await ctx.env.MEDIA_BUCKET.delete(avatarUpload.oldKey);
+      await ctx.env.DB.prepare('DELETE FROM media_assets WHERE object_key=?').bind(avatarUpload.oldKey).run();
+      if (oldAsset) {
+        await ctx.env.DB.prepare('UPDATE media_quota SET storage_bytes=MAX(0,storage_bytes-?),updated_at=CURRENT_TIMESTAMP WHERE id=1')
+          .bind(Number(oldAsset.size_bytes || 0)).run();
+      }
+    } catch (_) {
+      // The newly saved profile remains active; a failed cleanup is non-fatal.
+    }
+  }
+
   const saved = await loadStudentProfileRow(ctx, a.session.student_id);
   return ok(ctx, serializeStudentProfile(ctx, saved, a.session.student_id));
 }

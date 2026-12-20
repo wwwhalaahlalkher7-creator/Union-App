@@ -4,49 +4,64 @@
 
 ```text
 push main / Pull Request
-   ├── Flutter-related changes → Flutter CI → analyze/test → signed APK/AAB → compressed `TRINEX APK.zip` + `TRINEX AAB.zip` artifacts
-   ├── Backend-related changes → Backend CI → validate → deploy Worker + D1 on main
-   └── Website-related changes → Website CI → build/security → deploy to InfinityFree on main
+   ├── Flutter-related changes → Flutter CI → analyze/test/build signed test artifacts
+   ├── Backend-related changes → Backend CI → validate → deploy Worker + D1
+   │      └── APP_VERSION remains pinned to the latest published GitHub Release
+   └── Website-related changes → Website CI → build/security → deploy to InfinityFree
 
 manual Production App Release
-   └── Signed APK → GitHub Release → stable download asset `TRINEX.apk` plus compressed release backup `TRINEX.zip`
+   ├── Build and sign the approved APK
+   ├── Publish GitHub Release assets
+   ├── Verify the live download page and stable APK URL serve that exact APK
+   └── Only then synchronize release metadata and deploy Worker + D1
+          └── Verify API /version reports the newly published app version
 ```
 
 ## Backend
 
-Workflow: `.github/workflows/ci.yml` (job: `backend`)
+Workflow: `.github/workflows/ci.yml` (jobs: `backend`, `backend_deploy`)
 
-يعمل عند تغيّر ملفات الـBackend ذات الصلة. على Pull Request يكتفي بالتحقق وdry-run، وعلى `main` ينفذ النشر إلى Cloudflare Worker وتطبيق D1 migrations ومزامنة الأسرار المطلوبة.
+يعمل عند تغيّر ملفات الـBackend ذات الصلة. على Pull Request يكتفي بالتحقق وdry-run، وعلى `main` ينفذ نشر Worker وتطبيق D1 migrations ومزامنة الأسرار المطلوبة.
+
+**مهم:** نشر Backend من `CI` لا يرفع رقم إصدار التطبيق. يستخرج الـworkflow رقم التطبيق من أحدث GitHub Release منشور، ويتأكد أن ملف `TRINEX.apk` موجود وقابل للتنزيل، ثم يمرر هذه القيمة صراحةً إلى Wrangler عبر `APP_VERSION`. لذلك فإن تغييرات Backend أو النسخ التجريبية لا تجعل التطبيق يعلن عن إصدار لم يُنشر بعد.
+
+إذا لم يوجد GitHub Release منشور يحتوي APK رسميًا، يفشل مسار النشر الوقائي بدلاً من تخمين رقم إصدار أو نشر رقم مرشح.
 
 ## Flutter
 
 Workflow: `.github/workflows/ci.yml` (job: `flutter`)
 
-يعمل عند تغيّر ملفات Flutter ذات الصلة، ويشغّل analyze/test ويبني **APK وAAB موقّعين فعليًا** ويضعهما في ملفين مضغوطين `TRINEX APK.zip` و`TRINEX AAB.zip` كـArtifacts للاختبار. تستخدم هذه النسخ نفس آلية Android release signing، لكنها ليست Release منشورًا.
-
-الإصدار الرسمي للتطبيق منفصل في `.github/workflows/release.yml` ويُشغّل يدويًا فقط.
+يعمل عند تغيّر ملفات Flutter ذات الصلة، ويشغّل analyze/test ويبني APK وAAB موقّعين كـArtifacts للاختبار على `main`. هذه الملفات تجريبية وليست Release منشورًا، ولا تغيّر رقم الإصدار الذي يعلنه Backend.
 
 ## Production App Release
 
 Workflow: `.github/workflows/release.yml`
 
-يقرأ `apps/student/VERSION`، يتحقق من version/build، ثم يبني APK وAAB موقّعين بمفتاح الإنتاج وينشرهما في GitHub Releases. الملف الرسمي الذي يستهدفه زر التنزيل اسمه دائمًا `TRINEX.apk`، وتُحفظ معه نسخة مضغوطة `TRINEX.zip`.
+يعمل يدويًا بعد تأكيد الإصدار. يقرأ `apps/student/VERSION`، يتحقق من version/build، ثم يبني APK الإنتاج ويوقّعه وينشر الملفات التالية في GitHub Releases:
 
-رابط التنزيل الثابت في الموقع هو:
+- `TRINEX.apk`
+- `TRINEX.zip`
+- `SHA256SUMS.txt`
+
+بعد النشر لا يحدّث Backend مباشرة. يتحقق أولاً من أن الـRelease منشور وغير Draft، وأن ملف APK موجود، وأن صفحة التحميل الحية تعرض رابط التنزيل الرسمي الثابت، ثم ينزّل الملف من رابط `releases/latest` ويقارن بايتاته مع APK الذي بُني في الـworkflow.
+
+**فقط بعد نجاح هذا التحقق** يشغّل `ci/sync_release_metadata.py` لتحديث `APP_VERSION` وملاحظات الإصدار في إعداد Wrangler، ثم ينشر Backend ويطبّق migrations ويزامن الأسرار. وفي النهاية يتحقق من `/api/v1/health` و`/api/v1/version` وأن `appVersion` يساوي إصدار التطبيق المنشور.
+
+رابط التنزيل الثابت الذي تستخدمه صفحة الموقع:
 
 ```text
 https://github.com/wwwhalaahlalkher7-creator/Union-App/releases/latest/download/TRINEX.apk
 ```
 
-هذا الـworkflow لا ينشر الموقع ولا الـBackend.
+الموقع لا يستضيف نسخة APK منفصلة؛ صفحة التحميل الحية توجه إلى GitHub Release الرسمي. لذلك يُعد نجاح تنزيل هذا الرابط ومطابقته للملف المنشور هو بوابة التأكد من توفر التطبيق للطلاب.
 
 ## Website
 
 Workflow: `.github/workflows/ci.yml` (job: `website`)
 
-يتحقق من JavaScript وموارد PWA وسياسة المصادر، ثم ينشر `dist/` إلى InfinityFree عبر FTPS عند تغيّر ملفات الموقع على `main`. هذا هو مسار الإنتاج الفعلي؛ `web/portal/wrangler.toml` و`worker/index.js` بديل Cloudflare غير منشور حالياً.
+يتحقق من JavaScript وموارد PWA وسياسة المصادر، ثم ينشر `dist/` إلى InfinityFree عبر FTPS عند تغيّر ملفات الموقع على `main`. هذا هو مسار نشر ملفات الموقع الثابتة؛ `web/portal/wrangler.toml` و`worker/index.js` بديل Cloudflare غير منشور حاليًا.
 
-صفحة تحميل التطبيق لا تعتمد على `release.json` مستضاف على InfinityFree؛ زر التنزيل مرتبط مباشرةً بأحدث GitHub Release Asset.
+صفحة التحميل لا تعتمد على `release.json` مستضاف على InfinityFree؛ زر التنزيل مرتبط مباشرةً بأحدث GitHub Release Asset.
 
 ## تحقق بعد النشر
 
@@ -55,14 +70,15 @@ Workflow: `.github/workflows/ci.yml` (job: `website`)
 ```text
 GET /api/v1/health
 GET /api/v1/version
+GET /api/v1/app/update
 ```
 
 تحقق من:
 
-- `status` في health.
-- اتصال D1.
+- `status` واتصال D1 في health.
 - `apiVersion`.
 - `appVersion` و`minimumAppVersion`.
+- تطابق `appVersion` مع آخر GitHub Release بعد Production App Release فقط.
 
 ### Website
 

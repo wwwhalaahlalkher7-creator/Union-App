@@ -35,10 +35,8 @@ jobs:
           ref: main
           fetch-depth: 0
 
-      - name: Synchronize generated version files
-        run: |
-          python3 apps/student/tool/sync_version.py
-          python3 ci/sync_release_metadata.py
+      - name: Synchronize generated app version files
+        run: python3 apps/student/tool/sync_version.py
 
       - name: Resolve release version
         id: version
@@ -211,21 +209,19 @@ jobs:
           if-no-files-found: error
 
   publish:
-    name: Publish GitHub Release
+    name: Publish Production Release & Backend
     needs: [gate, android]
     if: needs.gate.outputs.should_release == 'true'
     runs-on: ubuntu-latest
+    concurrency:
+      group: union-app-production-backend
+      cancel-in-progress: false
     steps:
       - name: Checkout current main
         uses: actions/checkout@v7
         with:
           ref: main
           fetch-depth: 0
-
-      - name: Synchronize generated version files
-        run: |
-          python3 apps/student/tool/sync_version.py
-          python3 ci/sync_release_metadata.py
 
       - name: Download Android release artifacts
         uses: actions/download-artifact@v8
@@ -287,3 +283,115 @@ jobs:
               --title "Union App ${TAG}" \
               --verify-tag
           fi
+
+      # Do not announce a candidate version from CI. The API is updated only
+      # after the official release asset is accessible through the website's
+      # stable download link.
+      - name: Verify published release and website download
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.gate.outputs.tag }}
+          SITE_URL: ${{ vars.SITE_URL || 'https://ush-eng.great-site.net' }}
+        run: |
+          set -euo pipefail
+          release_tag="$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json tagName --jq '.tagName')"
+          is_draft="$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft --jq '.isDraft')"
+          is_prerelease="$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isPrerelease --jq '.isPrerelease')"
+          [[ "$release_tag" == "$TAG" && "$is_draft" == "false" && "$is_prerelease" == "false" ]] || {
+            echo "The GitHub Release is missing, mismatched, draft, or prerelease." >&2
+            exit 1
+          }
+
+          assets="$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '[.assets[].name] | join("\n")')"
+          for asset in TRINEX.apk TRINEX.zip SHA256SUMS.txt; do
+            grep -Fxq "$asset" <<< "$assets" || {
+              echo "Published GitHub Release is missing $asset." >&2
+              exit 1
+            }
+          done
+
+          DOWNLOAD_PAGE="${SITE_URL%/}/download.html"
+          curl --fail --silent --show-error --location --retry 5 --retry-delay 5 \
+            --retry-all-errors --connect-timeout 20 --max-time 60 \
+            -A "Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 Chrome/140.0 Safari/537.36" \
+            -H "Accept: text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8" \
+            -H "Accept-Language: en-US,en;q=0.9" \
+            "$DOWNLOAD_PAGE" -o /tmp/production-download.html
+          grep -Fq "https://github.com/$GITHUB_REPOSITORY/releases/latest/download/TRINEX.apk" /tmp/production-download.html || {
+            echo "The live download page does not point to the stable official APK URL." >&2
+            exit 1
+          }
+
+          STABLE_APK_URL="https://github.com/$GITHUB_REPOSITORY/releases/latest/download/TRINEX.apk"
+          curl --fail --silent --show-error --location --retry 8 --retry-delay 5 \
+            --retry-all-errors --connect-timeout 20 --max-time 300 \
+            "$STABLE_APK_URL" -o /tmp/TRINEX-latest.apk
+          cmp --silent release-assets/TRINEX.apk /tmp/TRINEX-latest.apk || {
+            echo "The website's stable download URL does not serve the APK from this release." >&2
+            exit 1
+          }
+          echo "Website download verification passed: the live page serves the newly published APK."
+
+      - name: Synchronize backend metadata for the approved release
+        env:
+          EXPECTED_APP_VERSION: ${{ needs.gate.outputs.version }}
+        run: |
+          set -euo pipefail
+          python3 apps/student/tool/sync_version.py
+          python3 ci/sync_release_metadata.py
+          grep -Fxq "APP_VERSION = \"$EXPECTED_APP_VERSION\"" services/api/wrangler.toml || {
+            echo "Backend release metadata does not match the approved app version." >&2
+            exit 1
+          }
+
+      - name: Setup Node.js for production backend deployment
+        uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+
+      - name: Install backend deployment dependencies
+        run: npm install --ignore-scripts --no-audit --no-fund
+        working-directory: services/api
+
+      - name: Deploy backend and publish the approved app version
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          GOOGLE_APPS_SCRIPT_DRIVE_URL: ${{ secrets.GOOGLE_APPS_SCRIPT_DRIVE_URL }}
+          GOOGLE_APPS_SCRIPT_GMAIL_URL: ${{ secrets.GOOGLE_APPS_SCRIPT_GMAIL_URL }}
+          GOOGLE_APPS_SCRIPT_DRIVE_TOKEN: ${{ secrets.GOOGLE_APPS_SCRIPT_DRIVE_TOKEN }}
+          GOOGLE_APPS_SCRIPT_GMAIL_TOKEN: ${{ secrets.GOOGLE_APPS_SCRIPT_GMAIL_TOKEN }}
+          FREE_AI_API_KEY: ${{ secrets.FREE_AI_API_KEY }}
+          MISTRAL_API_KEY: ${{ secrets.MISTRAL_API_KEY }}
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          FREE_AI_BASE_URL: ${{ secrets.FREE_AI_BASE_URL }}
+          EINO_EMBEDDING_API_KEY: ${{ secrets.EINO_EMBEDDING_API_KEY }}
+          STAFF_BOOTSTRAP_TOKEN: ${{ secrets.STAFF_BOOTSTRAP_TOKEN }}
+          CF_ANALYTICS_API_TOKEN: ${{ secrets.CF_ANALYTICS_API_TOKEN }}
+          PRODUCTION_APP_VERSION: ${{ needs.gate.outputs.version }}
+        run: bash ci/deploy_backend.sh
+
+      - name: Verify production API announces the released version
+        env:
+          API_BASE_URL: ${{ vars.API_BASE_URL || 'https://leo-association-api.www-halaahlalkher7.workers.dev' }}
+          EXPECTED_APP_VERSION: ${{ needs.gate.outputs.version }}
+        run: |
+          set -euo pipefail
+          BASE="${API_BASE_URL%/}/api/v1"
+          curl --fail --silent --show-error --retry 8 --retry-delay 5 --retry-all-errors \
+            "$BASE/health" -o /tmp/release-api-health.json
+          curl --fail --silent --show-error --retry 8 --retry-delay 5 --retry-all-errors \
+            "$BASE/version" -o /tmp/release-api-version.json
+          python3 - <<'PYCODE'
+          import json, os
+          health = json.load(open('/tmp/release-api-health.json', encoding='utf-8'))
+          version = json.load(open('/tmp/release-api-version.json', encoding='utf-8'))
+          expected = os.environ['EXPECTED_APP_VERSION']
+          if health.get('success') is not True or health.get('data', {}).get('database') != 'ok':
+              raise SystemExit(f"Production API health check failed: {health}")
+          actual = version.get('data', {}).get('appVersion')
+          if version.get('success') is not True or actual != expected:
+              raise SystemExit(f"Production API did not announce the released version: expected={expected}, actual={actual}")
+          print(f"Production backend now announces app version {actual}.")
+          PYCODE
+

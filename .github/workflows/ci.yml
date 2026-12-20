@@ -415,7 +415,7 @@ jobs:
           retention-days: 14
 
   backend:
-    name: Backend Validate & Deploy
+    name: Backend Validate
     needs: changes
     if: needs.changes.outputs.backend == 'true' || needs.changes.outputs.shared == 'true'
     runs-on: ubuntu-latest
@@ -439,6 +439,7 @@ jobs:
       - name: Contract & security checks
         working-directory: .
         run: |
+          python3 ci/workflow_consistency_check.py
           python3 ci/backend_schema_check.py
           node --test services/api/test/*.test.mjs
           python3 ci/push_dispatch_check.py
@@ -475,8 +476,54 @@ jobs:
       - name: Wrangler dry run
         run: npx wrangler deploy --dry-run
 
-      - name: Deploy backend on main
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.changes.outputs.backend_deploy == 'true'
+  backend_deploy:
+    name: Deploy Backend (preserve published app version)
+    needs: [changes, backend]
+    if: needs.changes.outputs.backend_deploy == 'true'
+    runs-on: ubuntu-latest
+    concurrency:
+      group: union-app-production-backend
+      cancel-in-progress: false
+    defaults:
+      run:
+        working-directory: services/api
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+
+      - name: Install dependencies
+        run: npm install --ignore-scripts --no-audit --no-fund
+
+      - name: Resolve latest published app version
+        id: published_app
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          # GitHub's /releases/latest excludes drafts and prereleases. A candidate
+          # version in apps/student/VERSION is not eligible until Production App Release publishes it.
+          tag="$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq '.tag_name')"
+          app_version="${tag#v}"
+          [[ "$app_version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || {
+            echo "Could not resolve a published production app version from tag: $tag" >&2
+            exit 1
+          }
+          assets="$(gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json assets --jq '[.assets[].name] | join("\n")')"
+          grep -Fxq "TRINEX.apk" <<< "$assets" || {
+            echo "Latest published release $tag does not contain TRINEX.apk; refusing to announce it." >&2
+            exit 1
+          }
+          curl --fail --silent --show-error --location --retry 5 --retry-delay 5 \
+            --retry-all-errors --connect-timeout 20 --max-time 300 \
+            "https://github.com/$GITHUB_REPOSITORY/releases/download/$tag/TRINEX.apk" -o /dev/null
+          echo "app_version=$app_version" >> "$GITHUB_OUTPUT"
+          echo "Routine backend deployment will preserve published app version $app_version ($tag)."
+
+      - name: Deploy backend on main (preserve published app version)
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
@@ -491,48 +538,32 @@ jobs:
           EINO_EMBEDDING_API_KEY: ${{ secrets.EINO_EMBEDDING_API_KEY }}
           STAFF_BOOTSTRAP_TOKEN: ${{ secrets.STAFF_BOOTSTRAP_TOKEN }}
           CF_ANALYTICS_API_TOKEN: ${{ secrets.CF_ANALYTICS_API_TOKEN }}
-        run: |
-          set -euo pipefail
-          test -n "$CLOUDFLARE_API_TOKEN"
-          test -n "$CLOUDFLARE_ACCOUNT_ID"
-          test -n "$GOOGLE_APPS_SCRIPT_DRIVE_URL"
-          test -n "$GOOGLE_APPS_SCRIPT_GMAIL_URL"
-          test -n "$GOOGLE_APPS_SCRIPT_DRIVE_TOKEN"
-          test -n "$GOOGLE_APPS_SCRIPT_GMAIL_TOKEN"
+          PRODUCTION_APP_VERSION: ${{ steps.published_app.outputs.app_version }}
+        working-directory: .
+        run: bash ci/deploy_backend.sh
 
-          npx wrangler d1 migrations apply leo-association-db --remote
-
-          for pair in \
-            FREE_AI_API_KEY \
-            MISTRAL_API_KEY \
-            GROQ_API_KEY \
-            FREE_AI_BASE_URL \
-            EINO_EMBEDDING_API_KEY \
-            GOOGLE_APPS_SCRIPT_DRIVE_TOKEN \
-            GOOGLE_APPS_SCRIPT_GMAIL_TOKEN \
-            STAFF_BOOTSTRAP_TOKEN \
-            CF_ANALYTICS_API_TOKEN; do
-            value="${!pair:-}"
-            if [ -n "$value" ]; then
-              printf '%s' "$value" | npx wrangler secret put "$pair"
-            fi
-          done
-          # Account ID only scopes the optional analytics query; never pass the deploy token to runtime.
-          printf '%s' "$CLOUDFLARE_ACCOUNT_ID" | npx wrangler secret put CF_ANALYTICS_ACCOUNT_ID
-
-          npx wrangler deploy \
-            --var "GOOGLE_APPS_SCRIPT_DRIVE_URL:$GOOGLE_APPS_SCRIPT_DRIVE_URL" \
-            --var "GOOGLE_APPS_SCRIPT_GMAIL_URL:$GOOGLE_APPS_SCRIPT_GMAIL_URL"
-
-      - name: Verify production API
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.changes.outputs.backend_deploy == 'true'
+      - name: Verify production API and preserved app version
         env:
           API_BASE_URL: ${{ vars.API_BASE_URL || 'https://leo-association-api.www-halaahlalkher7.workers.dev' }}
+          EXPECTED_APP_VERSION: ${{ steps.published_app.outputs.app_version }}
         run: |
           set -euo pipefail
           HEALTH_URL="${API_BASE_URL%/}/api/v1/health"
-          echo "Verifying production API: $HEALTH_URL"
-          curl --fail --silent --show-error --retry 8 --retry-delay 5 --retry-all-errors "$HEALTH_URL"
+          VERSION_URL="${API_BASE_URL%/}/api/v1/version"
+          curl --fail --silent --show-error --retry 8 --retry-delay 5 --retry-all-errors "$HEALTH_URL" -o /tmp/api-health.json
+          curl --fail --silent --show-error --retry 8 --retry-delay 5 --retry-all-errors "$VERSION_URL" -o /tmp/api-version.json
+          python3 - <<'PYCODE'
+          import json, os
+          health = json.load(open('/tmp/api-health.json', encoding='utf-8'))
+          version = json.load(open('/tmp/api-version.json', encoding='utf-8'))
+          expected = os.environ['EXPECTED_APP_VERSION']
+          if health.get('success') is not True or health.get('data', {}).get('database') != 'ok':
+              raise SystemExit(f"Production API health check failed: {health}")
+          actual = version.get('data', {}).get('appVersion')
+          if version.get('success') is not True or actual != expected:
+              raise SystemExit(f"API appVersion changed unexpectedly: expected={expected}, actual={actual}")
+          print(f"Production API healthy; appVersion remains pinned to published release {actual}.")
+          PYCODE
 
   website:
     name: Website Build & Deploy

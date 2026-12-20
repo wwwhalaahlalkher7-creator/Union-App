@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import '../../core/network/api_client.dart';
 import 'repository_parser.dart';
 import '../models/student_profile.dart';
@@ -23,19 +25,15 @@ class StudentRepository {
     return RepositoryParser.map(response);
   }
 
-  Future<Map<String, dynamic>> updateProfile(Map<String, dynamic> changes) async {
-    final response = await _client.patchJson('/api/v1/student/profile', body: changes);
-    return RepositoryParser.map(response);
-  }
-
-  Future<Map<String, dynamic>> uploadProfileAvatar(List<int> bytes) async {
-    final response = await _client.postMultipartBytes(
-      '/api/v1/student/profile/avatar',
-      bytes: bytes,
-      filename: 'profile-avatar.webp',
-      fieldName: 'file',
-      contentType: 'image/webp',
-    );
+  Future<Map<String, dynamic>> updateProfile(
+    Map<String, dynamic> changes, {
+    List<int>? avatarBytes,
+  }) async {
+    final body = Map<String, dynamic>.from(changes);
+    if (avatarBytes != null && avatarBytes.isNotEmpty) {
+      body['avatarWebpBase64'] = base64Encode(avatarBytes);
+    }
+    final response = await _client.patchJson('/api/v1/student/profile', body: body);
     return RepositoryParser.map(response);
   }
 
