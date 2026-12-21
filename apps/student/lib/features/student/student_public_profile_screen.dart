@@ -176,7 +176,8 @@ class _StudentPublicProfileScreenState extends State<StudentPublicProfileScreen>
               ? ''
               : (profile['studentNumber'] ?? '').toString().trim();
           final showOwnerDetails = own && !previewAsOthers;
-          final hasPersonalDetails = location.isNotEmpty;
+          final hasPersonalDetails = location.isNotEmpty ||
+              (showOwnerDetails && studentNumber.isNotEmpty);
 
           return RefreshIndicator(
             onRefresh: _reload,
@@ -201,34 +202,17 @@ class _StudentPublicProfileScreenState extends State<StudentPublicProfileScreen>
                               letterSpacing: -.3,
                             ),
                       ),
-                      if (showOwnerDetails && studentNumber.isNotEmpty) ...[
-                        const SizedBox(height: 8),
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
-                          decoration: BoxDecoration(
-                            color: colors.surfaceContainerHigh,
-                            borderRadius: BorderRadius.circular(18),
-                            border: Border.all(color: colors.outlineVariant),
-                          ),
-                          child: Text(
-                            studentNumber,
-                            style: TextStyle(color: colors.onSurfaceVariant, fontWeight: FontWeight.w800, fontSize: 12),
-                          ),
-                        ),
-                      ],
                       if (department.isNotEmpty || semester.isNotEmpty) ...[
-                        const SizedBox(height: 10),
-                        Row(
+                        const SizedBox(height: 8),
+                        Wrap(
+                          alignment: WrapAlignment.center,
+                          spacing: 9,
+                          runSpacing: 7,
                           children: [
                             if (department.isNotEmpty)
-                              Expanded(child: _ProfileMeta(icon: Icons.school_outlined, label: department)),
-                            if (department.isNotEmpty && semester.isNotEmpty)
-                              Padding(
-                                padding: const EdgeInsets.symmetric(horizontal: 5),
-                                child: Container(width: 1, height: 20, color: colors.outlineVariant),
-                              ),
+                              _ProfileMeta(icon: Icons.school_outlined, label: department),
                             if (semester.isNotEmpty)
-                              Expanded(child: _ProfileMeta(icon: Icons.menu_book_outlined, label: semester)),
+                              _ProfileMeta(icon: Icons.menu_book_outlined, label: semester),
                           ],
                         ),
                       ],
@@ -261,6 +245,12 @@ class _StudentPublicProfileScreenState extends State<StudentPublicProfileScreen>
                                 icon: Icons.location_on_outlined,
                                 label: l10n.t('profileLocation'),
                                 value: location,
+                              ),
+                            if (showOwnerDetails && studentNumber.isNotEmpty)
+                              _ProfileDetailRow(
+                                icon: Icons.badge_outlined,
+                                label: l10n.t('studentNumber'),
+                                value: studentNumber,
                               ),
                             if (!hasPersonalDetails)
                               Padding(
@@ -302,82 +292,62 @@ class _ProfileHero extends StatelessWidget {
     final colors = Theme.of(context).colorScheme;
     return Column(
       children: [
-        Container(
-          margin: const EdgeInsetsDirectional.fromSTEB(16, 10, 16, 0),
-          height: 250,
-          decoration: BoxDecoration(
-            color: colors.surface,
-            borderRadius: BorderRadius.circular(24),
-            border: Border.all(color: colors.outlineVariant),
-            boxShadow: [
-              BoxShadow(color: Colors.black.withValues(alpha: .10), blurRadius: 18, offset: const Offset(0, 5)),
-            ],
-          ),
+        SizedBox(
+          height: 218,
           child: Stack(
             clipBehavior: Clip.none,
+            alignment: Alignment.bottomCenter,
             children: [
-              Positioned.fill(
-                child: ClipRRect(
-                  borderRadius: BorderRadius.circular(23),
-                  child: Stack(
-                    fit: StackFit.expand,
-                    children: [
-                      ProfileCoverImage(coverId: coverId),
-                      DecoratedBox(
-                        decoration: BoxDecoration(
-                          gradient: LinearGradient(
-                            begin: Alignment.topCenter,
-                            end: Alignment.bottomCenter,
-                            colors: [Colors.black.withValues(alpha: .12), Colors.black.withValues(alpha: .28)],
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
+              PositionedDirectional(
+                top: 0,
+                start: 0,
+                end: 0,
+                child: SizedBox(
+                  height: 174,
+                  child: ProfileCoverImage(coverId: coverId),
                 ),
               ),
               Positioned(
-                bottom: -60,
-                left: 0,
-                right: 0,
-                child: Center(
-                  child: Container(
-                    width: 126,
-                    height: 126,
-                    padding: const EdgeInsets.all(6),
-                    decoration: BoxDecoration(
-                      color: colors.surface,
-                      shape: BoxShape.circle,
-                      border: Border.all(color: colors.surface, width: 2),
-                      boxShadow: [
-                        BoxShadow(color: Colors.black.withValues(alpha: .20), blurRadius: 16, offset: const Offset(0, 4)),
-                      ],
-                    ),
-                    child: ClipOval(
-                      child: avatarBytes != null
-                          ? Image.memory(avatarBytes!, fit: BoxFit.cover)
-                          : avatarUrl.isEmpty
-                              ? ColoredBox(
-                                  color: colors.primaryContainer,
-                                  child: Icon(Icons.person_rounded, size: 60, color: colors.onPrimaryContainer),
-                                )
-                              : AppNetworkImage(
-                                  avatarUrl,
-                                  fit: BoxFit.cover,
-                                  maxCacheWidth: 720,
-                                  errorBuilder: (_) => ColoredBox(
-                                    color: colors.primaryContainer,
-                                    child: Icon(Icons.person_rounded, size: 60, color: colors.onPrimaryContainer),
-                                  ),
-                                ),
-                    ),
+                bottom: 0,
+                child: Container(
+                  width: 116,
+                  height: 116,
+                  padding: const EdgeInsets.all(5),
+                  decoration: BoxDecoration(
+                    color: colors.surface,
+                    shape: BoxShape.circle,
+                    border: Border.all(color: colors.surface, width: 3),
+                    boxShadow: [
+                      BoxShadow(
+                        color: Colors.black.withValues(alpha: .12),
+                        blurRadius: 16,
+                        offset: const Offset(0, 4),
+                      ),
+                    ],
+                  ),
+                  child: ClipOval(
+                    child: avatarBytes != null
+                        ? Image.memory(avatarBytes!, fit: BoxFit.cover)
+                        : avatarUrl.isEmpty
+                        ? ColoredBox(
+                            color: colors.primaryContainer,
+                            child: Icon(Icons.person_rounded, size: 58, color: colors.onPrimaryContainer),
+                          )
+                        : AppNetworkImage(
+                            avatarUrl,
+                            fit: BoxFit.cover,
+                            maxCacheWidth: 720,
+                            errorBuilder: (_) => ColoredBox(
+                              color: colors.primaryContainer,
+                              child: Icon(Icons.person_rounded, size: 58, color: colors.onPrimaryContainer),
+                            ),
+                          ),
                   ),
                 ),
               ),
             ],
           ),
         ),
-        const SizedBox(height: 72),
       ],
     );
   }
@@ -396,14 +366,7 @@ class _ProfileMeta extends StatelessWidget {
       children: [
         Icon(icon, size: 17, color: Theme.of(context).colorScheme.primary),
         const SizedBox(width: 5),
-        Flexible(
-        child: Text(
-          label,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: const TextStyle(fontWeight: FontWeight.w700),
-        ),
-      ),
+        Text(label, style: const TextStyle(fontWeight: FontWeight.w700)),
       ],
     );
   }

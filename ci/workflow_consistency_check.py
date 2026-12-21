@@ -40,9 +40,19 @@ if not ndk_installer.exists():
 for workflow_name, workflow_text in (('CI', ci), ('Production App Release', release)):
     install_marker = 'Install Android NDK with retry and integrity checks'
     install_position = workflow_text.find(install_marker)
+    app_sdk_position = workflow_text.find('Enforce Android compile SDK 36 for the student app')
+    plugin_sdk_position = workflow_text.find('Enforce compile SDK 36 for Flutter Android plugins')
     build_position = workflow_text.find('flutter build apk --release')
     if install_position < 0 or '../../ci/install_android_ndk.sh' not in workflow_text or build_position < 0 or install_position > build_position:
         raise SystemExit(f'{workflow_name} must install and verify the pinned Android NDK before building')
+    if min(app_sdk_position, plugin_sdk_position) < 0 or not (install_position < app_sdk_position < plugin_sdk_position < build_position):
+        raise SystemExit(f'{workflow_name} must enforce Android API 36 for the app and affected Flutter plugins before building')
+
+# Profile edits use PATCH. Guard against accidentally routing PATCH through POST
+# again, which makes the profile-update endpoint unreachable.
+api_transport = (ROOT / 'apps/student/lib/core/network/api_transport.dart').read_text(encoding='utf-8')
+if "'PATCH' => client.patch(uri" not in api_transport:
+    raise SystemExit('ApiTransport must send profile updates with the PATCH HTTP verb')
 
 
 # Routine CI deployments must keep the API's app-update manifest pinned to the

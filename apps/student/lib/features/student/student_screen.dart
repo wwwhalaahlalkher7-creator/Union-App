@@ -134,7 +134,16 @@ class _StudentScreenState extends State<StudentScreen> {
         withData: true,
       );
       if (!mounted || result == null || result.files.isEmpty) return;
-      final bytes = result.files.single.bytes;
+      final selectedFile = result.files.single;
+      if (selectedFile.size > 20 * 1024 * 1024) {
+        AppFeedback.show(
+          context,
+          message: AppLocalizations.of(context).t('profileSourceImageTooLarge'),
+          type: AppFeedbackType.warning,
+        );
+        return;
+      }
+      final bytes = selectedFile.bytes;
       if (bytes == null || bytes.isEmpty) {
         throw const FormatException('The selected image could not be read.');
       }
@@ -218,10 +227,13 @@ class _StudentScreenState extends State<StudentScreen> {
         _future = Future<_StudentData?>.value(_StudentData(merged, _latestStats));
       });
       AppFeedback.show(context, message: l10n.t('profileSaved'), type: AppFeedbackType.success);
-    } catch (_) {
+    } catch (error) {
       if (!mounted) return;
       setState(() => _isSaving = false);
-      AppFeedback.show(context, message: l10n.t('profileSaveFailed'), type: AppFeedbackType.error);
+      final message = error is ApiException && error.message.trim().isNotEmpty
+          ? error.message
+          : l10n.t('profileSaveFailed');
+      AppFeedback.show(context, message: message, type: AppFeedbackType.error);
     }
   }
 
@@ -381,72 +393,88 @@ class _StudentScreenState extends State<StudentScreen> {
     final colors = Theme.of(context).colorScheme;
     return Column(
       children: [
-        Container(
-          height: 226,
-          decoration: BoxDecoration(
-            color: colors.surface,
-            borderRadius: BorderRadius.circular(24),
-            border: Border.all(color: colors.outlineVariant),
-            boxShadow: [
-              BoxShadow(color: Colors.black.withValues(alpha: .10), blurRadius: 18, offset: const Offset(0, 5)),
-            ],
-          ),
+        // The Stack is tall enough to include the part of the avatar that
+        // overlaps the cover card. This is important: overflow painted by a
+        // shorter Stack is visible but cannot receive taps on Android.
+        SizedBox(
+          height: 300,
           child: Stack(
             clipBehavior: Clip.none,
             children: [
-              Positioned.fill(
-                child: ClipRRect(
-                  borderRadius: BorderRadius.circular(23),
-                  child: Stack(
-                    fit: StackFit.expand,
-                    children: [
-                      ProfileCoverImage(coverId: coverId),
-                      DecoratedBox(
-                        decoration: BoxDecoration(
-                          gradient: LinearGradient(
-                            begin: Alignment.topCenter,
-                            end: Alignment.bottomCenter,
-                            colors: [Colors.black.withValues(alpha: .14), Colors.black.withValues(alpha: .32)],
-                          ),
-                        ),
+              Positioned(
+                top: 0,
+                left: 0,
+                right: 0,
+                height: 226,
+                child: Container(
+                  decoration: BoxDecoration(
+                    color: colors.surface,
+                    borderRadius: BorderRadius.circular(24),
+                    border: Border.all(color: colors.outlineVariant),
+                    boxShadow: [
+                      BoxShadow(
+                        color: Colors.black.withValues(alpha: .10),
+                        blurRadius: 18,
+                        offset: const Offset(0, 5),
                       ),
                     ],
                   ),
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(23),
+                    child: Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        ProfileCoverImage(coverId: coverId),
+                        DecoratedBox(
+                          decoration: BoxDecoration(
+                            gradient: LinearGradient(
+                              begin: Alignment.topCenter,
+                              end: Alignment.bottomCenter,
+                              colors: [
+                                Colors.black.withValues(alpha: .14),
+                                Colors.black.withValues(alpha: .32),
+                              ],
+                            ),
+                          ),
+                        ),
+                        Positioned(
+                          top: 8,
+                          right: 8,
+                          child: _ProfileHeaderAction(
+                            tooltip: _isEditing ? l10n.t('profileSave') : l10n.t('profileEdit'),
+                            icon: _isEditing ? Icons.save_outlined : Icons.edit_outlined,
+                            enabled: !_isSaving && (!_isEditing || _hasUnsavedChanges),
+                            busy: _isSaving,
+                            onPressed: _isEditing ? _saveProfile : _beginEditing,
+                          ),
+                        ),
+                        if (_isEditing)
+                          Positioned(
+                            top: 8,
+                            left: 8,
+                            child: _ProfileHeaderAction(
+                              tooltip: l10n.t('cancel'),
+                              icon: Icons.close_rounded,
+                              enabled: !_isSaving,
+                              onPressed: _cancelEditing,
+                            ),
+                          ),
+                        if (_isEditing)
+                          Positioned(
+                            bottom: 12,
+                            left: 12,
+                            child: _CameraAction(
+                              tooltip: l10n.t('profileChooseCover'),
+                              onPressed: _chooseCover,
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
                 ),
               ),
               Positioned(
-                top: 8,
-                right: 8,
-                child: _ProfileHeaderAction(
-                  tooltip: _isEditing ? l10n.t('profileSave') : l10n.t('profileEdit'),
-                  icon: _isEditing ? Icons.save_outlined : Icons.edit_outlined,
-                  enabled: !_isSaving && (!_isEditing || _hasUnsavedChanges),
-                  busy: _isSaving,
-                  onPressed: _isEditing ? _saveProfile : _beginEditing,
-                ),
-              ),
-              if (_isEditing)
-                Positioned(
-                  top: 8,
-                  left: 8,
-                  child: _ProfileHeaderAction(
-                    tooltip: l10n.t('cancel'),
-                    icon: Icons.close_rounded,
-                    enabled: !_isSaving,
-                    onPressed: _cancelEditing,
-                  ),
-                ),
-              if (_isEditing)
-                Positioned(
-                  bottom: 12,
-                  left: 12,
-                  child: _CameraAction(
-                    tooltip: l10n.t('profileChooseCover'),
-                    onPressed: _chooseCover,
-                  ),
-                ),
-              Positioned(
-                bottom: -62,
+                top: 164,
                 left: 0,
                 right: 0,
                 child: Center(
@@ -465,7 +493,11 @@ class _StudentScreenState extends State<StudentScreen> {
                             shape: BoxShape.circle,
                             border: Border.all(color: colors.surface, width: 2),
                             boxShadow: [
-                              BoxShadow(color: Colors.black.withValues(alpha: .20), blurRadius: 16, offset: const Offset(0, 4)),
+                              BoxShadow(
+                                color: Colors.black.withValues(alpha: .20),
+                                blurRadius: 16,
+                                offset: const Offset(0, 4),
+                              ),
                             ],
                           ),
                           child: ClipOval(
@@ -474,7 +506,11 @@ class _StudentScreenState extends State<StudentScreen> {
                                 : avatarUrl.isEmpty
                                     ? ColoredBox(
                                         color: colors.primaryContainer,
-                                        child: Icon(Icons.person_rounded, size: 62, color: colors.onPrimaryContainer),
+                                        child: Icon(
+                                          Icons.person_rounded,
+                                          size: 62,
+                                          color: colors.onPrimaryContainer,
+                                        ),
                                       )
                                     : AppNetworkImage(
                                         avatarUrl,
@@ -482,7 +518,11 @@ class _StudentScreenState extends State<StudentScreen> {
                                         maxCacheWidth: 720,
                                         errorBuilder: (_) => ColoredBox(
                                           color: colors.primaryContainer,
-                                          child: Icon(Icons.person_rounded, size: 62, color: colors.onPrimaryContainer),
+                                          child: Icon(
+                                            Icons.person_rounded,
+                                            size: 62,
+                                            color: colors.onPrimaryContainer,
+                                          ),
                                         ),
                                       ),
                           ),
@@ -505,11 +545,13 @@ class _StudentScreenState extends State<StudentScreen> {
             ],
           ),
         ),
-        const SizedBox(height: 74),
         Text(
           name.isEmpty ? l10n.t('studentFallback') : name,
           textAlign: TextAlign.center,
-          style: Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w900, letterSpacing: -.25),
+          style: Theme.of(context).textTheme.headlineSmall?.copyWith(
+                fontWeight: FontWeight.w900,
+                letterSpacing: -.25,
+              ),
         ),
         if (number.isNotEmpty) ...[
           const SizedBox(height: 8),

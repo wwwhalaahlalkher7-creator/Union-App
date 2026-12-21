@@ -16,8 +16,11 @@ class ApiTransport {
     final encodedBody = body == null ? null : _encodeBody(body);
     return switch (method) {
       'GET' => client.get(uri, headers: headers).timeout(timeout),
+      'POST' => client.post(uri, headers: headers, body: encodedBody).timeout(timeout),
+      'PATCH' => client.patch(uri, headers: headers, body: encodedBody).timeout(timeout),
+      'PUT' => client.put(uri, headers: headers, body: encodedBody).timeout(timeout),
       'DELETE' => client.delete(uri, headers: headers, body: encodedBody).timeout(timeout),
-      _ => client.post(uri, headers: headers, body: encodedBody).timeout(timeout),
+      _ => throw ArgumentError.value(method, 'method', 'Unsupported HTTP method.'),
     };
   }
 
