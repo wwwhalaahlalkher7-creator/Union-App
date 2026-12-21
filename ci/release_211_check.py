@@ -45,6 +45,8 @@ register_screen = (student / 'features/auth/register_screen.dart').read_text(enc
 forgot_password_screen = (student / 'features/auth/forgot_password_screen.dart').read_text(encoding='utf-8')
 student_account_screen = (student / 'features/settings/student_account_screen.dart').read_text(encoding='utf-8')
 student_private_screen = (student / 'features/student/student_screen.dart').read_text(encoding='utf-8')
+profile_hero_section = profile_screen.split('class _ProfileHero extends StatelessWidget {', 1)[1].split('class _ProfileMeta extends StatelessWidget {', 1)[0]
+private_header_section = student_private_screen.split('Widget _buildProfileHeader({', 1)[1].split('Widget _buildProfileEditor(', 1)[0]
 
 checks = {
     'shake detector runs at app root across route changes': 'accelerometerEventStream(' in app and '_startShakeDetection();' in app and 'accelerometerEventStream' not in shell,
@@ -81,7 +83,28 @@ checks = {
     'message deletion uses local shatter effect': '_MessageShatterEffect' in chat and '_MessageShatterPainter' in chat and 'milliseconds: 440' in chat,
     'chat report notifications localized in all supported locales': all(key in localizations for key in ['chatReportNotificationTitle', 'chatReportNotificationBody']),
     'profile uses bundled stable cover IDs and local images': all(f"id: '{cover}'" in profile_covers and (ROOT / f'apps/student/assets/images/profile_covers/{cover}.webp').is_file() for cover in ['blueprint', 'emerald', 'sunset', 'violet', 'sand', 'ocean', 'graphite', 'olive']),
-    'profile surfaces use the same cover-and-overlapping-avatar layout': 'ProfileCoverImage(coverId: coverId)' in profile_screen and 'bottom: -60' in profile_screen and 'bottom: -62' in profile_edit and 'SharePlus.instance.share' in profile_screen,
+    # The public profile intentionally keeps the original full-bleed layout
+    # from the reference screen: a 174px cover with a 116px avatar anchored at
+    # the bottom of a 218px hero (72px overlap). The private profile uses the
+    # same cover/avatar composition inside its editable rounded card: a 226px
+    # cover and a 132px avatar starting at 164px (62px overlap). Verify the
+    # actual geometry rather than stale negative-bottom literals from an older
+    # card-based public-profile implementation.
+    'profile surfaces use the same cover-and-overlapping-avatar layout': (
+        'ProfileCoverImage(coverId: coverId)' in profile_screen
+        and 'height: 218' in profile_hero_section
+        and 'height: 174' in profile_hero_section
+        and 'alignment: Alignment.bottomCenter' in profile_hero_section
+        and 'bottom: 0' in profile_hero_section
+        and 'width: 116' in profile_hero_section
+        and 'height: 116' in profile_hero_section
+        and 'ProfileCoverImage(coverId: coverId)' in private_header_section
+        and 'height: 226' in private_header_section
+        and 'top: 164' in private_header_section
+        and 'width: 132' in private_header_section
+        and 'height: 132' in private_header_section
+        and 'SharePlus.instance.share' in profile_screen
+    ),
     'profile editing is embedded in the student profile instead of navigating away': '_isEditing = true' in profile_edit and '_buildProfileEditor' in profile_edit and 'context.push<bool>(' not in profile_edit and 'PopScope<Object?>' in profile_edit and '/student/profile/:id/edit' not in profile_router,
     'separate student profile editor route and screen are removed': 'StudentProfileEditScreen' not in profile_router and '/student/profile/:id/edit' not in profile_router and not (student / 'features/student/student_profile_edit_screen.dart').exists(),
     'avatar crop supports pinch zoom and drag while producing optimized WebP': 'img.bakeOrientation' in profile_crop and 'onScaleStart:' in profile_crop and 'onScaleUpdate:' in profile_crop and '_clampOffset' in profile_crop and 'width: 512' in profile_crop and 'height: 512' in profile_crop and 'CompressFormat.webp' in profile_crop and 'keepExif: false' in profile_crop and '512 * 1024' in profile_crop,
