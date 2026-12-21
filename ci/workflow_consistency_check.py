@@ -80,30 +80,49 @@ if 'Worker APP_VERSION does not exceed the app candidate' not in version_check:
 if not deploy_script_path.exists():
     raise SystemExit('Shared backend deployment script is missing')
 
-# Production release order: publish assets -> prove the live site serves the
-# exact APK -> synchronize metadata -> deploy backend -> verify API version.
+# Production release order: publish GitHub assets -> verify GitHub Release ->
+# update only APP_VERSION on the Worker -> verify the version changed and all
+# other public version/update metadata stayed the same. Website verification
+# is intentionally absent because production release must not depend on it.
 release_markers = [
     'Create or update GitHub Release',
-    'Verify published release and website download',
-    'Synchronize backend metadata for the approved release',
-    'Deploy backend and publish the approved app version',
-    'Verify production API announces the released version',
+    'Verify published GitHub Release',
+    'Capture existing backend app-version metadata',
+    'Update only APP_VERSION in production backend',
+    'Verify production API version and unchanged backend metadata',
 ]
 release_positions = [release.find(marker) for marker in release_markers]
 if any(position < 0 for position in release_positions) or release_positions != sorted(release_positions):
-    raise SystemExit('Production App Release must verify the published site APK before updating the backend version')
-if 'releases/latest/download/TRINEX.apk' not in release:
-    raise SystemExit('Production App Release must verify the website stable APK download URL')
-if 'is_prerelease' not in release:
-    raise SystemExit('Production App Release must reject prereleases before publishing appVersion')
-metadata_sync_position = release.find('ci/sync_release_metadata.py')
-website_verification_position = release.find('Verify published release and website download')
-if metadata_sync_position < 0 or metadata_sync_position < website_verification_position:
-    raise SystemExit('Release metadata must not be synchronized before the live APK download is verified')
-if 'PRODUCTION_APP_VERSION: ${{ needs.gate.outputs.version }}' not in release:
-    raise SystemExit('Production App Release must deploy the exact approved app version')
+    raise SystemExit('Production App Release must verify GitHub assets before updating only APP_VERSION.')
+if 'Verify published release and website download' in release or 'SITE_URL' in release or 'download.html' in release:
+    raise SystemExit('Production App Release must not verify or depend on the website.')
+if 'is_prerelease' not in release or 'is_draft' not in release:
+    raise SystemExit('Production App Release must reject drafts and prereleases before publishing appVersion.')
+for asset in ('TRINEX.apk', 'TRINEX.zip', 'SHA256SUMS.txt'):
+    if f'for asset in TRINEX.apk TRINEX.zip SHA256SUMS.txt' not in release or asset not in release:
+        raise SystemExit(f'Production App Release must verify {asset}.')
+metadata_sync = (ROOT / 'ci/sync_release_metadata.py').read_text(encoding='utf-8')
+if 'APP_RELEASE_NOTES' in metadata_sync or 'APP_UPDATE_URL' in metadata_sync:
+    raise SystemExit('Production release metadata helper must update APP_VERSION only.')
+if 'APP_VERSION' not in metadata_sync:
+    raise SystemExit('Production release metadata helper must update APP_VERSION.')
+if 'npx wrangler versions upload' not in release or '--keep-vars' not in release or '--var "APP_VERSION:$EXPECTED_APP_VERSION"' not in release:
+    raise SystemExit('Production release must upload a Worker version overriding only APP_VERSION while retaining other vars.')
+if 'npx wrangler versions deploy' not in release:
+    raise SystemExit('Production release must activate the uploaded APP_VERSION-only Worker version.')
+for forbidden in ('bash ci/deploy_backend.sh', 'd1 migrations apply', 'wrangler secret put'):
+    if forbidden in release:
+        raise SystemExit(f'Production App Release must not run backend-wide operation: {forbidden}')
+if 'ci/sync_release_metadata.py' not in release:
+    raise SystemExit('Production release must synchronize its local APP_VERSION config before Worker upload.')
+if 'APP_RELEASE_NOTES' in release or 'APP_UPDATE_URL' in release:
+    raise SystemExit('Production App Release must not change release notes or update URL.')
+if "without(before_version, 'appVersion')" not in release or "without(before_update, 'latestVersion')" not in release:
+    raise SystemExit('Production App Release must verify all non-version API metadata stays unchanged.')
+if 'PRODUCTION_APP_VERSION: ${{ needs.gate.outputs.version }}' in release:
+    raise SystemExit('Production App Release must not use the full backend deployment script.')
 if 'group: union-app-production-backend' not in ci or 'group: union-app-production-backend' not in release:
-    raise SystemExit('CI and Production App Release must serialize production backend deployments to prevent version races')
+    raise SystemExit('CI and Production App Release must serialize production backend deployments to prevent version races.')
 
 if 'SamKirkland/FTP-Deploy-Action@v4.4.0' not in ci:
     raise SystemExit('CI workflow must use FTP-Deploy-Action@v4.4.0 for website deployment')
@@ -119,10 +138,10 @@ if 'Build Signed Production APK & AAB' in release:
 if 'npx wrangler deploy' not in ci:
     raise SystemExit('CI workflow must contain the backend deployment path')
 
-if 'bash ci/deploy_backend.sh' not in release:
-    raise SystemExit('Production App Release must deploy the backend after website verification')
-if 'npx wrangler deploy' in release:
-    raise SystemExit('Backend deployment must use the shared ci/deploy_backend.sh script')
+if 'bash ci/deploy_backend.sh' in release or 'npx wrangler deploy' in release:
+    raise SystemExit('Production App Release must not run the full backend deployment path')
+if 'npx wrangler versions upload' not in release or 'npx wrangler versions deploy' not in release:
+    raise SystemExit('Production App Release must use a version-only Worker deployment')
 
 if 'releases/latest/download/TRINEX.apk' not in (ROOT / 'web/portal/download.html').read_text(encoding='utf-8'):
     raise SystemExit('Download page must use the stable GitHub latest APK URL')

@@ -16,7 +16,7 @@ MAJOR.MINOR.PATCH+BUILD
 مثال:
 
 ```text
-2.1.1+5
+2.1.0+5
 # إصلاحات وتحسينات في التحقق من التحديثات.
 ```
 
@@ -26,7 +26,7 @@ MAJOR.MINOR.PATCH+BUILD
 - Android build number = قيمة `BUILD` بعد علامة `+`.
 - GitHub tag = `vMAJOR.MINOR.PATCH`.
 - GitHub Release وملاحظات الإصدار.
-- Backend `APP_VERSION` وملاحظات الإصدار، ولكن في Production App Release فقط وبعد التأكد من توفر APK عبر رابط الموقع الرسمي.
+- Backend `APP_VERSION` فقط، في Production App Release بعد نجاح نشر GitHub Release. بقية إعدادات Backend لا تتغير ضمن خطوة تحديث الإصدار.
 
 ## النسخ التجريبية وCI
 
@@ -51,14 +51,13 @@ MAJOR.MINOR.PATCH+BUILD
 2. يشغّل فحوصات المشروع.
 3. يبني APK موقّعًا بمفتاح الإنتاج ويتحقق من التوقيع.
 4. ينشئ/يحدّث GitHub Release ويرفع `TRINEX.apk` و`TRINEX.zip` و`SHA256SUMS.txt`.
-5. يتحقق من أن الـRelease منشور وغير Draft وأن الأصول الثلاثة موجودة.
-6. يفتح صفحة التحميل الحية ويتأكد من أنها تستخدم رابط التنزيل الرسمي الثابت.
-7. ينزّل APK من `releases/latest/download/TRINEX.apk` ويقارنه بالملف الذي بناه الـworkflow.
-8. بعد نجاح كل ما سبق فقط، يشغّل `ci/sync_release_metadata.py` ويحدّث Backend.
-9. ينشر Worker ويطبق migrations ويزامن الأسرار.
-10. يتحقق من صحة API وأن `/api/v1/version` يعلن رقم الإصدار الذي نُشر بالفعل.
+5. يتحقق من أن الـRelease منشور وغير Draft أو Prerelease وأن الأصول الثلاثة موجودة.
+6. لا يجري أي تحقق من الموقع أو صفحة التحميل.
+7. بعد نجاح GitHub Release فقط، يحدّث `ci/sync_release_metadata.py` قيمة `APP_VERSION` وحدها في إعداد Wrangler.
+8. يرفع Worker version عبر `wrangler versions upload --keep-vars --var APP_VERSION:<version>` ثم يفعّله، دون تشغيل migrations أو تحديث الأسرار أو أي عمليات Backend أخرى.
+9. يتحقق من صحة API ومن أن `appVersion` و`latestVersion` أصبحا رقم الإصدار الجديد، مع تطابق بقية بيانات `/api/v1/version` و`/api/v1/app/update` مع قيمها السابقة.
 
-إذا فشل رفع APK أو تعذر تنزيله عبر رابط الموقع أو لم تتطابق النسخة، يتوقف الـworkflow قبل تحديث `APP_VERSION` في Backend.
+إذا فشل نشر GitHub Release أو لم تتوفر الأصول الثلاثة، يتوقف الـworkflow قبل تحديث `APP_VERSION` في Backend.
 
 ## سياسة التحديث داخل التطبيق
 
@@ -71,7 +70,6 @@ MAJOR.MINOR.PATCH+BUILD
 - [ ] CI على `main` ناجح.
 - [ ] production signing secrets متاحة.
 - [ ] GitHub Release يحتوي `TRINEX.apk` و`TRINEX.zip` و`SHA256SUMS.txt`.
-- [ ] رابط صفحة التحميل الحي ينزل APK المطابق للنسخة المنشورة.
 - [ ] API health سليم.
 - [ ] `appVersion` في API يطابق الـRelease المنشور.
 - [ ] لا توجد secrets أو ملفات build حساسة في Git.

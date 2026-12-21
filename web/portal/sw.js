@@ -2,7 +2,7 @@
  * Version cache when the shell/cache contract changes. Only same-origin public pages/assets are cached.
  */
 'use strict';
-const CACHE_NAME = 'trinex-public-shell-v1';
+const CACHE_NAME = 'trinex-public-shell-v3';
 const CORE_ASSETS = [
   '/', '/index.html', '/offline.html', '/news.html', '/activities.html',
   '/Injazat.html', '/courses.html', '/committees.html', '/download.html', '/events.html',

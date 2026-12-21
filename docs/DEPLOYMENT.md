@@ -11,10 +11,9 @@ push main / Pull Request
 
 manual Production App Release
    ├── Build and sign the approved APK
-   ├── Publish GitHub Release assets
-   ├── Verify the live download page and stable APK URL serve that exact APK
-   └── Only then synchronize release metadata and deploy Worker + D1
-          └── Verify API /version reports the newly published app version
+   ├── Publish and verify GitHub Release assets
+   └── Update only Worker APP_VERSION (no migrations, secret changes, or other backend settings)
+          └── Verify the new version and unchanged public update metadata
 ```
 
 ## Backend
@@ -43,17 +42,11 @@ Workflow: `.github/workflows/release.yml`
 - `TRINEX.zip`
 - `SHA256SUMS.txt`
 
-بعد النشر لا يحدّث Backend مباشرة. يتحقق أولاً من أن الـRelease منشور وغير Draft، وأن ملف APK موجود، وأن صفحة التحميل الحية تعرض رابط التنزيل الرسمي الثابت، ثم ينزّل الملف من رابط `releases/latest` ويقارن بايتاته مع APK الذي بُني في الـworkflow.
+بعد النشر يتحقق من أن GitHub Release منشور وغير Draft أو Prerelease، وأن الأصول الثلاثة موجودة. لا توجد أي خطوة لفحص صفحة الموقع أو تنزيل APK منها؛ نشر التطبيق لا يعتمد على استجابة استضافة الموقع.
 
-**فقط بعد نجاح هذا التحقق** يشغّل `ci/sync_release_metadata.py` لتحديث `APP_VERSION` وملاحظات الإصدار في إعداد Wrangler، ثم ينشر Backend ويطبّق migrations ويزامن الأسرار. وفي النهاية يتحقق من `/api/v1/health` و`/api/v1/version` وأن `appVersion` يساوي إصدار التطبيق المنشور.
+بعد نجاح تحقق GitHub Release فقط، يشغّل `ci/sync_release_metadata.py` الذي يعدّل `APP_VERSION` وحده في إعداد Wrangler، ثم ينشئ Worker version جديدًا باستخدام `wrangler versions upload --keep-vars --var APP_VERSION:<version>` ويفعّله. لا يشغّل هذا المسار D1 migrations ولا يعيد رفع الأسرار ولا يغيّر `APP_UPDATE_URL` أو `APP_RELEASE_NOTES` أو كود Backend.
 
-رابط التنزيل الثابت الذي تستخدمه صفحة الموقع:
-
-```text
-https://github.com/wwwhalaahlalkher7-creator/Union-App/releases/latest/download/TRINEX.apk
-```
-
-الموقع لا يستضيف نسخة APK منفصلة؛ صفحة التحميل الحية توجه إلى GitHub Release الرسمي. لذلك يُعد نجاح تنزيل هذا الرابط ومطابقته للملف المنشور هو بوابة التأكد من توفر التطبيق للطلاب.
+قبل التحديث وبعده، يقارن الـworkflow بيانات `/api/v1/version` و`/api/v1/app/update` ويتأكد أن الحقل الوحيد الذي تغيّر هو رقم الإصدار. كما يتحقق من صحة `/api/v1/health`.
 
 ## Website
 

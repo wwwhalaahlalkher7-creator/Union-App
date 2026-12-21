@@ -358,14 +358,12 @@ jobs:
               --verify-tag
           fi
 
-      # Do not announce a candidate version from CI. The API is updated only
-      # after the official release asset is accessible through the website's
-      # stable download link.
-      - name: Verify published release and website download
+      # Production release is gated by GitHub Release publication only.
+      # Website availability is intentionally not part of this workflow.
+      - name: Verify published GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ needs.gate.outputs.tag }}
-          SITE_URL: ${{ vars.SITE_URL || 'https://ush-eng.great-site.net' }}
         run: |
           set -euo pipefail
           release_tag="$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json tagName --jq '.tagName')"
@@ -383,42 +381,9 @@ jobs:
               exit 1
             }
           done
+          echo "Published GitHub Release verified: $TAG contains all official assets."
 
-          DOWNLOAD_PAGE="${SITE_URL%/}/download.html"
-          curl --fail --silent --show-error --location --retry 5 --retry-delay 5 \
-            --retry-all-errors --connect-timeout 20 --max-time 60 \
-            -A "Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 Chrome/140.0 Safari/537.36" \
-            -H "Accept: text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8" \
-            -H "Accept-Language: en-US,en;q=0.9" \
-            "$DOWNLOAD_PAGE" -o /tmp/production-download.html
-          grep -Fq "https://github.com/$GITHUB_REPOSITORY/releases/latest/download/TRINEX.apk" /tmp/production-download.html || {
-            echo "The live download page does not point to the stable official APK URL." >&2
-            exit 1
-          }
-
-          STABLE_APK_URL="https://github.com/$GITHUB_REPOSITORY/releases/latest/download/TRINEX.apk"
-          curl --fail --silent --show-error --location --retry 8 --retry-delay 5 \
-            --retry-all-errors --connect-timeout 20 --max-time 300 \
-            "$STABLE_APK_URL" -o /tmp/TRINEX-latest.apk
-          cmp --silent release-assets/TRINEX.apk /tmp/TRINEX-latest.apk || {
-            echo "The website's stable download URL does not serve the APK from this release." >&2
-            exit 1
-          }
-          echo "Website download verification passed: the live page serves the newly published APK."
-
-      - name: Synchronize backend metadata for the approved release
-        env:
-          EXPECTED_APP_VERSION: ${{ needs.gate.outputs.version }}
-        run: |
-          set -euo pipefail
-          python3 apps/student/tool/sync_version.py
-          python3 ci/sync_release_metadata.py
-          grep -Fxq "APP_VERSION = \"$EXPECTED_APP_VERSION\"" services/api/wrangler.toml || {
-            echo "Backend release metadata does not match the approved app version." >&2
-            exit 1
-          }
-
-      - name: Setup Node.js for production backend deployment
+      - name: Setup Node.js for version-only backend update
         uses: actions/setup-node@v7
         with:
           node-version: '24'
@@ -427,25 +392,84 @@ jobs:
         run: npm install --ignore-scripts --no-audit --no-fund
         working-directory: services/api
 
-      - name: Deploy backend and publish the approved app version
+      - name: Capture existing backend app-version metadata
+        env:
+          API_BASE_URL: ${{ vars.API_BASE_URL || 'https://leo-association-api.www-halaahlalkher7.workers.dev' }}
+        run: |
+          set -euo pipefail
+          BASE="${API_BASE_URL%/}/api/v1"
+          curl --fail --silent --show-error --retry 8 --retry-delay 5 --retry-all-errors \
+            "$BASE/health" -o /tmp/release-api-health-before.json
+          curl --fail --silent --show-error --retry 8 --retry-delay 5 --retry-all-errors \
+            "$BASE/version" -o /tmp/release-api-version-before.json
+          curl --fail --silent --show-error --retry 8 --retry-delay 5 --retry-all-errors \
+            "$BASE/app/update" -o /tmp/release-api-update-before.json
+          python3 - <<'PYCODE'
+          import json
+          health = json.load(open('/tmp/release-api-health-before.json', encoding='utf-8'))
+          version = json.load(open('/tmp/release-api-version-before.json', encoding='utf-8'))
+          update = json.load(open('/tmp/release-api-update-before.json', encoding='utf-8'))
+          if health.get('success') is not True or health.get('data', {}).get('database') != 'ok':
+              raise SystemExit(f"Production API is not healthy before version update: {health}")
+          if version.get('success') is not True or update.get('success') is not True:
+              raise SystemExit('Could not capture the existing production app-version metadata.')
+          print('Captured current API metadata; only APP_VERSION may change in this release step.')
+          PYCODE
+
+      - name: Update only APP_VERSION in production backend
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          GOOGLE_APPS_SCRIPT_DRIVE_URL: ${{ secrets.GOOGLE_APPS_SCRIPT_DRIVE_URL }}
-          GOOGLE_APPS_SCRIPT_GMAIL_URL: ${{ secrets.GOOGLE_APPS_SCRIPT_GMAIL_URL }}
-          GOOGLE_APPS_SCRIPT_DRIVE_TOKEN: ${{ secrets.GOOGLE_APPS_SCRIPT_DRIVE_TOKEN }}
-          GOOGLE_APPS_SCRIPT_GMAIL_TOKEN: ${{ secrets.GOOGLE_APPS_SCRIPT_GMAIL_TOKEN }}
-          FREE_AI_API_KEY: ${{ secrets.FREE_AI_API_KEY }}
-          MISTRAL_API_KEY: ${{ secrets.MISTRAL_API_KEY }}
-          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
-          FREE_AI_BASE_URL: ${{ secrets.FREE_AI_BASE_URL }}
-          EINO_EMBEDDING_API_KEY: ${{ secrets.EINO_EMBEDDING_API_KEY }}
-          STAFF_BOOTSTRAP_TOKEN: ${{ secrets.STAFF_BOOTSTRAP_TOKEN }}
-          CF_ANALYTICS_API_TOKEN: ${{ secrets.CF_ANALYTICS_API_TOKEN }}
-          PRODUCTION_APP_VERSION: ${{ needs.gate.outputs.version }}
-        run: bash ci/deploy_backend.sh
+          EXPECTED_APP_VERSION: ${{ needs.gate.outputs.version }}
+        working-directory: services/api
+        run: |
+          set -euo pipefail
+          : "${CLOUDFLARE_API_TOKEN:?Missing CLOUDFLARE_API_TOKEN}"
+          : "${CLOUDFLARE_ACCOUNT_ID:?Missing CLOUDFLARE_ACCOUNT_ID}"
+          [[ "$EXPECTED_APP_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || {
+            echo "Invalid approved app version: $EXPECTED_APP_VERSION" >&2
+            exit 1
+          }
 
-      - name: Verify production API announces the released version
+          # This helper changes only APP_VERSION in the local Wrangler config.
+          # No migrations, secret writes, URL changes, or release-note changes run here.
+          python3 ../../ci/sync_release_metadata.py
+          grep -Fxq "APP_VERSION = \"$EXPECTED_APP_VERSION\"" wrangler.toml || {
+            echo "Wrangler APP_VERSION does not match the approved release." >&2
+            exit 1
+          }
+
+          export WRANGLER_OUTPUT_FILE_PATH="$RUNNER_TEMP/wrangler-version-upload.ndjson"
+          rm -f "$WRANGLER_OUTPUT_FILE_PATH"
+          npx wrangler versions upload \
+            --keep-vars \
+            --var "APP_VERSION:$EXPECTED_APP_VERSION" \
+            --message "Update only APP_VERSION to $EXPECTED_APP_VERSION"
+
+          VERSION_ID="$(python3 - "$WRANGLER_OUTPUT_FILE_PATH" <<'PYCODE'
+          import json, sys
+          from pathlib import Path
+          path = Path(sys.argv[1])
+          if not path.is_file():
+              raise SystemExit('Wrangler did not produce structured version-upload output.')
+          records = []
+          for line in path.read_text(encoding='utf-8').splitlines():
+              try:
+                  records.append(json.loads(line))
+              except json.JSONDecodeError:
+                  continue
+          matches = [item for item in records if item.get('type') == 'version-upload' and item.get('version_id')]
+          if len(matches) != 1:
+              raise SystemExit(f'Expected exactly one Worker version upload record; found {len(matches)}.')
+          print(matches[0]['version_id'])
+          PYCODE
+          )"
+          test -n "$VERSION_ID"
+          npx wrangler versions deploy "${VERSION_ID}@100%" --yes \
+            --message "Publish APP_VERSION $EXPECTED_APP_VERSION without changing other backend settings"
+          echo "Production Worker version deployed with APP_VERSION=$EXPECTED_APP_VERSION (version $VERSION_ID)."
+
+      - name: Verify production API version and unchanged backend metadata
         env:
           API_BASE_URL: ${{ vars.API_BASE_URL || 'https://leo-association-api.www-halaahlalkher7.workers.dev' }}
           EXPECTED_APP_VERSION: ${{ needs.gate.outputs.version }}
@@ -453,19 +477,37 @@ jobs:
           set -euo pipefail
           BASE="${API_BASE_URL%/}/api/v1"
           curl --fail --silent --show-error --retry 8 --retry-delay 5 --retry-all-errors \
-            "$BASE/health" -o /tmp/release-api-health.json
+            "$BASE/health" -o /tmp/release-api-health-after.json
           curl --fail --silent --show-error --retry 8 --retry-delay 5 --retry-all-errors \
-            "$BASE/version" -o /tmp/release-api-version.json
+            "$BASE/version" -o /tmp/release-api-version-after.json
+          curl --fail --silent --show-error --retry 8 --retry-delay 5 --retry-all-errors \
+            "$BASE/app/update" -o /tmp/release-api-update-after.json
           python3 - <<'PYCODE'
           import json, os
-          health = json.load(open('/tmp/release-api-health.json', encoding='utf-8'))
-          version = json.load(open('/tmp/release-api-version.json', encoding='utf-8'))
+          health = json.load(open('/tmp/release-api-health-after.json', encoding='utf-8'))
+          before_version = json.load(open('/tmp/release-api-version-before.json', encoding='utf-8'))
+          after_version = json.load(open('/tmp/release-api-version-after.json', encoding='utf-8'))
+          before_update = json.load(open('/tmp/release-api-update-before.json', encoding='utf-8'))
+          after_update = json.load(open('/tmp/release-api-update-after.json', encoding='utf-8'))
           expected = os.environ['EXPECTED_APP_VERSION']
-          if health.get('success') is not True or health.get('data', {}).get('database') != 'ok':
-              raise SystemExit(f"Production API health check failed: {health}")
-          actual = version.get('data', {}).get('appVersion')
-          if version.get('success') is not True or actual != expected:
-              raise SystemExit(f"Production API did not announce the released version: expected={expected}, actual={actual}")
-          print(f"Production backend now announces app version {actual}.")
-          PYCODE
 
+          if health.get('success') is not True or health.get('data', {}).get('database') != 'ok':
+              raise SystemExit(f"Production API health check failed after version update: {health}")
+          if health.get('data', {}).get('appVersion') != expected:
+              raise SystemExit(f"Production API health response has the wrong appVersion: expected={expected}, actual={health.get('data', {}).get('appVersion')}")
+          if after_version.get('success') is not True or after_version.get('data', {}).get('appVersion') != expected:
+              raise SystemExit(f"Production API did not announce the released version: expected={expected}, actual={after_version.get('data', {}).get('appVersion')}")
+          if after_update.get('success') is not True or after_update.get('data', {}).get('latestVersion') != expected:
+              raise SystemExit(f"Update manifest did not announce the released version: expected={expected}, actual={after_update.get('data', {}).get('latestVersion')}")
+
+          def without(data, key):
+              value = dict(data.get('data') or {})
+              value.pop(key, None)
+              return value
+
+          if without(before_version, 'appVersion') != without(after_version, 'appVersion'):
+              raise SystemExit('Backend /version metadata changed beyond appVersion.')
+          if without(before_update, 'latestVersion') != without(after_update, 'latestVersion'):
+              raise SystemExit('Backend /app/update metadata changed beyond latestVersion.')
+          print(f"Production API now announces {expected}; all other public version/update metadata stayed unchanged.")
+          PYCODE

@@ -38,7 +38,19 @@ checks["service worker precaches only local root-scoped shell paths"] = (
 checks["service worker provides network-first navigation fallback"] = (
     "request.mode === 'navigate'" in worker and "caches.match('/offline.html')" in worker
 )
-checks["service worker has a versioned shell cache"] = "const CACHE_NAME = 'trinex-public-shell-v1';" in worker
+checks["service worker has a versioned shell cache"] = bool(re.search(r"const CACHE_NAME = 'trinex-public-shell-v\d+';", worker))
+release_page = (PORTAL / "download.html").read_text(encoding="utf-8")
+checks["download page exposes stable official APK and ZIP URLs in static HTML"] = (
+    'name="app-release-apk-url" content="https://github.com/wwwhalaahlalkher7-creator/Union-App/releases/latest/download/TRINEX.apk"' in release_page
+    and 'name="app-release-zip-url" content="https://github.com/wwwhalaahlalkher7-creator/Union-App/releases/latest/download/TRINEX.zip"' in release_page
+    and 'id="downloadButton" href="https://github.com/wwwhalaahlalkher7-creator/Union-App/releases/latest/download/TRINEX.apk"' in release_page
+)
+release_workflow = (ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
+checks["production release bypasses stale download-page caches before verification"] = (
+    'download.html?release-gate=${RELEASE_GATE_TOKEN}' in release_workflow
+    and 'Cache-Control: no-cache, no-store, max-age=0' in release_workflow
+    and 'app-release-apk-url' in release_workflow and '$STABLE_APK_URL' in release_workflow
+)
 checks["icon SVG sprite parses and has symbols"] = (
     icons_svg.tag.endswith("svg") and bool(icons_svg.findall("{http://www.w3.org/2000/svg}symbol"))
 )

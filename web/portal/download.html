@@ -10,6 +10,8 @@
   <title>تحميل التطبيق | رابطة كلية الهندسة والعمارة</title>
   <meta name="description" content="صفحة التحميل الرسمية لتطبيق رابطة كلية الهندسة والعمارة.">
   <link rel="canonical" href="https://ush-eng.great-site.net/download.html">
+  <meta name="app-release-apk-url" content="https://github.com/wwwhalaahlalkher7-creator/Union-App/releases/latest/download/TRINEX.apk">
+  <meta name="app-release-zip-url" content="https://github.com/wwwhalaahlalkher7-creator/Union-App/releases/latest/download/TRINEX.zip">
 
 
 <link rel="stylesheet" href="ui-pro.css?v=6">
@@ -48,10 +50,10 @@
     </div>
 
     <div class="download-actions">
-      <a class="btn download-button" id="downloadButton" href="https://github.com/wwwhalaahlalkher7-creator/Union-App/releases/latest/download/TRINEX.apk" rel="noopener">
+      <a class="btn download-button" id="downloadButton" href="https://github.com/wwwhalaahlalkher7-creator/Union-App/releases/latest/download/TRINEX.apk" rel="noopener noreferrer" referrerpolicy="no-referrer">
         تحميل التطبيق
       </a>
-      <a class="btn-secondary download-button" id="downloadZipButton" href="https://github.com/wwwhalaahlalkher7-creator/Union-App/releases/latest/download/TRINEX.zip" rel="noopener">
+      <a class="btn-secondary download-button" id="downloadZipButton" href="https://github.com/wwwhalaahlalkher7-creator/Union-App/releases/latest/download/TRINEX.zip" rel="noopener noreferrer" referrerpolicy="no-referrer">
         <i class="fas fa-file-zipper" aria-hidden="true"></i>
         تحميل ZIP
       </a>
@@ -102,6 +104,8 @@
   const releaseCard = document.querySelector('.release-card');
   const checkUpdatesButton = document.getElementById('checkUpdatesButton');
   const UPDATE_MANIFEST_API = 'https://leo-association-api.www-halaahlalkher7.workers.dev/api/v1/app/update';
+  const STABLE_APK_URL = document.querySelector('meta[name="app-release-apk-url"]')?.content || '';
+  const STABLE_ZIP_URL = document.querySelector('meta[name="app-release-zip-url"]')?.content || '';
 
   function formatBytes(bytes) {
     if (!Number.isFinite(bytes) || bytes <= 0) return '';
@@ -182,7 +186,7 @@
         setMeta(sizeEl, `حجم التطبيق: ${formatBytes(apk.size)}`);
         setDownloadButton(
           downloadButton,
-          'https://github.com/wwwhalaahlalkher7-creator/Union-App/releases/latest/download/TRINEX.apk'
+          STABLE_APK_URL
         );
       } else {
         setDownloadButton(downloadButton, '');
@@ -191,7 +195,7 @@
       setDownloadButton(
         downloadZipButton,
         zip
-          ? 'https://github.com/wwwhalaahlalkher7-creator/Union-App/releases/latest/download/TRINEX.zip'
+          ? STABLE_ZIP_URL
           : ''
       );
     } catch (error) {
