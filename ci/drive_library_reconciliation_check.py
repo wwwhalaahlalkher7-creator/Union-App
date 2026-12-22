@@ -18,13 +18,13 @@ offline_widget = (ROOT / 'apps/student/lib/shared/widgets/offline_banner.dart').
 
 checks = {
     'stable Drive folder identity': 'drive-subject-${folderId}' in drive and 'materialFolderId' in apps_script,
-    'empty material folders indexed': 'folders: folders' in apps_script and 'for (const folder of (Array.isArray(index.folders)' in drive,
+    'empty material folders indexed': 'folders: folders' in apps_script and 'for (const folder of activeFolders) ensureGroup(folder)' in drive,
     'renamed Drive files reconciled into D1': 'UPDATE materials SET title=?' in drive and "action === 'renameFile'" in apps_script,
     'renamed material folders reconciled into D1': 'UPDATE subjects SET name_ar=?,name_en=?' in drive and "action === 'renameFolder'" in apps_script,
     'Drive folder create route': "path === '/admin/drive/folders'" in index and "action === 'createFolder'" in apps_script,
     'Drive PDF upload route': "path === '/admin/drive/files'" in index and "action === 'uploadPdf'" in apps_script,
     'Drive file and folder deletion': "action === 'deleteFiles'" in apps_script and "action === 'deleteFolders'" in apps_script and 'deleteDriveFoldersViaAppsScript' in admin,
-    'guard against incomplete sync deactivation': 'أُوقفت مزامنة الحذف لحماية البيانات الحالية' in drive,
+    'guard against incomplete sync deactivation': 'أعاد Google Drive فهرساً فارغاً بينما توجد مواد مسجلة' in drive and drive.index('// Phase 2: apply all validated upserts') < drive.index('// Phase 3: destructive reconciliation'),
     'native admin academic UI uses canonical API field names': all(key in academic_ui for key in ('department_id', 'semester_id', 'subject_id', 'day_of_week', 'start_time', 'end_time')),
     'first authenticated login schedules one device-scoped tour': 'await prefs.scheduleFirstAuthenticatedGuidedTour();' in login and 'await prefs.scheduleFirstAuthenticatedGuidedTour();' in register and '_guidedTourCompletedKey' in preferences and 'if (guidedTourCompleted || guidedTourPending) return;' in preferences and 'if (studentNumber.isEmpty) return; // Guests never see the guided tour.' in shell,
     'tutorial is an in-app guided spotlight, not pre-login onboarding': 'GuidedTourOverlay' in shell and 'guidedTourSteps' in tutorial and 'CustomPaint' in tutorial,

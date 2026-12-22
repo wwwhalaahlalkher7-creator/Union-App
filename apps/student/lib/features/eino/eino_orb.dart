@@ -228,14 +228,16 @@ class _EinoOrbState extends State<EinoOrb> with SingleTickerProviderStateMixin {
             return SizedBox(
               width: size,
               height: size,
-              child: CustomPaint(
-                painter: _EinoOrbPainter(
-                  phase: phase,
-                  accent: widget.accent,
-                  sleeping: _sleeping,
-                  boosted: _boosted,
-                  returning: _returning,
-                  glow: glow,
+              child: RepaintBoundary(
+                child: CustomPaint(
+                  painter: _EinoOrbPainter(
+                    phase: phase,
+                    accent: widget.accent,
+                    sleeping: _sleeping,
+                    boosted: _boosted,
+                    returning: _returning,
+                    glow: glow,
+                  ),
                 ),
               ),
             );

@@ -12,10 +12,12 @@ import '../../data/models/student_profile.dart';
 import '../../data/models/schedule_item.dart';
 import '../../data/repositories/schedule_repository.dart';
 import '../../core/di/app_dependencies.dart';
+import '../../core/widgets/home_widget_sync.dart';
 import '../../shared/widgets/app_card.dart';
 import '../../shared/widgets/list_skeleton.dart';
 import '../../shared/widgets/app_state_view.dart';
 import '../../shared/widgets/responsive_content.dart';
+import '../../shared/widgets/lightweight_entry.dart';
 import '../onboarding/guided_tour_overlay.dart';
 
 class HomeScreen extends StatefulWidget {
@@ -48,10 +50,14 @@ class _HomeScreenState extends State<HomeScreen> {
       scheduleFuture,
     ]);
 
+    final schedule = values[2] as ScheduleData;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) unawaited(HomeWidgetSync.updateFromSchedule(context, schedule));
+    });
     return _HomeData(
       values[0] as List<ContentItem>,
       values[1] as StudentProfile,
-      values[2] as ScheduleData,
+      schedule,
     );
   }
 
@@ -97,141 +103,153 @@ class _HomeScreenState extends State<HomeScreen> {
               96,
             ),
             children: [
-              AppCard(
-                padding: const EdgeInsets.all(DesignTokens.space20),
-                borderColor: context.colors.primary.withValues(alpha: .28),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.end,
-                  children: [
-                    Text(
-                      l10n.t('hello', {'name': data.profile.name.split(' ').first}),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: Theme.of(context).textTheme.headlineSmall?.copyWith(
-                        fontWeight: FontWeight.w900,
-                        letterSpacing: -.5,
-                      ),
-                    ),
-                    const SizedBox(height: 7),
-                    Text(
-                      data.profile.departmentName ?? 'TRINEX',
-                      style: TextStyle(
-                        color: context.colors.primary,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                    const SizedBox(height: 16),
-                    Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Expanded(
-                          flex: 2,
-                          child: Align(
-                            alignment: Alignment.bottomCenter,
-                            child: KeyedSubtree(
-                              key: guidedTourScheduleKey,
-                              child: _HomeScheduleCard(
-                              schedule: data.schedule,
-                              onTap: () => context.push('/schedule'),
-                              extraTopHeight: 20,
+              LightweightEntry(
+                order: 0,
+                child: AppCard(
+                  padding: const EdgeInsets.all(DesignTokens.space20),
+                  borderColor: context.colors.primary.withValues(alpha: .28),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      Text(
+                        l10n.t('hello', {'name': data.profile.name.split(' ').first}),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: Theme.of(context).textTheme.headlineSmall?.copyWith(
+                              fontWeight: FontWeight.w900,
+                              letterSpacing: -.5,
                             ),
+                      ),
+                      const SizedBox(height: 7),
+                      Text(
+                        data.profile.departmentName ?? 'TRINEX',
+                        style: TextStyle(
+                          color: context.colors.primary,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      const SizedBox(height: 16),
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Expanded(
+                            flex: 2,
+                            child: Align(
+                              alignment: Alignment.bottomCenter,
+                              child: KeyedSubtree(
+                                key: guidedTourScheduleKey,
+                                child: _HomeScheduleCard(
+                                  schedule: data.schedule,
+                                  onTap: () => context.push('/schedule'),
+                                  extraTopHeight: 20,
+                                ),
+                              ),
                             ),
                           ),
-                        ),
-                        const SizedBox(width: 8),
-                        SizedBox(
-                          width: 92,
-                          child: Container(
-                            constraints: const BoxConstraints(minHeight: 92),
-                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 12),
-                            decoration: BoxDecoration(
-                              color: context.colors.surface,
-                              borderRadius: BorderRadius.circular(DesignTokens.radius16),
-                              border: Border.all(color: context.colors.outline),
-                            ),
-                            child: Column(
-                              mainAxisAlignment: MainAxisAlignment.center,
-                              children: [
-                                Icon(Icons.school_rounded, color: context.colors.tertiary, size: 22),
-                                const SizedBox(height: 6),
-                                Text(
-                                  data.profile.semesterName ?? '—',
-                                  maxLines: 2,
-                                  overflow: TextOverflow.ellipsis,
-                                  textAlign: TextAlign.center,
-                                  style: TextStyle(
-                                    color: context.colors.tertiary,
-                                    fontSize: 11,
-                                    fontWeight: FontWeight.w800,
+                          const SizedBox(width: 8),
+                          SizedBox(
+                            width: 92,
+                            child: Container(
+                              constraints: const BoxConstraints(minHeight: 92),
+                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 12),
+                              decoration: BoxDecoration(
+                                color: context.colors.surface,
+                                borderRadius: BorderRadius.circular(DesignTokens.radius16),
+                                border: Border.all(color: context.colors.outline),
+                              ),
+                              child: Column(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  Icon(Icons.school_rounded, color: context.colors.tertiary, size: 22),
+                                  const SizedBox(height: 6),
+                                  Text(
+                                    data.profile.semesterName ?? '—',
+                                    maxLines: 2,
+                                    overflow: TextOverflow.ellipsis,
+                                    textAlign: TextAlign.center,
+                                    style: TextStyle(
+                                      color: context.colors.tertiary,
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w800,
+                                    ),
                                   ),
-                                ),
-                                const SizedBox(height: 2),
-                                Text(
-                                  l10n.t('semesterShort'),
-                                  style: TextStyle(
-                                    color: context.colors.onSurfaceVariant,
-                                    fontSize: 9.5,
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    l10n.t('semesterShort'),
+                                    style: TextStyle(
+                                      color: context.colors.onSurfaceVariant,
+                                      fontSize: 9.5,
+                                    ),
                                   ),
-                                ),
-                              ],
+                                ],
+                              ),
                             ),
                           ),
-                        ),
-                      ],
-                    ),
-                  ],
+                        ],
+                      ),
+                    ],
+                  ),
                 ),
               ),
               const SizedBox(height: DesignTokens.space24),
-              Text(
-                l10n.t('quickAccess'),
-                textAlign: TextAlign.end,
-                style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                  fontWeight: FontWeight.w900,
+              LightweightEntry(
+                order: 1,
+                child: Text(
+                  l10n.t('quickAccess'),
+                  textAlign: TextAlign.end,
+                  style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                        fontWeight: FontWeight.w900,
+                      ),
                 ),
               ),
               const SizedBox(height: DesignTokens.space12),
-              Row(
-                children: [
-                  Expanded(
-                    child: _Tile(
-                      l10n.t('materials'),
-                      Icons.menu_book_rounded,
-                      context.colors.secondary,
-                      () => context.go('/materials'),
+              LightweightEntry(
+                order: 2,
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: _Tile(
+                        l10n.t('materials'),
+                        Icons.menu_book_rounded,
+                        context.colors.secondary,
+                        () => context.go('/materials'),
+                      ),
                     ),
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: _Tile(
-                      l10n.t('media'),
-                      Icons.newspaper_rounded,
-                      context.colors.primary,
-                      () => context.go('/media'),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: _Tile(
+                        l10n.t('media'),
+                        Icons.newspaper_rounded,
+                        context.colors.primary,
+                        () => context.go('/media'),
+                      ),
                     ),
-                  ),
-                  const SizedBox(width: 8),
-                ],
+                    const SizedBox(width: 8),
+                  ],
+                ),
               ),
               const SizedBox(height: DesignTokens.space16),
               const SizedBox(height: 4),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.end,
-                children: [
-                  Text(
-                    l10n.t('newsLatest'),
-                    style: const TextStyle(
-                      fontSize: 20.5,
-                      fontWeight: FontWeight.w900,
+              LightweightEntry(
+                order: 3,
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.end,
+                  children: [
+                    Text(
+                      l10n.t('newsLatest'),
+                      style: const TextStyle(
+                        fontSize: 20.5,
+                        fontWeight: FontWeight.w900,
+                      ),
                     ),
-                  ),
-                  const SizedBox(width: 8),
-                  Icon(
-                    Icons.article_outlined,
-                    color: context.colors.primary,
-                    size: 20,
-                  ),
-                ],
+                    const SizedBox(width: 8),
+                    Icon(
+                      Icons.article_outlined,
+                      color: context.colors.primary,
+                      size: 20,
+                    ),
+                  ],
+                ),
               ),
               const SizedBox(height: 12),
               if (data.news.isEmpty)
@@ -243,12 +261,15 @@ class _HomeScreenState extends State<HomeScreen> {
                 )
               else
                 for (final item in data.news.take(_HomeScreenState._homeNewsLimit))
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 9),
-                    child: _NewsTile(
-                      item: item,
-                      onTap: () => context.push(
-                        '/media/detail?type=news&id=${Uri.encodeQueryComponent(item.id)}',
+                  LightweightEntry(
+                    order: 4,
+                    child: Padding(
+                      padding: const EdgeInsets.only(bottom: 9),
+                      child: _NewsTile(
+                        item: item,
+                        onTap: () => context.push(
+                          '/media/detail?type=news&id=${Uri.encodeQueryComponent(item.id)}',
+                        ),
                       ),
                     ),
                   ),

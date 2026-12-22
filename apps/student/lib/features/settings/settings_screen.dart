@@ -6,13 +6,13 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../core/app_version.dart';
 import '../../core/localization/app_localizations.dart';
 import '../../core/di/app_dependencies.dart';
+import '../../core/widgets/home_widget_sync.dart';
 import '../../core/update/update_service.dart';
 import '../../core/notifications/push_notification_service.dart';
 import '../../core/theme/design_tokens.dart';
 import '../../core/storage/app_preferences.dart';
 import '../../data/repositories/downloaded_materials_store.dart';
 import 'settings_widgets.dart';
-import '../../shared/widgets/app_sounds.dart';
 import '../../shared/widgets/app_feedback.dart';
 import '../../shared/widgets/responsive_content.dart';
 
@@ -292,6 +292,7 @@ class _SettingsScreenState extends State<SettingsScreen>
         } catch (_) {}
       }
       await storage.clear();
+      if (mounted) await HomeWidgetSync.clear(context);
       final preferences = AppPreferences();
       await preferences.init();
       await preferences.setGuestModeEnabled(false);
@@ -462,8 +463,6 @@ class _SettingsScreenState extends State<SettingsScreen>
                         ],
                       ),
                     ),
-                    const SizedBox(height: 12),
-                    const _UiSoundsTile(),
                     const SizedBox(height: 12),
                     SettingsSection(
                       title: l10n.t('downloadsTitle'),
@@ -637,32 +636,4 @@ class _AccentRipplePainter extends CustomPainter {
   bool shouldRepaint(covariant _AccentRipplePainter oldDelegate) =>
       oldDelegate.center != center ||
       oldDelegate.color != color || oldDelegate.progress != progress;
-}
-
-class _UiSoundsTile extends StatefulWidget {
-  const _UiSoundsTile();
-
-  @override
-  State<_UiSoundsTile> createState() => _UiSoundsTileState();
-}
-
-class _UiSoundsTileState extends State<_UiSoundsTile> {
-  @override
-  Widget build(BuildContext context) {
-    final title = switch (Localizations.localeOf(context).languageCode) {
-      'ar' => 'أصوات الواجهة',
-      'fr' => 'Sons de l’interface',
-      _ => 'Interface sounds',
-    };
-    return SwitchListTile.adaptive(
-      value: AppSounds.enabled,
-      onChanged: (value) {
-        setState(() {
-          AppSounds.setEnabled(value);
-        });
-        if (value) AppSounds.success();
-      },
-      title: Text(title, style: const TextStyle(fontWeight: FontWeight.w800)),
-    );
-  }
 }

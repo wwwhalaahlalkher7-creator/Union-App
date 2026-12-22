@@ -17,7 +17,7 @@
  *   Who has access: Anyone
  */
 
-var CACHE_KEY = 'trINEX_drive_index_v3';
+var CACHE_KEY = 'trINEX_drive_index_v4';
 var CACHE_TTL_SECONDS = 900;
 var ROOT_FOLDER_KEY = 'ROOT_FOLDER_ID';
 var API_TOKEN_KEY = 'API_TOKEN';
@@ -296,6 +296,7 @@ function buildIndex() {
   var sections = [];
   var files = [];
   var folders = [];
+  var semesterCount = 0;
   var sectionIterator = root.getFolders();
 
   while (sectionIterator.hasNext()) {
@@ -310,6 +311,7 @@ function buildIndex() {
     while (semesterIterator.hasNext()) {
       var semesterFolder = semesterIterator.next();
       var semesterFiles = [];
+      semesterCount++;
 
       var materialFolders = semesterFolder.getFolders();
       while (materialFolders.hasNext()) {
@@ -360,6 +362,10 @@ function buildIndex() {
     files: files,
     meta: {
       source: 'trinex-drive-apps-script',
+      complete: true,
+      sectionCount: sections.length,
+      semesterCount: semesterCount,
+      folderCount: folders.length,
       fileCount: files.length
     }
   };

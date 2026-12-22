@@ -307,18 +307,20 @@ class _EinoFaceState extends State<EinoFace> with TickerProviderStateMixin, Widg
             return SizedBox(
               width: widget.size,
               height: widget.size,
-              child: CustomPaint(
-                painter: _EinoOrbPainter(
-                  time: t,
-                  mood: widget.mood,
-                  talking: widget.talking,
-                  accent: widget.accentColor ?? const Color(0xFF4A7BFF),
-                  showAura: widget.showAura,
-                  active: isActive,
-                  sleepLevel: _sleepController.value,
-                  motionBoost: math.max(widget.motionBoost, _wakeMotionBoost)
-                      .clamp(0.0, 1.0)
-                      .toDouble(),
+              child: RepaintBoundary(
+                child: CustomPaint(
+                  painter: _EinoOrbPainter(
+                    time: t,
+                    mood: widget.mood,
+                    talking: widget.talking,
+                    accent: widget.accentColor ?? const Color(0xFF4A7BFF),
+                    showAura: widget.showAura,
+                    active: isActive,
+                    sleepLevel: _sleepController.value,
+                    motionBoost: math.max(widget.motionBoost, _wakeMotionBoost)
+                        .clamp(0.0, 1.0)
+                        .toDouble(),
+                  ),
                 ),
               ),
             );

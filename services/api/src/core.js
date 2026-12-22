@@ -60,6 +60,7 @@ const STRUCTURED_LOG_FIELDS = new Set([
   'requestId', 'component', 'operation', 'syncId', 'errorName', 'errorCode',
   'httpStatus', 'processed', 'delivered', 'retried', 'disabled', 'skipped',
   'foldersSeen', 'filesSeen', 'materialsUpserted', 'materialsDeactivated',
+  'ignoredSections', 'ignoredSemesters', 'ignoredFolders', 'ignoredFiles',
   'durationMs', 'status', 'count', 'reasonCode',
 ]);
 

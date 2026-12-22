@@ -2,7 +2,6 @@ import 'dart:typed_data';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
-import 'app_page.dart';
 import '../features/auth/login_screen.dart';
 import '../features/auth/register_screen.dart';
 import '../features/auth/forgot_password_screen.dart';
@@ -58,13 +57,13 @@ GoRouter buildRouter({
         resolveInitialDestination: resolveInitialDestination,
       ),
     ),
-    GoRoute(path: '/onboarding', pageBuilder: (_, state) => appPage(state, const OnboardingScreen())),
+    GoRoute(path: '/onboarding', builder: (_, _) => const OnboardingScreen()),
     GoRoute(
       path: '/login',
       pageBuilder: (_, state) => CustomTransitionPage<void>(
         key: state.pageKey,
-        transitionDuration: const Duration(milliseconds: 360),
-        reverseTransitionDuration: const Duration(milliseconds: 300),
+        transitionDuration: const Duration(milliseconds: 640),
+        reverseTransitionDuration: const Duration(milliseconds: 480),
         child: const LoginScreen(),
         transitionsBuilder: (context, animation, secondaryAnimation, child) =>
             AuthRouteTransition(animation: animation, child: child),
@@ -74,29 +73,29 @@ GoRouter buildRouter({
       path: '/register',
       pageBuilder: (_, state) => CustomTransitionPage<void>(
         key: state.pageKey,
-        transitionDuration: const Duration(milliseconds: 360),
-        reverseTransitionDuration: const Duration(milliseconds: 300),
+        transitionDuration: const Duration(milliseconds: 640),
+        reverseTransitionDuration: const Duration(milliseconds: 480),
         child: const RegisterScreen(),
         transitionsBuilder: (context, animation, secondaryAnimation, child) =>
             AuthRouteTransition(animation: animation, child: child),
       ),
     ),
-    GoRoute(path: '/forgot-password', pageBuilder: (_, state) => appPage(state, ForgotPasswordScreen(initialStudentNumber: state.uri.queryParameters['studentNumber']))),
+    GoRoute(path: '/forgot-password', builder: (_, state) => ForgotPasswordScreen(initialStudentNumber: state.uri.queryParameters['studentNumber'])),
     ShellRoute(builder: (context, state, child) => TrinexShell(location: state.uri.path, child: child), routes: [
-      GoRoute(path: '/home', pageBuilder: (_, state) => appPage(state, const HomeScreen(), tab: true)),
-      GoRoute(path: '/student', pageBuilder: (_, state) => appPage(state, const StudentScreen(), tab: true)),
-      GoRoute(path: '/schedule', pageBuilder: (_, state) => appPage(state, const ScheduleScreen(), tab: true)),
-      GoRoute(path: '/materials', pageBuilder: (_, state) => appPage(state, MaterialsScreen(
+      GoRoute(path: '/home', builder: (_, _) => const HomeScreen()),
+      GoRoute(path: '/student', builder: (_, _) => const StudentScreen()),
+      GoRoute(path: '/schedule', builder: (_, _) => const ScheduleScreen()),
+      GoRoute(path: '/materials', builder: (_, state) => MaterialsScreen(
         initialSemesterId: state.uri.queryParameters['semesterId'],
         initialSubjectId: state.uri.queryParameters['subjectId'],
         initialExamMode: state.uri.queryParameters['exams'] == '1',
-      ), tab: true)),
-      GoRoute(path: '/materials/subject/:subjectId', pageBuilder: (_, state) => appPage(state, SubjectDetailsScreen(
+      )),
+      GoRoute(path: '/materials/subject/:subjectId', builder: (_, state) => SubjectDetailsScreen(
         subjectId: state.pathParameters['subjectId'] ?? '',
         semesterId: state.uri.queryParameters['semesterId'],
-      ))),
-      GoRoute(path: '/downloads', pageBuilder: (_, state) => appPage(state, const DownloadsScreen())),
-      GoRoute(path: '/feedback', pageBuilder: (_, state) => appPage(state, Builder(builder: (_) {
+      )),
+      GoRoute(path: '/downloads', builder: (_, _) => const DownloadsScreen()),
+      GoRoute(path: '/feedback', builder: (_, state) {
         final extra = state.extra is Map ? state.extra! as Map : const <Object?, Object?>{};
         return FeedbackScreen(
           openedByShake: extra['openedByShake'] == true,
@@ -105,26 +104,26 @@ GoRouter buildRouter({
               ? extra['attachmentBytes'] as Uint8List
               : null,
         );
-      }))),
-      GoRoute(path: '/more', pageBuilder: (_, state) => appPage(state, const MoreScreen(), tab: true)),
-      GoRoute(path: '/media', pageBuilder: (_, state) => appPage(state, Builder(builder: (_) {
+      }),
+      GoRoute(path: '/more', builder: (_, _) => const MoreScreen()),
+      GoRoute(path: '/media', builder: (_, state) {
         final rawTab = int.tryParse(state.uri.queryParameters['tab'] ?? '0') ?? 0;
         final initialTab = rawTab.clamp(0, 2).toInt();
         return MediaScreen(initialTab: initialTab);
-      }), tab: true)),
-      GoRoute(path: '/media/detail', pageBuilder: (_, state) => appPage(state, Builder(builder: (_) {
+      }),
+      GoRoute(path: '/media/detail', builder: (_, state) {
         final type = state.uri.queryParameters['type']?.trim() ?? '';
         final id = state.uri.queryParameters['id']?.trim() ?? '';
         if ((type == 'news' || type == 'achievement' || type == 'activity') && id.isNotEmpty) {
           return ContentDetailScreen(id: id, type: type);
         }
         return const MediaScreen();
-      }))),
+      }),
     ]),
     // Keep the public profile on the root navigator, like general chat.
     // This avoids crossing ShellRoute navigator boundaries when opening a
     // student's profile from chat and preserves the pushed route on screen.
-    GoRoute(path: '/student/profile/:id', pageBuilder: (_, state) => appPage(state, StudentPublicProfileScreen(
+    GoRoute(path: '/student/profile/:id', builder: (_, state) => StudentPublicProfileScreen(
       studentId: state.pathParameters['id'] ?? '',
       name: state.uri.queryParameters['name'] ?? '',
       department: state.uri.queryParameters['department'] ?? '',
@@ -133,14 +132,14 @@ GoRouter buildRouter({
       previewProfile: state.extra is Map
           ? Map<String, dynamic>.from(state.extra as Map)
           : null,
-    ))),
-    GoRoute(path: '/tools', pageBuilder: (_, state) => appPage(state, const ToolsScreen())),
-    GoRoute(path: '/market', pageBuilder: (_, state) => appPage(state, const MarketScreen())),
-    GoRoute(path: '/recent', pageBuilder: (_, state) => appPage(state, const RecentScreen())),
-    GoRoute(path: '/xp', pageBuilder: (_, state) => appPage(state, const StudentAccessGate(child: XpScreen()))),
-    GoRoute(path: '/notifications', pageBuilder: (_, state) => appPage(state, const NotificationsScreen())),
-    GoRoute(path: '/notification-preferences', pageBuilder: (_, state) => appPage(state, const StudentAccessGate(child: NotificationPreferencesScreen()))),
-    GoRoute(path: '/general-chat', pageBuilder: (_, state) => appPage(state, StudentAccessGate(child: GeneralChatScreen(highlightMessageId: state.uri.queryParameters['messageId'])))),
+    )),
+    GoRoute(path: '/tools', builder: (_, _) => const ToolsScreen()),
+    GoRoute(path: '/market', builder: (_, _) => const MarketScreen()),
+    GoRoute(path: '/recent', builder: (_, _) => const RecentScreen()),
+    GoRoute(path: '/xp', builder: (_, _) => const StudentAccessGate(child: XpScreen())),
+    GoRoute(path: '/notifications', builder: (_, _) => const NotificationsScreen()),
+    GoRoute(path: '/notification-preferences', builder: (_, _) => const StudentAccessGate(child: NotificationPreferencesScreen())),
+    GoRoute(path: '/general-chat', builder: (_, state) => StudentAccessGate(child: GeneralChatScreen(highlightMessageId: state.uri.queryParameters['messageId']))),
     GoRoute(
       path: '/eino',
       pageBuilder: (_, state) {
@@ -177,8 +176,8 @@ GoRouter buildRouter({
         );
       },
     ),
-    GoRoute(path: '/edit-profile', pageBuilder: (_, state) => appPage(state, const StudentAccountScreen())),
-    GoRoute(path: '/account-settings', pageBuilder: (_, state) => appPage(state, const StudentAccountScreen())),
-    GoRoute(path: '/settings', pageBuilder: (_, state) => appPage(state, SettingsScreen(currentThemeMode: themeMode(), onThemeModeChanged: onThemeModeChanged, locale: locale(), onLocaleChanged: onLocaleChanged, accentColorId: accentColorId?.call(), onAccentColorChanged: onAccentColorChanged))),
+    GoRoute(path: '/edit-profile', builder: (_, _) => const StudentAccountScreen()),
+    GoRoute(path: '/account-settings', builder: (_, _) => const StudentAccountScreen()),
+    GoRoute(path: '/settings', builder: (_, _) => SettingsScreen(currentThemeMode: themeMode(), onThemeModeChanged: onThemeModeChanged, locale: locale(), onLocaleChanged: onLocaleChanged, accentColorId: accentColorId?.call(), onAccentColorChanged: onAccentColorChanged)),
   ]);
 }

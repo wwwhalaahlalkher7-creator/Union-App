@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="home_schedule_widget_description">المحاضرة القادمة وجدولك الدراسي بنظرة واحدة</string>
+    <string name="widget_header_default">المحاضرة القادمة</string>
+    <string name="widget_initial_title">افتح TRINEX لعرض جدولك</string>
+    <string name="widget_initial_open">فتح الجدول</string>
+</resources>

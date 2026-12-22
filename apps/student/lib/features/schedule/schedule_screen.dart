@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
 
@@ -5,6 +7,7 @@ import '../../core/localization/app_localizations.dart';
 import '../../core/errors/error_message.dart';
 import '../../core/errors/app_error.dart';
 import '../../core/di/app_dependencies.dart';
+import '../../core/widgets/home_widget_sync.dart';
 import '../../core/notifications/push_notification_service.dart';
 import '../../core/theme/design_tokens.dart';
 import '../../data/models/schedule_item.dart';
@@ -60,6 +63,9 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
     } catch (_) {
       // Offline mode or an unavailable notification plugin must not affect the timetable.
     }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) unawaited(HomeWidgetSync.updateFromSchedule(context, data));
+    });
     return data;
   }
 

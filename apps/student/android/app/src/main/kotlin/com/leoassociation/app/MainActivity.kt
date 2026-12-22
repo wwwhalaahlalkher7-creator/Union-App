@@ -16,6 +16,7 @@ class MainActivity : FlutterActivity() {
     private val systemChannel = "app.trinex/system"
     private val einoImageChannel = "app.trinex/eino_image"
     private val privacyChannel = "app.trinex/privacy"
+    private val homeWidgetChannel = "app.trinex/home_widget"
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -23,6 +24,26 @@ class MainActivity : FlutterActivity() {
             .setMethodCallHandler { call, result ->
                 when (call.method) {
                     "getTimeZoneId" -> result.success(java.util.TimeZone.getDefault().id)
+                    else -> result.notImplemented()
+                }
+            }
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, homeWidgetChannel)
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "update" -> {
+                        val values = call.arguments as? Map<*, *>
+                        if (values == null) {
+                            result.error("INVALID_WIDGET_DATA", "Widget snapshot is missing.", null)
+                            return@setMethodCallHandler
+                        }
+                        HomeDashboardWidgetProvider.update(applicationContext, values)
+                        result.success(true)
+                    }
+                    "clear" -> {
+                        val values = call.arguments as? Map<*, *> ?: emptyMap<Any, Any>()
+                        HomeDashboardWidgetProvider.clear(applicationContext, values)
+                        result.success(true)
+                    }
                     else -> result.notImplemented()
                 }
             }

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="home_schedule_widget_description">Your next lecture and timetable at a glance</string>
+    <string name="widget_header_default">Next lecture</string>
+    <string name="widget_initial_title">Open TRINEX to view your schedule</string>
+    <string name="widget_initial_open">Open schedule</string>
+</resources>

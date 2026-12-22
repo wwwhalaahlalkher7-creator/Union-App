@@ -1,4 +1,3 @@
-import '../../shared/widgets/app_sounds.dart';
 import 'dart:async';
 import 'dart:math' as math;
 
@@ -297,7 +296,6 @@ class _GeneralChatScreenState extends State<GeneralChatScreen> with TickerProvid
       if (!mounted || !_animateOutgoingIds.remove(id)) return;
       setState(() {});
     });
-    AppSounds.send();
     _scheduleQueueFlush();
   }
 

@@ -79,7 +79,11 @@ export async function fetchAppsScriptIndex(ctx, forceRefresh = false) {
   try { url = new URL(endpoint); } catch (e) { throw new Error('GOOGLE_APPS_SCRIPT_DRIVE_URL غير صالح.'); }
   url.searchParams.set('action', 'index');
   url.searchParams.set('token', token);
-  if (forceRefresh) url.searchParams.set('nocache', '1');
+  if (forceRefresh) {
+    url.searchParams.set('nocache', '1');
+    // Avoid intermediary HTTP caches as well as Apps Script's own CacheService.
+    url.searchParams.set('_ts', String(Date.now()));
+  }
 
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 25000);
@@ -150,117 +154,293 @@ export async function adminDriveSync(ctx) {
   const a = await adminDriveAuth(ctx); if (a.response) return a.response;
   const syncId = crypto.randomUUID();
   const syncStartedAt = Date.now();
+  const syncMark = new Date(syncStartedAt).toISOString();
   const configuredUrl = String(ctx.env.GOOGLE_APPS_SCRIPT_DRIVE_URL || '').trim();
   if (!configuredUrl) return error('DRIVE_NOT_CONFIGURED', 'رابط Google Apps Script غير مهيأ.', 503, ctx.requestId, ctx.cors);
   await ctx.env.DB.prepare('INSERT INTO drive_sync_runs (id, root_folder_id, status, triggered_by) VALUES (?, ?, ?, ?)')
     .bind(syncId, 'apps-script', 'running', a.session.staff_user_id).run();
 
   try {
-    const index = await fetchAppsScriptIndex(ctx, ctx.url.searchParams.get('nocache') === '1');
-    const departments = await queryAll(ctx.env, 'SELECT * FROM departments WHERE active = 1');
-    const semesters = await queryAll(ctx.env, 'SELECT * FROM semesters WHERE active = 1');
+    // A manual sync must never reconcile against the 15-minute Apps Script cache.
+    // nocache is forced here even when the caller forgets to pass the query flag.
+    const index = await fetchAppsScriptIndex(ctx, true);
+    if (!Array.isArray(index.sections) || !Array.isArray(index.folders) || !Array.isArray(index.files)) {
+      throw new Error('فهرس Drive غير مكتمل: الأقسام والمجلدات والملفات يجب أن تكون قوائم صريحة. لم تُجرَ أي تغييرات.');
+    }
+    // A destructive reconciliation requires an explicit completeness contract.
+    // Older Apps Script deployments without these counters must be redeployed;
+    // silently accepting them would make partial Drive snapshots indistinguishable
+    // from authoritative removals.
+    const countFields = ['sectionCount', 'semesterCount', 'folderCount', 'fileCount'];
+    if (!index.meta || index.meta.complete !== true || countFields.some((field) =>
+      !Number.isInteger(index.meta[field]) || index.meta[field] < 0)) {
+      throw new Error('فهرس Drive لا يثبت اكتماله أو يفتقد أعداد التحقق المطلوبة. حدّث نشر TRINEX Drive ثم أعد المزامنة. لم تُجرَ أي تغييرات.');
+    }
+    const reportedSectionCount = index.meta.sectionCount;
+    const reportedFolderCount = index.meta.folderCount;
+    const reportedSemesterCount = index.meta.semesterCount;
+    const reportedFileCount = index.meta.fileCount;
+    const actualSemesterCount = index.sections.reduce((count, section) => count + (Array.isArray(section?.semesters) ? section.semesters.length : 0), 0);
+    if (reportedSectionCount !== index.sections.length ||
+        reportedFolderCount !== index.folders.length ||
+        reportedSemesterCount !== actualSemesterCount ||
+        reportedFileCount !== index.files.length) {
+      throw new Error('فهرس Drive غير متسق: أعداد الأقسام أو الفصول أو المجلدات أو الملفات لا تطابق البيانات المستلمة. لم تُجرَ أي تغييرات.');
+    }
+
+    const departments = await queryAll(ctx.env, 'SELECT * FROM departments');
+    const semesters = await queryAll(ctx.env, 'SELECT * FROM semesters');
     const depByName = new Map();
-    const semByName = new Map();
     const depByDriveId = new Map();
+    const semNameCandidates = new Map();
     const semByDriveId = new Map();
-    for (const d of departments) for (const n of departmentAliases(d)) depByName.set(normalizeDriveName(n), d);
-    for (const s of semesters) for (const n of [s.name_ar, s.name_en, `semester ${s.number}`, `الفصل ${s.number}`, `سمستر ${s.number}`, `السمستر ${s.number}`]) if (n) semByName.set(normalizeDriveName(n), s);
-    // Reuse prior immutable Drive IDs so renaming a department/semester folder
-    // does not make its descendants look like deletions or unmapped content.
-    const oldDepartmentFolders = await queryAll(ctx.env, "SELECT id,department_id FROM drive_folder_index WHERE folder_type='department' AND active=1");
-    const oldSemesterFolders = await queryAll(ctx.env, "SELECT id,semester_id FROM drive_folder_index WHERE folder_type='semester' AND active=1");
-    for (const row of oldDepartmentFolders) { const id = String(row.id || '').replace(/^apps-script-department-/, ''); const dep = departments.find(x => x.id === row.department_id); if (id && dep) depByDriveId.set(id, dep); }
-    for (const row of oldSemesterFolders) { const id = String(row.id || '').replace(/^apps-script-semester-/, ''); const sem = semesters.find(x => x.id === row.semester_id); if (id && sem) semByDriveId.set(id, sem); }
-
-    let foldersSeen = (Array.isArray(index.sections) ? index.sections.reduce((n, s) => n + 1 + (Array.isArray(s.semesters) ? s.semesters.length : 0), 0) : 0) + (Array.isArray(index.folders) ? index.folders.length : 0);
-    let filesSeen = index.files.length;
-    // Dedicated exam PDFs are managed through /admin/exams and must never leak into study sheets.
-    const studyFiles = index.files.filter(isSupportedStudyPdf);
-    let upserted = 0;
-    let deactivated = 0;
-    const activeDriveIds = [];
-
-    // Keep the folder index coherent with the Apps Script source.
-    for (const section of (Array.isArray(index.sections) ? index.sections : [])) {
-      const dep = depByDriveId.get(String(section.id)) || depByName.get(normalizeDriveName(section.name));
-      if (!dep) continue;
-      depByDriveId.set(String(section.id), dep);
-      const depIndexId = `apps-script-department-${section.id}`;
-      await ctx.env.DB.prepare(`INSERT INTO drive_folder_index (id,parent_id,folder_type,department_id,name,modified_at,active,last_synced_at)
-        VALUES (?,?,?,?,?,?,1,CURRENT_TIMESTAMP)
-        ON CONFLICT(id) DO UPDATE SET parent_id=excluded.parent_id,folder_type=excluded.folder_type,department_id=excluded.department_id,name=excluded.name,modified_at=excluded.modified_at,active=1,last_synced_at=CURRENT_TIMESTAMP`)
-        .bind(depIndexId, 'apps-script-root', 'department', dep.id, section.name, null).run();
-      for (const semester of (Array.isArray(section.semesters) ? section.semesters : [])) {
-        const sem = semByDriveId.get(String(semester.id)) || semByName.get(normalizeDriveName(semester.name)) || semesters.find(s => s.number === semesterNumberFromName(semester.name));
-        if (!sem) continue;
-        semByDriveId.set(String(semester.id), sem);
-        const semIndexId = `apps-script-semester-${semester.id}`;
-        await ctx.env.DB.prepare(`INSERT INTO drive_folder_index (id,parent_id,folder_type,department_id,semester_id,name,modified_at,active,last_synced_at)
-          VALUES (?,?,?,?,?,?,?,1,CURRENT_TIMESTAMP)
-          ON CONFLICT(id) DO UPDATE SET parent_id=excluded.parent_id,folder_type=excluded.folder_type,department_id=excluded.department_id,semester_id=excluded.semester_id,name=excluded.name,modified_at=excluded.modified_at,active=1,last_synced_at=CURRENT_TIMESTAMP`)
-          .bind(semIndexId, depIndexId, 'semester', dep.id, sem.id, semester.name, null).run();
+    const orphanSemesterDriveIds = new Set();
+    for (const d of departments) {
+      for (const n of departmentAliases(d)) {
+        const key = normalizeDriveName(n);
+        const previous = depByName.get(key);
+        // Prefer an active department when legacy inactive records share its alias.
+        if (!previous || (Number(d.active) === 1 && Number(previous.active) !== 1)) depByName.set(key, d);
+      }
+    }
+    for (const sem of semesters) {
+      for (const n of [sem.name_ar, sem.name_en, `semester ${sem.number}`, `الفصل ${sem.number}`, `سمستر ${sem.number}`, `السمستر ${sem.number}`]) {
+        if (!n) continue;
+        const key = normalizeDriveName(n);
+        if (!semNameCandidates.has(key)) semNameCandidates.set(key, []);
+        if (!semNameCandidates.get(key).some(item => item.id === sem.id)) semNameCandidates.get(key).push(sem);
       }
     }
 
-    // Reconcile the complete subject-folder inventory, including empty folders.
-    // Subject identity is based on the immutable Drive folder ID, not its name,
-    // so a rename updates the existing D1 row instead of creating a duplicate.
-    const subjectGroups = new Map();
-    const folderById = new Map((Array.isArray(index.folders) ? index.folders : []).map(folder => [String(folder.id), folder]));
-    const resolveAcademic = (sectionName, semesterName, sectionDriveId, semesterDriveId) => {
-      const dep = depByDriveId.get(String(sectionDriveId || '')) || depByName.get(normalizeDriveName(sectionName));
-      const sem = semByDriveId.get(String(semesterDriveId || '')) || semByName.get(normalizeDriveName(semesterName)) || semesters.find(s => s.number === semesterNumberFromName(semesterName));
-      return dep && sem ? { dep, sem } : null;
+    // Include inactive rows when resolving legacy Drive IDs. This lets us
+    // recognize an old semester folder and remove it from the active index,
+    // instead of treating it as a broken active mapping that blocks the sync.
+    const oldDepartmentFolders = await queryAll(ctx.env, "SELECT id,department_id FROM drive_folder_index WHERE folder_type='department'");
+    const oldSemesterFolders = await queryAll(ctx.env, "SELECT id,semester_id FROM drive_folder_index WHERE folder_type='semester'");
+    for (const row of oldDepartmentFolders) {
+      const id = String(row.id || '').replace(/^apps-script-department-/, '');
+      const dep = departments.find(x => x.id === row.department_id);
+      if (id && dep) depByDriveId.set(id, dep);
+    }
+    for (const row of oldSemesterFolders) {
+      const id = String(row.id || '').replace(/^apps-script-semester-/, '');
+      const sem = semesters.find(x => x.id === row.semester_id);
+      if (id && sem) semByDriveId.set(id, sem);
+      else if (id) orphanSemesterDriveIds.add(id);
+    }
+    const resolveSemester = (driveId, name) => {
+      if (orphanSemesterDriveIds.has(String(driveId || ''))) return null;
+      const byId = semByDriveId.get(String(driveId || ''));
+      if (byId) return byId;
+      const candidates = semNameCandidates.get(normalizeDriveName(name)) || [];
+      // Do not prefer the sole active row when an inactive semester has the
+      // same label. Once an inactive folder mapping is physically deleted,
+      // that shortcut could relabel an old folder as the new active semester.
+      // Ambiguity must be skipped, never guessed.
+      if (candidates.length === 1) return candidates[0];
+      if (candidates.length > 1) return null;
+      const number = semesterNumberFromName(name);
+      if (number == null) return null;
+      const numberCandidates = semesters.filter(item => Number(item.number) === number);
+      return numberCandidates.length === 1 ? numberCandidates[0] : null;
     };
-    const ensureGroup = (folder, fallbackFile = null) => {
-      const academic = resolveAcademic(
-        folder?.sectionName || fallbackFile?.sectionName,
-        folder?.semesterName || fallbackFile?.semesterName,
-        folder?.sectionId || fallbackFile?.sectionId,
-        folder?.semesterId || fallbackFile?.semesterId,
-      );
-      if (!academic) return null;
-      const folderId = String(folder?.id || fallbackFile?.materialFolderId || '').trim();
-      const materialName = String(folder?.name || fallbackFile?.materialName || 'مواد عامة').trim() || 'مواد عامة';
-      const key = folderId ? `${academic.dep.id}::${academic.sem.id}::${folderId}` : `${academic.dep.id}::${academic.sem.id}::root:${normalizeDriveName(materialName)}`;
-      if (!subjectGroups.has(key)) subjectGroups.set(key, { ...academic, materialName, folderId, files: [], folder });
+
+    const activeSectionByDriveId = new Map();
+    const activeSemesterByDriveId = new Map();
+    const activeDepartmentIds = new Set();
+    const activeSemesterIds = new Set();
+    let ignoredSections = 0;
+    let ignoredSemesters = 0;
+    let ignoredFolders = 0;
+    let ignoredFiles = 0;
+
+    const seenSectionIds = new Set();
+    for (const section of index.sections) {
+      const sectionId = String(section?.id || '').trim();
+      const sectionName = String(section?.name || '').trim();
+      if (!sectionId || !sectionName || !Array.isArray(section.semesters)) {
+        throw new Error('فهرس Drive يحتوي على قسم أو قائمة فصول غير صالحة. لم تُجرَ أي تغييرات.');
+      }
+      if (seenSectionIds.has(sectionId)) throw new Error('فهرس Drive يحتوي على معرف قسم مكرر. لم تُجرَ أي تغييرات.');
+      seenSectionIds.add(sectionId);
+
+      const dep = depByDriveId.get(sectionId) || depByName.get(normalizeDriveName(sectionName));
+      // Sections that are disabled or not registered in the academic catalogue
+      // are intentionally omitted from the active Drive index. They must not
+      // prevent syncing valid active departments.
+      if (!dep || Number(dep.active) !== 1) {
+        ignoredSections++;
+        continue;
+      }
+      activeSectionByDriveId.set(sectionId, dep);
+      activeDepartmentIds.add(dep.id);
+
+      for (const semesterFolder of section.semesters) {
+        const driveSemesterId = String(semesterFolder?.id || '').trim();
+        const semesterName = String(semesterFolder?.name || '').trim();
+        if (!driveSemesterId || !semesterName) {
+          throw new Error('فهرس Drive يحتوي على مجلد فصل دراسي بمعرف أو اسم فارغ. لم تُجرَ أي تغييرات.');
+        }
+        const sem = resolveSemester(driveSemesterId, semesterName);
+        // Old, inactive, and not-yet-registered semesters are dropped from
+        // the sync snapshot. Their D1 academic records are left untouched.
+        if (!sem || Number(sem.active) !== 1) {
+          ignoredSemesters++;
+          continue;
+        }
+        const previous = activeSemesterByDriveId.get(driveSemesterId);
+        if (previous && (previous.sem.id !== sem.id || previous.dep.id !== dep.id)) {
+          throw new Error('فهرس Drive يربط مجلد الفصل نفسه بأكثر من قسم. لم تُجرَ أي تغييرات.');
+        }
+        activeSemesterByDriveId.set(driveSemesterId, { sem, dep, name: semesterName, sectionDriveId: sectionId });
+        activeSemesterIds.add(sem.id);
+      }
+    }
+
+    // Build a filtered, validated snapshot before writing anything to D1.
+    // This is the key safety boundary: bad or partial indexes never trigger
+    // partial upserts followed by destructive reconciliation.
+    const activeFolders = [];
+    const folderById = new Map();
+    for (const folder of index.folders) {
+      const id = String(folder?.id || '').trim();
+      const semesterDriveId = String(folder?.semesterId || '').trim();
+      const sectionDriveId = String(folder?.sectionId || '').trim();
+      const semesterContext = activeSemesterByDriveId.get(semesterDriveId);
+      const dep = activeSectionByDriveId.get(sectionDriveId);
+      if (!semesterContext || !dep) {
+        ignoredFolders++;
+        continue;
+      }
+      if (!id || !String(folder?.name || '').trim() ||
+          semesterContext.dep.id !== dep.id ||
+          String(folder.parentId || '') !== semesterDriveId) {
+        throw new Error('فهرس Drive يحتوي على مجلد مادة غير متسق مع القسم أو الفصل الأب. لم تُجرَ أي تغييرات.');
+      }
+      if (folderById.has(id)) throw new Error('فهرس Drive يحتوي على مجلد مادة مكرر. لم تُجرَ أي تغييرات.');
+      folderById.set(id, folder);
+      activeFolders.push(folder);
+    }
+
+    const seenFileIds = new Set();
+    const activeFiles = [];
+    for (const file of index.files) {
+      const id = String(file?.id || '').trim();
+      if (!id || !String(file?.name || '').trim()) {
+        throw new Error('فهرس Drive يحتوي على ملف بمعرف أو اسم فارغ. لم تُجرَ أي تغييرات.');
+      }
+      if (seenFileIds.has(id)) throw new Error('فهرس Drive يحتوي على معرف ملف مكرر. لم تُجرَ أي تغييرات.');
+      seenFileIds.add(id);
+      if (file.size != null && (!Number.isFinite(Number(file.size)) || Number(file.size) < 0)) {
+        throw new Error('فهرس Drive يحتوي على حجم ملف غير صالح. لم تُجرَ أي تغييرات.');
+      }
+      const semesterDriveId = String(file.semesterId || '').trim();
+      const semesterContext = activeSemesterByDriveId.get(semesterDriveId);
+      const dep = activeSectionByDriveId.get(String(file.sectionId || '').trim());
+      if (!semesterContext || !dep) {
+        ignoredFiles++;
+        continue;
+      }
+      if (semesterContext.dep.id !== dep.id) {
+        throw new Error('فهرس Drive يربط ملفاً بقسم وفصل غير متطابقين. لم تُجرَ أي تغييرات.');
+      }
+      if (file.materialFolderId) {
+        const parentFolder = folderById.get(String(file.materialFolderId));
+        // Folder records are validated before files, but a file may refer to
+        // a folder which was omitted from the index. That is a partial index.
+        if (!parentFolder || String(parentFolder.semesterId) !== semesterDriveId || String(parentFolder.sectionId) !== String(file.sectionId)) {
+          throw new Error('فهرس Drive يحتوي على ملف يشير إلى مجلد مادة غير موجود أو غير مطابق. لم تُجرَ أي تغييرات.');
+        }
+      }
+      activeFiles.push(file);
+    }
+
+    // A completely empty response must never be accepted as an authoritative
+    // deletion when D1 already contains live Drive materials.
+    if (index.sections.length === 0 && index.folders.length === 0 && index.files.length === 0) {
+      const existing = await queryOne(ctx.env, "SELECT COUNT(*) AS count FROM materials m JOIN subjects s ON s.id=m.subject_id WHERE m.source='drive' AND m.active=1 AND s.semester_id IN (SELECT id FROM semesters WHERE active=1)");
+      if (Number(existing?.count || 0) > 0) {
+        throw new Error('أعاد Google Drive فهرساً فارغاً بينما توجد مواد مسجلة. أُلغيت المزامنة لحماية المواد الحالية. تحقق من صلاحية مجلد ROOT_FOLDER_ID وحساب Apps Script.');
+      }
+    }
+
+    const studyFiles = activeFiles.filter(isSupportedStudyPdf);
+    const subjectGroups = new Map();
+    const ensureGroup = (folder, file = null) => {
+      const semesterDriveId = String(folder?.semesterId || file?.semesterId || '').trim();
+      const sectionDriveId = String(folder?.sectionId || file?.sectionId || '').trim();
+      const semesterContext = activeSemesterByDriveId.get(semesterDriveId);
+      const dep = activeSectionByDriveId.get(sectionDriveId);
+      if (!semesterContext || !dep || semesterContext.dep.id !== dep.id) return null;
+      const folderId = String(folder?.id || file?.materialFolderId || '').trim();
+      const materialName = String(folder?.name || file?.materialName || 'مواد عامة').trim() || 'مواد عامة';
+      const key = folderId ? `${dep.id}::${semesterContext.sem.id}::${folderId}` : `${dep.id}::${semesterContext.sem.id}::root:${normalizeDriveName(materialName)}`;
+      if (!subjectGroups.has(key)) {
+        subjectGroups.set(key, {
+          dep, sem: semesterContext.sem, materialName, folderId,
+          files: [], folder: folder || null,
+        });
+      }
       return subjectGroups.get(key);
     };
-    let unmappedFolderCount = 0;
-    for (const folder of (Array.isArray(index.folders) ? index.folders : [])) {
-      if (!ensureGroup(folder)) unmappedFolderCount++;
-    }
-    if (unmappedFolderCount > 0) {
-      throw new Error('فهرس Drive غير مكتمل: تعذّر ربط بعض المجلدات بقسم وفصل معروفين؛ أُوقفت مزامنة الحذف لحماية البيانات الحالية.');
-    }
+
+    for (const folder of activeFolders) ensureGroup(folder);
     for (const file of studyFiles) {
       const folder = file.materialFolderId ? folderById.get(String(file.materialFolderId)) : null;
       const group = ensureGroup(folder, file);
-      if (group) group.files.push(file);
+      if (!group) throw new Error('تعذّر ربط ملف دراسي بفصل وقسم نشطين. لم تُجرَ أي تغييرات.');
+      group.files.push(file);
     }
 
     const activeSubjectIds = [];
+    const materialPlans = [];
+    const activeDriveIds = [];
     for (const group of subjectGroups.values()) {
       const folderId = group.folderId;
       const subjectId = folderId
         ? `drive-subject-${folderId}`
         : `drive-subject-root-${group.sem.id}-${group.dep.id}-${normalizeDriveName(group.materialName).replace(/[^a-z0-9\u0600-\u06ff]+/gi, '-').slice(0, 70)}`;
       const subjectCode = folderId ? `DRIVE:FOLDER:${folderId}` : `DRIVE:ROOT:${group.sem.id}:${normalizeDriveName(group.materialName)}`;
-      await ctx.env.DB.prepare(`INSERT INTO subjects (id,semester_id,department_id,code,name_ar,name_en,active,sort_order) VALUES (?,?,?,?,?,?,1,0)
-        ON CONFLICT(id) DO UPDATE SET semester_id=excluded.semester_id,department_id=excluded.department_id,code=excluded.code,name_ar=excluded.name_ar,name_en=excluded.name_en,active=1`)
-        .bind(subjectId, group.sem.id, group.dep.id, subjectCode, group.materialName, group.materialName).run();
       activeSubjectIds.push(subjectId);
-
       if (folderId) {
-        const folderIndexId = `apps-script-subject-${folderId}`;
-        await ctx.env.DB.prepare(`INSERT INTO drive_folder_index (id,parent_id,folder_type,department_id,semester_id,subject_id,name,modified_at,active,last_synced_at)
-          VALUES (?,?,?,?,?,?,?,?,1,CURRENT_TIMESTAMP)
-          ON CONFLICT(id) DO UPDATE SET parent_id=excluded.parent_id,folder_type=excluded.folder_type,department_id=excluded.department_id,semester_id=excluded.semester_id,subject_id=excluded.subject_id,name=excluded.name,modified_at=excluded.modified_at,active=1,last_synced_at=CURRENT_TIMESTAMP`)
-          .bind(folderIndexId, `apps-script-semester-${group.folder?.semesterId || ''}`, 'subject', group.dep.id, group.sem.id, subjectId, group.materialName, group.folder?.modified || null).run();
+        materialPlans.push({ type: 'subject-folder', group, subjectId, subjectCode });
+      } else {
+        materialPlans.push({ type: 'root-subject', group, subjectId, subjectCode });
       }
-
       for (const file of group.files) {
-        activeDriveIds.push(file.id);
+        activeDriveIds.push(String(file.id));
+        materialPlans.push({ type: 'material', group, subjectId, file });
+      }
+    }
+
+    const foldersSeen = activeSectionByDriveId.size + activeSemesterByDriveId.size + activeFolders.length;
+    const filesSeen = activeFiles.length;
+    let upserted = 0;
+    let deactivated = 0;
+
+    // Phase 2: apply all validated upserts. Any failure here stops before the
+    // destructive cleanup phase; a retry is idempotent because IDs are stable.
+    for (const [sectionDriveId, dep] of activeSectionByDriveId) {
+      const section = index.sections.find(item => String(item.id) === sectionDriveId);
+      const depIndexId = `apps-script-department-${sectionDriveId}`;
+      await ctx.env.DB.prepare(`INSERT INTO drive_folder_index (id,parent_id,folder_type,department_id,name,modified_at,active,last_synced_at)
+        VALUES (?,?,?,?,?,?,1,?)
+        ON CONFLICT(id) DO UPDATE SET parent_id=excluded.parent_id,folder_type=excluded.folder_type,department_id=excluded.department_id,name=excluded.name,modified_at=excluded.modified_at,active=1,last_synced_at=excluded.last_synced_at`)
+        .bind(depIndexId, 'apps-script-root', 'department', dep.id, section?.name || dep.name_ar, null, syncMark).run();
+    }
+
+    for (const [driveSemesterId, context] of activeSemesterByDriveId) {
+      const semIndexId = `apps-script-semester-${driveSemesterId}`;
+      const parentSectionId = context.sectionDriveId;
+      await ctx.env.DB.prepare(`INSERT INTO drive_folder_index (id,parent_id,folder_type,department_id,semester_id,name,modified_at,active,last_synced_at)
+        VALUES (?,?,?,?,?,?,?,1,?)
+        ON CONFLICT(id) DO UPDATE SET parent_id=excluded.parent_id,folder_type=excluded.folder_type,department_id=excluded.department_id,semester_id=excluded.semester_id,name=excluded.name,modified_at=excluded.modified_at,active=1,last_synced_at=excluded.last_synced_at`)
+        .bind(semIndexId, `apps-script-department-${parentSectionId || ''}`, 'semester', context.dep.id, context.sem.id, context.name, null, syncMark).run();
+    }
+
+    for (const plan of materialPlans) {
+      if (plan.type === 'material') {
+        const { group, subjectId, file } = plan;
         const materialId = `drive-material-${file.id}`;
         const previous = await queryOne(ctx.env, 'SELECT id, subject_id, drive_modified_at, active FROM materials WHERE id=?', materialId);
         const existingChunks = await queryOne(ctx.env, 'SELECT COUNT(*) AS count FROM eino_material_chunks WHERE material_id=?', materialId);
@@ -274,45 +454,100 @@ export async function adminDriveSync(ctx) {
           drive_web_view_url=excluded.drive_web_view_url,pinned=excluded.pinned,source='drive',last_synced_at=CURRENT_TIMESTAMP`)
           .bind(materialId, subjectId, file.name, file.description || null, file.id, link, 'application/pdf', Number(file.size || 0), file.materialFolderId || file.semesterId, file.modified || null, file.previewLink || link, file.pinned ? 1 : 0).run();
         const needsIndex = !existingChunks || Number(existingChunks.count || 0) === 0 || !previous || previous.subject_id !== subjectId || String(previous.drive_modified_at || '') !== String(file.modified || '');
-        if (needsIndex) {
-          await enqueueEinoMaterialIndex(ctx.env, materialId, file.modified || null);
-        }
+        if (needsIndex) await enqueueEinoMaterialIndex(ctx.env, materialId, file.modified || null);
         upserted++;
+        continue;
+      }
+
+      const { group, subjectId, subjectCode } = plan;
+      const folderId = group.folderId;
+      await ctx.env.DB.prepare(`INSERT INTO subjects (id,semester_id,department_id,code,name_ar,name_en,active,sort_order) VALUES (?,?,?,?,?,?,1,0)
+        ON CONFLICT(id) DO UPDATE SET semester_id=excluded.semester_id,department_id=excluded.department_id,code=excluded.code,name_ar=excluded.name_ar,name_en=excluded.name_en,active=1`)
+        .bind(subjectId, group.sem.id, group.dep.id, subjectCode, group.materialName, group.materialName).run();
+      if (folderId) {
+        const folderIndexId = `apps-script-subject-${folderId}`;
+        const semesterDriveId = String(group.folder?.semesterId || '');
+        await ctx.env.DB.prepare(`INSERT INTO drive_folder_index (id,parent_id,folder_type,department_id,semester_id,subject_id,name,modified_at,active,last_synced_at)
+          VALUES (?,?,?,?,?,?,?,?,1,?)
+          ON CONFLICT(id) DO UPDATE SET parent_id=excluded.parent_id,folder_type=excluded.folder_type,department_id=excluded.department_id,semester_id=excluded.semester_id,subject_id=excluded.subject_id,name=excluded.name,modified_at=excluded.modified_at,active=1,last_synced_at=excluded.last_synced_at`)
+          .bind(folderIndexId, `apps-script-semester-${semesterDriveId}`, 'subject', group.dep.id, group.sem.id, subjectId, group.materialName, group.folder?.modified || null, syncMark).run();
       }
     }
 
-    if (activeDriveIds.length !== studyFiles.length) {
-      throw new Error('فهرس Drive غير مكتمل: تعذّر ربط بعض الملفات بقسم وفصل معروفين؛ أُوقفت مزامنة الحذف لحماية البيانات الحالية.');
-    }
-
-    if (activeSubjectIds.length) {
-      const placeholders = activeSubjectIds.map(() => '?').join(',');
-      await ctx.env.DB.prepare(`UPDATE subjects SET active=0 WHERE code LIKE 'DRIVE:%' AND id NOT IN (${placeholders})`).bind(...activeSubjectIds).run();
-    } else {
-      // Never interpret a valid but empty Drive index as an authoritative wipe.
-      if (index.files.length > 0 || (Array.isArray(index.folders) && index.folders.length > 0)) {
-        await ctx.env.DB.prepare("UPDATE subjects SET active=0 WHERE code LIKE 'DRIVE:%'").run();
+    // Phase 3: destructive reconciliation is scoped strictly to active
+    // semesters actually represented in this complete Drive snapshot.
+    const scopeSemesterIds = [...activeSemesterIds];
+    if (scopeSemesterIds.length) {
+      const scopePlaceholders = scopeSemesterIds.map(() => '?').join(',');
+      const activeSet = new Set(activeDriveIds);
+      const existingRows = await queryAll(ctx.env, `SELECT m.id,m.drive_file_id FROM materials m JOIN subjects s ON s.id=m.subject_id
+        WHERE m.source='drive' AND m.active=1 AND m.drive_file_id IS NOT NULL AND s.semester_id IN (${scopePlaceholders})`, ...scopeSemesterIds);
+      const staleRows = existingRows.filter(row => !activeSet.has(String(row.drive_file_id || '')));
+      // Small transactional batches keep a failed cleanup from leaving a
+      // partially-updated material's Eino chunks or queue state behind.
+      for (let i = 0; i < staleRows.length; i += 20) {
+        const chunk = staleRows.slice(i, i + 20);
+        const statements = [];
+        for (const row of chunk) {
+          statements.push(ctx.env.DB.prepare("UPDATE materials SET active=0, updated_at=CURRENT_TIMESTAMP, last_synced_at=CURRENT_TIMESTAMP WHERE id=? AND source='drive'").bind(row.id));
+          statements.push(ctx.env.DB.prepare('DELETE FROM eino_material_chunks WHERE material_id=?').bind(row.id));
+          statements.push(ctx.env.DB.prepare("UPDATE eino_material_index_queue SET status='cancelled',updated_at=CURRENT_TIMESTAMP,finished_at=CURRENT_TIMESTAMP WHERE material_id=?").bind(row.id));
+        }
+        if (typeof ctx.env.DB.batch === 'function') await ctx.env.DB.batch(statements);
+        else for (const statement of statements) await statement.run();
+        deactivated += chunk.length;
       }
+      const subjectPlaceholders = activeSubjectIds.map(() => '?').join(',');
+      const subjectSql = activeSubjectIds.length
+        ? `UPDATE subjects SET active=0 WHERE code LIKE 'DRIVE:%' AND semester_id IN (${scopePlaceholders}) AND id NOT IN (${subjectPlaceholders})`
+        : `UPDATE subjects SET active=0 WHERE code LIKE 'DRIVE:%' AND semester_id IN (${scopePlaceholders})`;
+      await ctx.env.DB.prepare(subjectSql).bind(...scopeSemesterIds, ...activeSubjectIds).run();
     }
 
-    const activeSet = new Set(activeDriveIds);
-    const rows = await queryAll(ctx.env, "SELECT drive_file_id FROM materials WHERE source='drive' AND active=1 AND drive_file_id IS NOT NULL");
-    for (const row of rows) {
-      if (!activeSet.has(row.drive_file_id)) {
-        await ctx.env.DB.prepare("UPDATE materials SET active=0, updated_at=CURRENT_TIMESTAMP, last_synced_at=CURRENT_TIMESTAMP WHERE drive_file_id=? AND source='drive'")
-          .bind(row.drive_file_id).run();
-        await ctx.env.DB.prepare('DELETE FROM eino_material_chunks WHERE material_id IN (SELECT id FROM materials WHERE drive_file_id=? AND source=\'drive\')').bind(row.drive_file_id).run();
-        await ctx.env.DB.prepare("UPDATE eino_material_index_queue SET status='cancelled',updated_at=CURRENT_TIMESTAMP,finished_at=CURRENT_TIMESTAMP WHERE material_id IN (SELECT id FROM materials WHERE drive_file_id=? AND source='drive')").bind(row.drive_file_id).run();
-        deactivated++;
-      }
+    // Keep active folder rows aligned with the active scope, and physically
+    // remove inactive/removed semester entries from the Drive index. The
+    // semester, subject and material records themselves are not archived or
+    // changed merely because a semester became inactive.
+    const staleConditions = [];
+    const staleBindings = [];
+    if (activeDepartmentIds.size) {
+      const ids = [...activeDepartmentIds];
+      staleConditions.push(`(folder_type='department' AND department_id IN (${ids.map(() => '?').join(',')}))`);
+      staleBindings.push(...ids);
     }
+    if (scopeSemesterIds.length) {
+      staleConditions.push(`semester_id IN (${scopeSemesterIds.map(() => '?').join(',')})`);
+      staleBindings.push(...scopeSemesterIds);
+    }
+    if (staleConditions.length) {
+      await ctx.env.DB.prepare(`UPDATE drive_folder_index SET active=0
+        WHERE last_synced_at < ?
+          AND (${staleConditions.join(' OR ')})`).bind(syncMark, ...staleBindings).run();
+    }
+    await ctx.env.DB.prepare(`DELETE FROM drive_folder_index
+      WHERE semester_id IN (SELECT id FROM semesters WHERE active<>1)
+         OR semester_id NOT IN (SELECT id FROM semesters)
+         OR department_id IN (SELECT id FROM departments WHERE active<>1)
+         OR department_id NOT IN (SELECT id FROM departments)`).run();
 
-    await ctx.env.DB.prepare("UPDATE drive_folder_index SET active=0 WHERE last_synced_at < (SELECT started_at FROM drive_sync_runs WHERE id=?)")
-      .bind(syncId).run();
     await ctx.env.DB.prepare("UPDATE drive_sync_runs SET status='success', finished_at=CURRENT_TIMESTAMP, folders_seen=?, files_seen=?, materials_upserted=?, materials_deactivated=? WHERE id=?")
       .bind(foldersSeen, filesSeen, upserted, deactivated, syncId).run();
     logEvent('info', 'drive_sync_completed', { requestId: ctx.requestId, component: 'drive', operation: 'reconcile', syncId, status: 'success', foldersSeen, filesSeen, materialsUpserted: upserted, materialsDeactivated: deactivated, durationMs: Date.now() - syncStartedAt });
-    return ok(ctx, { syncId, source: 'google-apps-script', generatedAt: index.generatedAt || null, foldersSeen, filesSeen, materialsUpserted: upserted, materialsDeactivated: deactivated });
+    return ok(ctx, {
+      syncId,
+      source: 'google-apps-script',
+      generatedAt: index.generatedAt || null,
+      foldersSeen,
+      filesSeen,
+      materialsUpserted: upserted,
+      materialsDeactivated: deactivated,
+      ignoredSections,
+      ignoredSemesters,
+      ignoredFolders,
+      ignoredFiles,
+      forceRefresh: true,
+      inactiveSemesterIndexEntriesRemoved: true,
+    });
   } catch (e) {
     await ctx.env.DB.prepare("UPDATE drive_sync_runs SET status='failed', finished_at=CURRENT_TIMESTAMP, error_message=? WHERE id=?")
       .bind(String(e?.message || e).slice(0,1000), syncId).run();
@@ -320,7 +555,6 @@ export async function adminDriveSync(ctx) {
     return error('DRIVE_SYNC_FAILED', 'تعذّر مزامنة المواد من Google Drive عبر Apps Script.', 502, ctx.requestId, ctx.cors, e?.message || 'unknown');
   }
 }
-
 
 async function callAppsScriptDriveAction(ctx, action, fields = {}) {
   const endpoint = String(ctx.env.GOOGLE_APPS_SCRIPT_DRIVE_URL || '').trim();

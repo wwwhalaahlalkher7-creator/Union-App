@@ -212,15 +212,20 @@ class _AcademicPageState extends State<AcademicPage> with SingleTickerProviderSt
   Future<void> _syncDrive() async {
     final confirmed = await showDialog<bool>(context: context, builder: (context) => AlertDialog(
       title: const Text('بدء مزامنة الملفات؟'),
-      content: const Text('ستضيف المزامنة الشيتات الموجودة في Drive وغير المسجلة في D1 فقط. لن تعدّل أو تحذف السجلات المسجلة.'),
+      content: const Text('ستجلب المزامنة أحدث فهرس من Google Drive، وتضيف أو تحدّث مواد الفصول النشطة. المواد التي أزيلت من Drive قد تُعطّل داخل الفصول النشطة فقط. الفصول غير النشطة تُستبعد من فهرس Drive دون تعديل سجلاتها الأكاديمية أو موادها.'),
       actions: [TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('إلغاء')), FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('بدء المزامنة'))],
     ));
     if (confirmed != true || !mounted) { return; }
     setState(() => _syncing = true);
     try {
-      await widget.api.post('/admin/drive/sync');
+      final response = await widget.api.post('/admin/drive/sync?nocache=1');
       if (!mounted) { return; }
-      _message('تم إرسال طلب المزامنة بنجاح.');
+      // Admin ApiService already unwraps the Worker `data` envelope.
+      final data = response;
+      final addedOrUpdated = int.tryParse(data['materialsUpserted']?.toString() ?? '') ?? 0;
+      final removed = int.tryParse(data['materialsDeactivated']?.toString() ?? '') ?? 0;
+      final ignoredSemesters = int.tryParse(data['ignoredSemesters']?.toString() ?? '') ?? 0;
+      _message('اكتملت المزامنة: $addedOrUpdated مادة أُضيفت أو حُدّثت، $removed أُزيلت من الفصول النشطة، $ignoredSemesters فصل غير نشط أو غير مسجل استُبعد من الفهرس.');
       await _loadAll();
     } catch (e) {
       if (mounted) { _message('تعذرت المزامنة: $e', error: true); }

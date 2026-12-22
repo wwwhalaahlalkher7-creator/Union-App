@@ -199,7 +199,7 @@ class _MarketplaceExamsPageState extends State<MarketplaceExamsPage> {
   Future<void> _syncDrive() async {
     setState(() => _working = true);
     try {
-      await widget.api.post('/admin/drive/sync');
+      await widget.api.post('/admin/drive/sync?nocache=1');
       _message('تم تنفيذ طلب مزامنة Drive.');
       await _load();
     } catch (error) {
