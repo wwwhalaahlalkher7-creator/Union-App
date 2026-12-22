@@ -27,6 +27,7 @@ class _FakeApi extends ApiService {
   Future<Map<String, dynamic>> post(
     String path, {
     Map<String, dynamic>? body,
+    Duration timeout = const Duration(seconds: 90),
   }) async {
     postCalls.add(MapEntry(path, body));
     return {'success': true};
