@@ -2,6 +2,13 @@ name = "leo-association-api"
 main = "src/index.js"
 compatibility_date = "2026-09-10"
 
+# Persist Worker invocation/custom logs in Cloudflare instead of relying only
+# on the temporary Live/Tail stream. Keep full sampling for operational errors.
+[observability]
+enabled = true
+head_sampling_rate = 1.0
+redact_query_string = true
+
 # Cache only responses explicitly marked public by their Cache-Control header.
 # API JSON responses use no-store; public media is cached before Worker execution.
 [cache]

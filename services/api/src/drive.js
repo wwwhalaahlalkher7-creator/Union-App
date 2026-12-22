@@ -81,27 +81,54 @@ export async function fetchAppsScriptIndex(ctx, forceRefresh = false) {
   url.searchParams.set('token', token);
   if (forceRefresh) {
     url.searchParams.set('nocache', '1');
-    // Avoid intermediary HTTP caches as well as Apps Script's own CacheService.
     url.searchParams.set('_ts', String(Date.now()));
   }
 
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 25000);
-  try {
-    const response = await fetch(url.toString(), {
-      method: 'GET',
-      headers: { accept: 'application/json' },
-      signal: controller.signal,
-    });
-    if (!response.ok) throw new Error(`Apps Script index failed (${response.status}).`);
-    const data = await response.json();
-    if (!data || data.success !== true || !Array.isArray(data.files)) {
-      throw new Error(String(data?.error || 'Apps Script returned an invalid index.'));
+  // DriveApp traversal is I/O-bound and can legitimately take longer than a
+  // normal API call for a large university library. Retry only transport
+  // timeouts; never retry malformed/partial indexes as if they were transient.
+  const timeoutMs = Math.max(25000, Math.min(110000, Number(ctx.env.DRIVE_INDEX_TIMEOUT_MS || 110000)));
+  const maxAttempts = 2;
+  let lastError;
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    const startedAt = Date.now();
+    try {
+      const response = await fetch(url.toString(), {
+        method: 'GET',
+        headers: { accept: 'application/json', 'cache-control': 'no-cache' },
+        signal: controller.signal,
+      });
+      if (!response.ok) throw new Error(`Apps Script index failed (${response.status}).`);
+      const data = await response.json();
+      if (!data || data.success !== true || !Array.isArray(data.files)) {
+        throw new Error(String(data?.error || 'Apps Script returned an invalid index.'));
+      }
+      logEvent('info', 'drive_index_fetch_completed', {
+        requestId: ctx.requestId, component: 'drive', operation: 'index_fetch',
+        attempt, durationMs: Date.now() - startedAt,
+        sections: Array.isArray(data.sections) ? data.sections.length : null,
+        folders: Array.isArray(data.folders) ? data.folders.length : null,
+        files: data.files.length,
+        generatedAt: data.generatedAt || null,
+      });
+      return data;
+    } catch (e) {
+      lastError = e;
+      const timedOut = e?.name === 'AbortError' || /timeout|timed out/i.test(String(e?.message || ''));
+      logEvent('warn', 'drive_index_fetch_attempt_failed', {
+        requestId: ctx.requestId, component: 'drive', operation: 'index_fetch',
+        attempt, maxAttempts, durationMs: Date.now() - startedAt,
+        errorName: e?.name || 'Error', timedOut,
+      });
+      if (!timedOut || attempt === maxAttempts) throw e;
+      await new Promise(resolve => setTimeout(resolve, 1200 * attempt));
+    } finally {
+      clearTimeout(timer);
     }
-    return data;
-  } finally {
-    clearTimeout(timeout);
   }
+  throw lastError || new Error('Apps Script index fetch failed.');
 }
 
 export async function deleteDriveFilesViaAppsScript(ctx, fileIds) {

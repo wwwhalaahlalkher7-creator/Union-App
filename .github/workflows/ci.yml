@@ -458,6 +458,7 @@ jobs:
           python3 ci/eino_provider_check.py
           python3 ci/eino_monitor_check.py
           python3 ci/eino_observability_check.py
+          python3 ci/worker_logs_observability_check.py
           python3 ci/drive_library_reconciliation_check.py
           python3 ci/study_tutorial_trigger_check.py
           python3 ci/eino_orb_motion_check.py

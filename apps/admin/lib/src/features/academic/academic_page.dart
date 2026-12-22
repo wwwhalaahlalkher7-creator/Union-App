@@ -218,7 +218,7 @@ class _AcademicPageState extends State<AcademicPage> with SingleTickerProviderSt
     if (confirmed != true || !mounted) { return; }
     setState(() => _syncing = true);
     try {
-      final response = await widget.api.post('/admin/drive/sync?nocache=1');
+      final response = await widget.api.post('/admin/drive/sync?nocache=1', timeout: const Duration(seconds: 235));
       if (!mounted) { return; }
       // Admin ApiService already unwraps the Worker `data` envelope.
       final data = response;

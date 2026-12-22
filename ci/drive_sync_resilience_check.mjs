@@ -1,0 +1,13 @@
+import fs from 'node:fs';
+import assert from 'node:assert/strict';
+const drive = fs.readFileSync(new URL('../services/api/src/drive.js', import.meta.url), 'utf8');
+const gas = fs.readFileSync(new URL('../services/api/App Script/TRINEX Drive.gs', import.meta.url), 'utf8');
+assert.match(drive, /DRIVE_INDEX_TIMEOUT_MS\s*\|\|\s*110000/, 'Drive index timeout must allow a slow but bounded full scan');
+assert.match(drive, /const maxAttempts = 2/, 'Drive index fetch must retry once');
+assert.match(drive, /timedOut\s*=\s*e\?\.name === 'AbortError'/, 'Only timeout-like failures may be retried');
+assert.match(drive, /drive_index_fetch_attempt_failed/, 'Fetch attempts must be observable');
+assert.match(drive, /drive_index_fetch_completed/, 'Successful index fetch duration and counts must be observable');
+assert.match(gas, /LockService\.getScriptLock\(\)/, 'Apps Script index builds must be serialized');
+assert.match(gas, /lock\.tryLock\(5000\)/, 'Concurrent index attempts must fail fast');
+assert.match(gas, /finally\s*\{\s*lock\.releaseLock\(\);\s*\}/, 'Apps Script lock must always be released');
+console.log('PASS: Drive sync timeout/retry/observability and Apps Script scan lock contracts');

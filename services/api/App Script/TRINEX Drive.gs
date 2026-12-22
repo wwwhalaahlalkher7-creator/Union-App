@@ -215,16 +215,30 @@ function getIndex(forceRefresh) {
     }
   }
 
-  var data = buildIndex();
-
+  // Serialize full Drive traversals. Concurrent admin requests used to start
+  // duplicate DriveApp scans and amplify latency/timeouts. Recheck cache after
+  // obtaining the lock because another execution may have completed the scan.
+  var lock = LockService.getScriptLock();
+  if (!lock.tryLock(5000)) {
+    throw new Error('DRIVE_INDEX_BUSY: فهرسة Google Drive جارية بالفعل. أعد المحاولة بعد قليل.');
+  }
   try {
-    var serialized = JSON.stringify(data);
-    if (serialized.length < 95000) {
-      cache.put(CACHE_KEY, serialized, CACHE_TTL_SECONDS);
+    if (!forceRefresh) {
+      var secondRead = cache.get(CACHE_KEY);
+      if (secondRead) {
+        try { return JSON.parse(secondRead); } catch (e) {}
+      }
     }
-  } catch (e) {}
 
-  return data;
+    var data = buildIndex();
+    try {
+      var serialized = JSON.stringify(data);
+      if (serialized.length < 95000) cache.put(CACHE_KEY, serialized, CACHE_TTL_SECONDS);
+    } catch (e) {}
+    return data;
+  } finally {
+    lock.releaseLock();
+  }
 }
 
 

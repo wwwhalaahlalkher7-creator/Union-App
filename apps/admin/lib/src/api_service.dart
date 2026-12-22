@@ -58,6 +58,7 @@ class ApiService {
     Uri uri, {
     Map<String, String>? headers,
     Map<String, dynamic>? body,
+    Duration timeout = _timeout,
   }) {
     final requestHeaders = <String, String>{
       'Accept': 'application/json',
@@ -67,21 +68,21 @@ class ApiService {
     final encodedBody = body == null ? null : jsonEncode(body);
     switch (method) {
       case 'GET':
-        return _client.get(uri, headers: requestHeaders).timeout(_timeout);
+        return _client.get(uri, headers: requestHeaders).timeout(timeout);
       case 'POST':
         return _client
             .post(uri, headers: requestHeaders, body: encodedBody ?? '{}')
-            .timeout(_timeout);
+            .timeout(timeout);
       case 'PUT':
         return _client
             .put(uri, headers: requestHeaders, body: encodedBody ?? '{}')
-            .timeout(_timeout);
+            .timeout(timeout);
       case 'PATCH':
         return _client
             .patch(uri, headers: requestHeaders, body: encodedBody ?? '{}')
-            .timeout(_timeout);
+            .timeout(timeout);
       case 'DELETE':
-        return _client.delete(uri, headers: requestHeaders).timeout(_timeout);
+        return _client.delete(uri, headers: requestHeaders).timeout(timeout);
       default:
         throw UnsupportedError('Unsupported HTTP method: $method');
     }
@@ -93,6 +94,7 @@ class ApiService {
     Map<String, dynamic>? body,
     bool authenticated = true,
     bool retryAfterRefresh = true,
+    Duration timeout = _timeout,
   }) async {
     var session = authenticated
         ? await sessionStore.readIncludingExpired()
@@ -111,7 +113,7 @@ class ApiService {
       headers['Authorization'] = 'Bearer ${session.accessToken}';
     }
 
-    final response = await _send(method, _uri(path), headers: headers, body: body);
+    final response = await _send(method, _uri(path), headers: headers, body: body, timeout: timeout);
     if (authenticated &&
         response.statusCode == 401 &&
         retryAfterRefresh &&
@@ -122,6 +124,7 @@ class ApiService {
         _uri(path),
         headers: {'Authorization': 'Bearer ${refreshed.accessToken}'},
         body: body,
+        timeout: timeout,
       );
       return _decodeResponse(retry);
     }
@@ -279,8 +282,8 @@ class ApiService {
   }
 
   Future<Map<String, dynamic>> get(String path) => _request('GET', path);
-  Future<Map<String, dynamic>> post(String path, {Map<String, dynamic>? body}) =>
-      _request('POST', path, body: body);
+  Future<Map<String, dynamic>> post(String path, {Map<String, dynamic>? body, Duration timeout = _timeout}) =>
+      _request('POST', path, body: body, timeout: timeout);
   Future<Map<String, dynamic>> put(String path, {Map<String, dynamic>? body}) =>
       _request('PUT', path, body: body);
   Future<Map<String, dynamic>> patch(String path, {Map<String, dynamic>? body}) =>
