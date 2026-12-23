@@ -78,7 +78,7 @@ class _ProfileAvatarCropDialogState extends State<ProfileAvatarCropDialog> {
     final nextScale = (_gestureStartScale * details.scale)
         .clamp(_minimumScale, _maximumScale)
         .toDouble();
-    final center = const Offset(_viewportSize / 2, _viewportSize / 2);
+    const center = Offset(_viewportSize / 2, _viewportSize / 2);
     final startRelative = _gestureStartFocal - center;
     final currentRelative = details.localFocalPoint - center;
     final ratio = nextScale / _gestureStartScale;

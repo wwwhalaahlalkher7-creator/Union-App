@@ -2,15 +2,16 @@ import 'package:material_ui/material_ui.dart';
 import 'package:skeletonizer/skeletonizer.dart';
 
 /// The single shimmer style used by every skeleton in the app.
-ShimmerEffect trinexShimmer(BuildContext context) {
+ShimmerEffect trinexShimmer(BuildContext context, {Duration? duration}) {
   final colors = Theme.of(context).colorScheme;
   final base = colors.surfaceContainerHighest;
   return ShimmerEffect(
     baseColor: base,
     highlightColor: Color.alphaBlend(colors.surface.withValues(alpha: .65), base),
-    duration: Duration(
-      milliseconds: MediaQuery.of(context).disableAnimations ? 2800 : 1400,
-    ),
+    duration: duration ??
+        Duration(
+          milliseconds: MediaQuery.of(context).disableAnimations ? 2800 : 1400,
+        ),
   );
 }
 

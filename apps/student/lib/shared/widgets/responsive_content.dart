@@ -49,16 +49,18 @@ class ShimmerBox extends StatelessWidget {
     required this.width,
     required this.height,
     this.radius = DesignTokens.radius14,
+    this.duration,
     super.key,
   });
 
   final double width;
   final double height;
   final double radius;
+  final Duration? duration;
 
   @override
   Widget build(BuildContext context) => Skeletonizer.zone(
-        effect: trinexShimmer(context),
+        effect: trinexShimmer(context, duration: duration),
         child: Bone(
           width: width,
           height: height,

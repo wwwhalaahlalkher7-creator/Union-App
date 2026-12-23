@@ -24,14 +24,18 @@ class ContentRepository {
 
   static const pageSize = 20;
 
-  /// One page of `news`, `achievements` or `activities`, starting at [offset].
+  static const newsPath = '/api/v1/public/news';
+  static const achievementsPath = '/api/v1/public/achievements';
+  static const activitiesPath = '/api/v1/public/activities';
+
+  /// One page of the feed at [path], starting at [offset].
   Future<List<ContentItem>> page(
-    String feed, {
+    String path, {
     int offset = 0,
     bool forceRefresh = false,
   }) =>
       _list(
-        '/api/v1/public/$feed',
+        path,
         query: {'limit': '$pageSize', 'offset': '$offset'},
         forceRefresh: forceRefresh,
       );

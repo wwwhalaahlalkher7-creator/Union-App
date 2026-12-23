@@ -59,8 +59,12 @@ class _MediaScreenState extends State<MediaScreen> with SingleTickerProviderStat
   }
 
   Future<List<ContentItem>> _fetch(int index, {int offset = 0, bool forceRefresh = false}) {
-    const feeds = ['news', 'achievements', 'activities'];
-    return _repo.page(feeds[index], offset: offset, forceRefresh: forceRefresh);
+    const paths = [
+      ContentRepository.newsPath,
+      ContentRepository.achievementsPath,
+      ContentRepository.activitiesPath,
+    ];
+    return _repo.page(paths[index], offset: offset, forceRefresh: forceRefresh);
   }
 
   Future<void> _loadMore(int index) async {

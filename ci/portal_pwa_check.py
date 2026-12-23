@@ -46,10 +46,11 @@ checks["download page exposes stable official APK and ZIP URLs in static HTML"] 
     and 'id="downloadButton" href="https://github.com/wwwhalaahlalkher7-creator/Union-App/releases/latest/download/TRINEX.apk"' in release_page
 )
 release_workflow = (ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
-checks["production release bypasses stale download-page caches before verification"] = (
-    'download.html?release-gate=${RELEASE_GATE_TOKEN}' in release_workflow
-    and 'Cache-Control: no-cache, no-store, max-age=0' in release_workflow
-    and 'app-release-apk-url' in release_workflow and '$STABLE_APK_URL' in release_workflow
+# The release workflow is deliberately independent of website availability,
+# so it must gate on the published GitHub Release assets instead.
+checks["production release verifies the published GitHub Release assets"] = (
+    "Verify published GitHub Release" in release_workflow
+    and "for asset in TRINEX.apk TRINEX.zip SHA256SUMS.txt" in release_workflow
 )
 checks["icon SVG sprite parses and has symbols"] = (
     icons_svg.tag.endswith("svg") and bool(icons_svg.findall("{http://www.w3.org/2000/svg}symbol"))

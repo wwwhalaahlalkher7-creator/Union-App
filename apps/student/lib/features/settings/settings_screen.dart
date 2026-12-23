@@ -14,7 +14,7 @@ import '../../core/storage/app_preferences.dart';
 import '../../data/repositories/downloaded_materials_store.dart';
 import 'settings_widgets.dart';
 import '../../shared/widgets/app_feedback.dart';
-import '../../shared/widgets/responsive_content.dart';
+import '../../shared/widgets/responsive_content.dart' as responsive;
 
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({
@@ -442,7 +442,7 @@ class _SettingsScreenState extends State<SettingsScreen>
                                 child: Row(
                                   children: [
                                     Expanded(
-                                      child: ShimmerBox(
+                                      child: responsive.ShimmerBox(
                                         width: double.infinity,
                                         height: 56,
                                         radius: 16,
@@ -450,7 +450,7 @@ class _SettingsScreenState extends State<SettingsScreen>
                                       ),
                                     ),
                                     SizedBox(width: 10),
-                                    ShimmerBox(
+                                    responsive.ShimmerBox(
                                       width: 52,
                                       height: 52,
                                       radius: 26,

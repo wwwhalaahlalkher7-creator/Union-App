@@ -5,10 +5,10 @@ import 'package:leo_association/shared/widgets/lightweight_entry.dart';
 void main() {
   testWidgets('reduced-motion preference skips dashboard entrance animation', (tester) async {
     await tester.pumpWidget(
-      MaterialApp(
+      const MaterialApp(
         home: MediaQuery(
-          data: const MediaQueryData(disableAnimations: true),
-          child: const Scaffold(
+          data: MediaQueryData(disableAnimations: true),
+          child: Scaffold(
             body: LightweightEntry(
               order: 4,
               child: Text('Dashboard content'),

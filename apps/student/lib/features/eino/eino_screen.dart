@@ -971,11 +971,12 @@ class _EinoScreenState extends State<EinoScreen> {
                       tooltip: l10n.t('delete'),
                       icon: const Icon(Icons.delete_outline_rounded),
                       onPressed: () async {
+                        final chat = _history[i];
                         final confirmed = await showDialog<bool>(
                           context: context,
                           builder: (dialogContext) => AlertDialog(
                             title: Text(l10n.t('einoDeleteChatTitle')),
-                            content: Text(_history[i].title),
+                            content: Text(chat.title),
                             actions: [
                               TextButton(onPressed: () => Navigator.of(dialogContext).pop(false), child: Text(l10n.t('cancel'))),
                               FilledButton(onPressed: () => Navigator.of(dialogContext).pop(true), child: Text(l10n.t('delete'))),
@@ -984,11 +985,11 @@ class _EinoScreenState extends State<EinoScreen> {
                         );
                         if (confirmed != true || !mounted) return;
                         try {
-                          await _repository.deleteConversation(_history[i].id);
+                          await _repository.deleteConversation(chat.id);
                           if (!mounted) return;
                           setState(() {
-                            if (_conversationId == _history[i].id) { _conversationId = null; _messages.clear(); }
-                            _history.removeAt(i);
+                            if (_conversationId == chat.id) { _conversationId = null; _messages.clear(); }
+                            _history.removeWhere((item) => item.id == chat.id);
                           });
                         } catch (e) {
                           if (mounted) AppFeedback.show(context, message: ErrorMessage.from(context, e, fallbackKey: 'einoGenericError'), type: AppFeedbackType.error);
