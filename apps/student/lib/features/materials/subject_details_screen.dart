@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../shared/widgets/trinex_refresh.dart';
 import '../../core/constants/app_constants.dart';
 import '../../core/di/app_dependencies.dart';
 import '../../core/localization/app_localizations.dart';
@@ -235,7 +236,7 @@ class _SubjectDetailsScreenState extends State<SubjectDetailsScreen> {
               .where((item) => data.materials.any((material) => material.id == item.materialId) ||
                   data.exams.any((exam) => exam.id == item.materialId))
               .toList(growable: false);
-          return RefreshIndicator(
+          return TrinexRefresh(
             onRefresh: _reload,
             child: ListView(
               padding: const EdgeInsetsDirectional.fromSTEB(16, 12, 16, 96),

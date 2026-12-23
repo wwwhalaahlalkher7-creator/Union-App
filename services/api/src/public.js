@@ -135,8 +135,9 @@ export function serializePublicContent(table, row) {
 
 export async function publicList(ctx, table) {
   const limit = clampInt(ctx.url.searchParams.get('limit'), 20);
+  const offset = clampInt(ctx.url.searchParams.get('offset'), 0, 0, 1000000);
   const dateColumn = ['events'].includes(table) ? 'event_at' : table === 'achievements' ? 'achieved_at' : 'publish_at';
-  const order = `${dateColumn} DESC`;
+  const order = `${dateColumn} DESC, ${table}.id DESC`;
   const expiryClause = ['news', 'announcements'].includes(table)
     ? " AND (expires_at IS NULL OR expires_at > CURRENT_TIMESTAMP)"
     : '';
@@ -170,11 +171,11 @@ export async function publicList(ctx, table) {
      WHERE status = 'published'
        AND (${dateColumn} IS NULL OR ${dateColumn} <= CURRENT_TIMESTAMP)
        ${expiryClause}
-     ORDER BY ${order} LIMIT ?`;
+     ORDER BY ${order} LIMIT ? OFFSET ?`;
 
   const params = [type, type];
   if (studentId) params.push(type, studentId);
-  params.push(limit);
+  params.push(limit, offset);
 
   const rows = await queryAll(ctx.env, sql, ...params);
 
@@ -214,7 +215,7 @@ export async function publicList(ctx, table) {
     };
   });
 
-  return ok(ctx, data, { source: 'd1', count: data.length, limit });
+  return ok(ctx, data, { source: 'd1', count: data.length, limit, offset, hasMore: data.length === limit });
 }
 
 export async function publicMaterials(ctx) {

@@ -8,6 +8,7 @@ import 'package:pdfrx/pdfrx.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../shared/widgets/trinex_refresh.dart';
 import '../../core/localization/app_localizations.dart';
 import '../../core/errors/error_message.dart';
 import '../../core/errors/app_error.dart';
@@ -927,7 +928,7 @@ class _MaterialsScreenState extends State<MaterialsScreen> {
 
     return ResponsiveContent(
       padding: EdgeInsets.zero,
-      child: RefreshIndicator(
+      child: TrinexRefresh(
         onRefresh: _reload,
         child: FutureBuilder<List<MaterialItem>>(
         future: _examMode ? (_examFuture ??= AppDependencies.instance.materials.exams(semesterId: _semesterId, subjectId: widget.initialSubjectId)) : _future,

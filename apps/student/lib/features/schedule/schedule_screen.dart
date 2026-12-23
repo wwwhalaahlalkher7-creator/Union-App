@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../shared/widgets/trinex_refresh.dart';
 import '../../core/localization/app_localizations.dart';
 import '../../core/errors/error_message.dart';
 import '../../core/errors/app_error.dart';
@@ -99,7 +100,7 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
-    return RefreshIndicator(
+    return TrinexRefresh(
       onRefresh: _reload,
       child: FutureBuilder<ScheduleData>(
         future: _future,

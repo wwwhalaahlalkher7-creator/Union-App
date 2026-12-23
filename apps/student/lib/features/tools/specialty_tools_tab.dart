@@ -208,7 +208,7 @@ class _SpecialtyToolsTabState extends State<_SpecialtyToolsTab> {
             ('قانون أوم', 'أداة أساسية لدوائر الكهرباء والإلكترونيات.', Icons.bolt_rounded),
           ],
         };
-        return RefreshIndicator(
+        return TrinexRefresh(
           onRefresh: _refreshDepartment,
           child: ListView(
             physics: const AlwaysScrollableScrollPhysics(),

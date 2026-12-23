@@ -22,6 +22,20 @@ class ContentRepository {
   Future<List<ContentItem>> achievements({bool forceRefresh = false}) =>
       _list('/api/v1/public/achievements', forceRefresh: forceRefresh);
 
+  static const pageSize = 20;
+
+  /// One page of `news`, `achievements` or `activities`, starting at [offset].
+  Future<List<ContentItem>> page(
+    String feed, {
+    int offset = 0,
+    bool forceRefresh = false,
+  }) =>
+      _list(
+        '/api/v1/public/$feed',
+        query: {'limit': '$pageSize', 'offset': '$offset'},
+        forceRefresh: forceRefresh,
+      );
+
   Future<ContentItem> detail(String type, String id) async {
     final json = await _client.getJson(
       '/api/v1/public/${_publicRoute(type)}/$id',
@@ -40,9 +54,11 @@ class ContentRepository {
   Future<List<ContentItem>> _list(
     String path, {
     required bool forceRefresh,
+    Map<String, String>? query,
   }) async {
     final json = await _client.getJson(
       path,
+      query: query,
       cacheTtl: const Duration(minutes: 3),
       forceRefresh: forceRefresh,
     );

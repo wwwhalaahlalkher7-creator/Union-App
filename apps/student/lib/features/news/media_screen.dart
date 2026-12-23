@@ -1,11 +1,13 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
+import 'package:skeletonizer/skeletonizer.dart';
+import '../../shared/widgets/trinex_refresh.dart';
 import '../../core/errors/error_message.dart';
 import '../../core/localization/app_localizations.dart';
 import '../../data/models/content_item.dart';
 import '../../data/repositories/content_repository.dart';
 import '../../core/di/app_dependencies.dart';
-import '../../shared/widgets/list_skeleton.dart';
+import '../../shared/widgets/trinex_skeleton.dart';
 import 'media_card.dart';
 
 class MediaScreen extends StatefulWidget {
@@ -30,6 +32,11 @@ class _MediaScreenState extends State<MediaScreen> with SingleTickerProviderStat
   final Set<int> _loadedTabs = <int>{};
   final Set<int> _failedTabs = <int>{};
   final Map<int, String> _errors = <int, String>{};
+  final Map<int, int> _offsets = <int, int>{};
+  final Map<int, int> _generations = <int, int>{};
+  final Set<int> _hasMoreTabs = <int>{};
+  final Set<int> _loadingMoreTabs = <int>{};
+  final Set<int> _moreFailedTabs = <int>{};
 
   @override
   void initState() {
@@ -51,12 +58,54 @@ class _MediaScreenState extends State<MediaScreen> with SingleTickerProviderStat
     _loadTab(_index);
   }
 
-  Future<List<ContentItem>> _fetch(int index, {bool forceRefresh = false}) {
-    return switch (index) {
-      0 => _repo.news(forceRefresh: forceRefresh),
-      1 => _repo.achievements(forceRefresh: forceRefresh),
-      _ => _repo.activities(forceRefresh: forceRefresh),
-    };
+  Future<List<ContentItem>> _fetch(int index, {int offset = 0, bool forceRefresh = false}) {
+    const feeds = ['news', 'achievements', 'activities'];
+    return _repo.page(feeds[index], offset: offset, forceRefresh: forceRefresh);
+  }
+
+  Future<void> _loadMore(int index) async {
+    if (!_hasMoreTabs.contains(index) ||
+        _loadingTabs.contains(index) ||
+        _loadingMoreTabs.contains(index)) {
+      return;
+    }
+    final generation = _generations[index];
+    final offset = _offsets[index] ?? 0;
+    setState(() {
+      _loadingMoreTabs.add(index);
+      _moreFailedTabs.remove(index);
+    });
+    try {
+      final page = await _fetch(index, offset: offset);
+      // A refresh that happened meanwhile makes this page stale.
+      if (!mounted || generation != _generations[index]) return;
+      final current = _items[index] ?? const <ContentItem>[];
+      final seen = {for (final item in current) item.id};
+      final fresh = page.where((item) => seen.add(item.id)).toList();
+      setState(() {
+        _items[index] = [...current, ...fresh];
+        _offsets[index] = offset + page.length;
+        if (page.length < ContentRepository.pageSize || fresh.isEmpty) {
+          _hasMoreTabs.remove(index);
+        }
+      });
+    } catch (_) {
+      if (mounted && generation == _generations[index]) {
+        setState(() => _moreFailedTabs.add(index));
+      }
+    } finally {
+      if (mounted) setState(() => _loadingMoreTabs.remove(index));
+    }
+  }
+
+  bool _onScroll(ScrollNotification notification) {
+    if (notification.depth == 0 &&
+        notification is ScrollUpdateNotification &&
+        notification.metrics.extentAfter < 600 &&
+        !_moreFailedTabs.contains(_index)) {
+      _loadMore(_index);
+    }
+    return false; // The shell still needs this to hide its navigation bar.
   }
 
   Future<void> _loadTab(int index, {bool forceRefresh = false}) async {
@@ -75,6 +124,14 @@ class _MediaScreenState extends State<MediaScreen> with SingleTickerProviderStat
       if (!mounted) return;
       setState(() {
         _items[index] = items;
+        _offsets[index] = items.length;
+        _generations[index] = (_generations[index] ?? 0) + 1;
+        _moreFailedTabs.remove(index);
+        if (items.length < ContentRepository.pageSize) {
+          _hasMoreTabs.remove(index);
+        } else {
+          _hasMoreTabs.add(index);
+        }
         _loadedTabs.add(index);
         _failedTabs.remove(index);
         _errors.remove(index);
@@ -115,9 +172,11 @@ class _MediaScreenState extends State<MediaScreen> with SingleTickerProviderStat
     final failed = _failedTabs.contains(_index);
     final items = _items[_index] ?? const <ContentItem>[];
 
-    return RefreshIndicator(
+    return TrinexRefresh(
       onRefresh: _refresh,
-      child: ListView(
+      child: NotificationListener<ScrollNotification>(
+        onNotification: _onScroll,
+        child: ListView(
         physics: const AlwaysScrollableScrollPhysics(),
         padding: const EdgeInsetsDirectional.fromSTEB(16, 14, 16, 96),
         children: [
@@ -159,43 +218,74 @@ class _MediaScreenState extends State<MediaScreen> with SingleTickerProviderStat
             ),
           ),
           const SizedBox(height: 12),
-          AnimatedSwitcher(
-            duration: const Duration(milliseconds: 220),
-            child: loading && items.isEmpty
-                ? ListSkeleton(key: ValueKey('skeleton-$_index'), count: 3)
-                : failed && items.isEmpty
-                    ? MediaState(
-                        key: ValueKey('error-$_index'),
-                        icon: Icons.cloud_off_outlined,
-                        message: _errors[_index] ?? l10n.t('connectionFailed'),
-                        retry: () => _loadTab(_index, forceRefresh: true),
-                      )
-                    : items.isEmpty
-                        ? MediaState(
-                            key: ValueKey('empty-$_index'),
-                            icon: icons[_index],
-                            message: l10n.t('noData'),
-                            compact: true,
-                          )
-                        : Column(
-                            key: ValueKey('content-$_index'),
-                            children: [
-                              if (loading)
-                                const LinearProgressIndicator(minHeight: 2),
-                              for (final item in items)
-                                Padding(
-                                  padding: const EdgeInsets.only(bottom: 11),
-                                  child: MediaCard(
-                                    item: item,
-                                    type: _type(),
-                                    label: labels[_index],
-                                    onDetails: () => _openDetail(item),
-                                  ),
+          if (items.isEmpty)
+            AnimatedSwitcher(
+              duration: const Duration(milliseconds: 220),
+              child: loading
+                  ? TrinexSkeleton(
+                      key: ValueKey('skeleton-$_index'),
+                      // The real card with placeholder data keeps sizes exact.
+                      child: Column(
+                        children: [
+                          for (var i = 0; i < 2; i++)
+                            Padding(
+                              padding: const EdgeInsets.only(bottom: 11),
+                              child: MediaCard(
+                                item: ContentItem(
+                                  id: 'skeleton-$i',
+                                  title: BoneMock.words(5),
+                                  summary: BoneMock.words(18),
                                 ),
-                            ],
-                          ),
-          ),
+                                type: _type(),
+                                label: labels[_index],
+                                onDetails: () {},
+                              ),
+                            ),
+                        ],
+                      ),
+                    )
+                  : failed
+                      ? MediaState(
+                          key: ValueKey('error-$_index'),
+                          icon: Icons.cloud_off_outlined,
+                          message: _errors[_index] ?? l10n.t('connectionFailed'),
+                          retry: () => _loadTab(_index, forceRefresh: true),
+                        )
+                      : MediaState(
+                          key: ValueKey('empty-$_index'),
+                          icon: icons[_index],
+                          message: l10n.t('noData'),
+                          compact: true,
+                        ),
+            )
+          else ...[
+            if (loading) const LinearProgressIndicator(minHeight: 2),
+            for (final item in items)
+              Padding(
+                key: ValueKey('$_index-${item.id}'),
+                padding: const EdgeInsets.only(bottom: 11),
+                child: MediaCard(
+                  item: item,
+                  type: _type(),
+                  label: labels[_index],
+                  onDetails: () => _openDetail(item),
+                ),
+              ),
+            if (_loadingMoreTabs.contains(_index))
+              const Padding(
+                padding: EdgeInsets.all(16),
+                child: Center(child: CircularProgressIndicator()),
+              )
+            else if (_moreFailedTabs.contains(_index))
+              MediaState(
+                icon: Icons.cloud_off_outlined,
+                message: l10n.t('connectionFailed'),
+                retry: () => _loadMore(_index),
+                compact: true,
+              ),
+          ],
         ],
+        ),
       ),
     );
   }

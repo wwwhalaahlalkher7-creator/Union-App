@@ -45,6 +45,7 @@ class _EinoScreenState extends State<EinoScreen> {
   bool _ready = false;
   bool _sending = false;
   bool _streamHasContent = false;
+  bool _stopRequested = false;
   StreamSubscription<EinoChatStreamEvent>? _chatStreamSubscription;
   Completer<void>? _chatStreamCompleter;
   bool _recording = false;
@@ -298,6 +299,7 @@ class _EinoScreenState extends State<EinoScreen> {
 
   Future<void> _requestAnswer(String prompt) async {
     var streamedText = '';
+    _stopRequested = false;
     var lastStreamScroll = DateTime.fromMillisecondsSinceEpoch(0);
     int? streamedAssistantIndex;
     EinoChatResponse? finalResponse;
@@ -352,6 +354,8 @@ class _EinoScreenState extends State<EinoScreen> {
         await streamCompleted.future;
         _chatStreamSubscription = null;
         _chatStreamCompleter = null;
+        // Stopped by the student: keep the partial answer and end the turn.
+        if (_stopRequested) return;
         if (finalResponse == null) {
           throw const ApiException('لم تكتمل إجابة Eino.', retryable: true);
         }
@@ -411,6 +415,15 @@ class _EinoScreenState extends State<EinoScreen> {
       }
       _scrollToBottom();
     }
+  }
+
+  void _stopStreaming() {
+    final completer = _chatStreamCompleter;
+    if (completer == null || completer.isCompleted) return;
+    _stopRequested = true;
+    final subscription = _chatStreamSubscription;
+    if (subscription != null) unawaited(subscription.cancel());
+    completer.complete();
   }
 
   void _scrollToBottom() {
@@ -958,6 +971,18 @@ class _EinoScreenState extends State<EinoScreen> {
                       tooltip: l10n.t('delete'),
                       icon: const Icon(Icons.delete_outline_rounded),
                       onPressed: () async {
+                        final confirmed = await showDialog<bool>(
+                          context: context,
+                          builder: (dialogContext) => AlertDialog(
+                            title: Text(l10n.t('einoDeleteChatTitle')),
+                            content: Text(_history[i].title),
+                            actions: [
+                              TextButton(onPressed: () => Navigator.of(dialogContext).pop(false), child: Text(l10n.t('cancel'))),
+                              FilledButton(onPressed: () => Navigator.of(dialogContext).pop(true), child: Text(l10n.t('delete'))),
+                            ],
+                          ),
+                        );
+                        if (confirmed != true || !mounted) return;
                         try {
                           await _repository.deleteConversation(_history[i].id);
                           if (!mounted) return;
@@ -1351,12 +1376,16 @@ class _EinoScreenState extends State<EinoScreen> {
                 Padding(
                   padding: const EdgeInsetsDirectional.only(start: 3, bottom: 2),
                   child: IconButton.filled(
-                    tooltip: busy ? 'جاري التفكير' : l10n.t('send'),
-                    onPressed: busy || !hasText ? null : _send,
+                    tooltip: _sending ? l10n.t('einoStop') : l10n.t('send'),
+                    onPressed: _sending
+                        ? _stopStreaming
+                        : (busy || !hasText ? null : _send),
                     style: IconButton.styleFrom(shape: const CircleBorder(), padding: const EdgeInsets.all(12)),
-                    icon: busy
-                        ? const SizedBox(width: 21, height: 21, child: CircularProgressIndicator(strokeWidth: 2.2))
-                        : const Icon(Icons.arrow_upward_rounded, size: 23),
+                    icon: _sending
+                        ? const Icon(Icons.stop_rounded, size: 23)
+                        : busy
+                            ? const SizedBox(width: 21, height: 21, child: CircularProgressIndicator(strokeWidth: 2.2))
+                            : const Icon(Icons.arrow_upward_rounded, size: 23),
                   ),
                 ),
             ],

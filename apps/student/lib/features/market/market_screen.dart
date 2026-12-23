@@ -6,6 +6,7 @@ import '../../core/localization/app_localizations.dart';
 import '../../shared/widgets/app_card.dart';
 import '../../shared/widgets/app_network_image.dart';
 import '../../shared/widgets/app_feedback.dart';
+import '../../shared/widgets/trinex_refresh.dart';
 
 /// Displays only real, published marketplace entries supplied by the API.
 /// The student client never manufactures demo listings or assumes availability.
@@ -100,7 +101,7 @@ class _MarketScreenState extends State<MarketScreen> {
             return categoryMatch && (needle.isEmpty || searchable.contains(needle));
           }).toList(growable: false);
 
-          return RefreshIndicator(
+          return TrinexRefresh(
             onRefresh: () async {
               final future = _load();
               setState(() => _items = future);

@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../shared/widgets/trinex_refresh.dart';
 import '../../core/di/app_dependencies.dart';
 import '../../core/localization/app_localizations.dart';
 import '../../data/repositories/downloaded_materials_store.dart';
@@ -158,7 +159,7 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
     final l10n = AppLocalizations.of(context);
-    return RefreshIndicator(
+    return TrinexRefresh(
       onRefresh: _load,
       child: ListView(
         padding: const EdgeInsets.fromLTRB(14, 18, 14, 30),

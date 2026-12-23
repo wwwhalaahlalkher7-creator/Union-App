@@ -16,6 +16,7 @@ import '../../shared/widgets/app_network_image.dart';
 import '../../shared/widgets/app_feedback.dart';
 import 'profile_avatar_crop_dialog.dart';
 import 'profile_covers.dart';
+import '../../shared/widgets/trinex_refresh.dart';
 
 class StudentScreen extends StatefulWidget {
   const StudentScreen({super.key});
@@ -245,7 +246,7 @@ class _StudentScreenState extends State<StudentScreen> {
       onPopInvokedWithResult: (didPop, result) {
         if (!didPop && _isEditing && !_isSaving) _cancelEditing();
       },
-      child: RefreshIndicator(
+      child: TrinexRefresh(
         onRefresh: _reload,
         child: FutureBuilder<_StudentData?>(
         future: _future,

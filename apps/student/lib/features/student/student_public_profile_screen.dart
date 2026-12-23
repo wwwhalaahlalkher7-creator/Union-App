@@ -10,6 +10,7 @@ import '../../shared/widgets/app_network_image.dart';
 import '../../shared/widgets/app_state_view.dart';
 import '../../shared/widgets/app_feedback.dart';
 import 'profile_covers.dart';
+import '../../shared/widgets/trinex_refresh.dart';
 
 /// Reuses the existing student profile route but presents it as a compact
 /// social-style profile. Private fields are filtered by the API before they
@@ -179,7 +180,7 @@ class _StudentPublicProfileScreenState extends State<StudentPublicProfileScreen>
           final hasPersonalDetails = location.isNotEmpty ||
               (showOwnerDetails && studentNumber.isNotEmpty);
 
-          return RefreshIndicator(
+          return TrinexRefresh(
             onRefresh: _reload,
             child: ListView(
               padding: const EdgeInsetsDirectional.fromSTEB(0, 0, 0, 36),

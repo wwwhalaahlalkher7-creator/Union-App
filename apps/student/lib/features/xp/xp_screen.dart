@@ -1,6 +1,7 @@
 import 'package:lottie/lottie.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../shared/widgets/trinex_refresh.dart';
 import '../../core/localization/app_localizations.dart';
 import '../../core/errors/error_message.dart';
 import '../../core/errors/app_error.dart';
@@ -118,7 +119,7 @@ class _XpScreenState extends State<XpScreen> {
               .clamp(0.0, 1.0)
               .toDouble();
 
-      body = RefreshIndicator(
+      body = TrinexRefresh(
         onRefresh: _load,
         child: ListView(
           physics: const AlwaysScrollableScrollPhysics(),

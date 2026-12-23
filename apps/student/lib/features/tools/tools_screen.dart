@@ -4,6 +4,7 @@ import '../../core/localization/app_localizations.dart';
 import '../../shared/widgets/app_card.dart';
 import '../../shared/utils/engineering_calculations.dart';
 import '../../core/di/app_dependencies.dart';
+import '../../shared/widgets/trinex_refresh.dart';
 
 part 'unit_converter_tab.dart';
 part 'resistor_calculator_tab.dart';

@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../shared/widgets/trinex_refresh.dart';
 import '../../core/constants/app_constants.dart';
 import '../../core/di/app_dependencies.dart';
 import '../../core/errors/error_message.dart';
@@ -135,7 +136,7 @@ class _RecentScreenState extends State<RecentScreen> {
             return bd.compareTo(ad);
           });
           if (items.isEmpty) {
-            return RefreshIndicator(
+            return TrinexRefresh(
               onRefresh: _refresh,
               child: ListView(
                 physics: const AlwaysScrollableScrollPhysics(),
@@ -149,7 +150,7 @@ class _RecentScreenState extends State<RecentScreen> {
               ),
             );
           }
-          return RefreshIndicator(
+          return TrinexRefresh(
             onRefresh: _refresh,
             child: ListView.separated(
               physics: const AlwaysScrollableScrollPhysics(),

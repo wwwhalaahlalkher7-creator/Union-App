@@ -1,41 +1,116 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:skeletonizer/skeletonizer.dart';
 
 import '../../core/theme/design_tokens.dart';
 import 'responsive_content.dart';
 import 'app_card.dart';
+import 'trinex_skeleton.dart';
 
+/// Rows shaped like the app's notification and activity cards.
 class ListSkeleton extends StatelessWidget {
   const ListSkeleton({super.key, this.count = 4});
 
   final int count;
 
   @override
-  Widget build(BuildContext context) {
-    return ResponsiveContent(
-      padding: const EdgeInsetsDirectional.fromSTEB(
-        DesignTokens.space16,
-        DesignTokens.space12,
-        DesignTokens.space16,
-        DesignTokens.space32,
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          const ShimmerBox(width: double.infinity, height: 50),
-          const SizedBox(height: DesignTokens.space16),
-          for (var i = 0; i < count; i++) ...[
-            const ShimmerBox(
-              width: double.infinity,
-              height: 96,
-              radius: DesignTokens.radius16,
-            ),
-            if (i != count - 1)
+  Widget build(BuildContext context) => SingleChildScrollView(
+        physics: const NeverScrollableScrollPhysics(),
+        padding: const EdgeInsets.all(DesignTokens.space16),
+        child: TrinexSkeleton(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              for (var i = 0; i < count; i++) ...[
+                AppCard(
+                  padding: const EdgeInsets.all(13.8),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Bone.square(size: 44),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(BoneMock.words(3)),
+                            const SizedBox(height: 6),
+                            Text(BoneMock.words(9), maxLines: 2),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 10),
+              ],
+            ],
+          ),
+        ),
+      );
+}
+
+/// Mirrors the home screen: greeting card, quick access tiles and news rows.
+class HomeSkeleton extends StatelessWidget {
+  const HomeSkeleton({super.key});
+
+  @override
+  Widget build(BuildContext context) => SingleChildScrollView(
+        physics: const NeverScrollableScrollPhysics(),
+        padding: const EdgeInsets.all(DesignTokens.space16),
+        child: TrinexSkeleton(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              AppCard(
+                padding: const EdgeInsets.all(DesignTokens.space20),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    Text(BoneMock.words(2), style: Theme.of(context).textTheme.headlineSmall),
+                    const SizedBox(height: 7),
+                    Text(BoneMock.words(3)),
+                    const SizedBox(height: 16),
+                    const Row(
+                      children: [
+                        Expanded(child: Bone(height: 112)),
+                        SizedBox(width: 8),
+                        Bone(width: 92, height: 92),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: DesignTokens.space24),
+              Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: Text(BoneMock.words(2), style: Theme.of(context).textTheme.titleLarge),
+              ),
               const SizedBox(height: DesignTokens.space12),
-          ],
-        ],
-      ),
-    );
-  }
+              const Row(
+                children: [
+                  Expanded(child: Bone(height: 92)),
+                  SizedBox(width: 8),
+                  Expanded(child: Bone(height: 92)),
+                ],
+              ),
+              const SizedBox(height: DesignTokens.space24),
+              for (var i = 0; i < 3; i++) ...[
+                AppCard(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(BoneMock.words(5)),
+                      const SizedBox(height: 6),
+                      Text(BoneMock.words(8), maxLines: 1),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 9),
+              ],
+            ],
+          ),
+        ),
+      );
 }
 
 /// Skeleton shaped like a downloadable course material row.

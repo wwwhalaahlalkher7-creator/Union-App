@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../shared/widgets/trinex_refresh.dart';
 import '../../core/localization/app_localizations.dart';
 import '../../core/errors/error_message.dart';
 import '../../core/errors/app_error.dart';
@@ -67,7 +68,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
     return ResponsiveContent(
       padding: EdgeInsets.zero,
-      child: RefreshIndicator(
+      child: TrinexRefresh(
         onRefresh: () async {
           final future = _load();
           setState(() => _future = future);
@@ -77,7 +78,7 @@ class _HomeScreenState extends State<HomeScreen> {
         future: _future,
         builder: (context, snapshot) {
           if (snapshot.connectionState == ConnectionState.waiting) {
-            return const ListSkeleton(count: 4);
+            return const HomeSkeleton();
           }
 
           if (snapshot.hasError) {

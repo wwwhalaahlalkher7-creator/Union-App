@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../shared/widgets/trinex_refresh.dart';
 import '../../core/di/app_dependencies.dart';
 import '../../core/localization/app_localizations.dart';
 import '../../data/models/student_profile.dart';
@@ -665,7 +666,7 @@ class _GeneralChatScreenState extends State<GeneralChatScreen> with TickerProvid
         Text(l10n.t('chatEmptySubtitle'), style: TextStyle(color: scheme.onSurfaceVariant), textAlign: TextAlign.center),
       ])));
     }
-    return RefreshIndicator(
+    return TrinexRefresh(
       onRefresh: () => _refreshMessages(),
       child: ListView(
         controller: _scrollController,
