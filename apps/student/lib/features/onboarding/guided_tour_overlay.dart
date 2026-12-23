@@ -51,12 +51,14 @@ class GuidedTourOverlay extends StatefulWidget {
     required this.stepIndex,
     required this.onTargetTap,
     required this.onSkip,
+    this.onBack,
     super.key,
   });
 
   final int stepIndex;
   final VoidCallback onTargetTap;
   final VoidCallback onSkip;
+  final VoidCallback? onBack;
 
   @override
   State<GuidedTourOverlay> createState() => _GuidedTourOverlayState();
@@ -83,9 +85,21 @@ class _GuidedTourOverlayState extends State<GuidedTourOverlay> {
     WidgetsBinding.instance.addPostFrameCallback((_) => _measureTarget());
   }
 
-  void _measureTarget() {
+  Future<void> _measureTarget() async {
     if (!mounted) return;
-    final key = guidedTourSteps[widget.stepIndex].targetKey;
+    final stepIndex = widget.stepIndex;
+    final key = guidedTourSteps[stepIndex].targetKey;
+    final scrollContext = key.currentContext;
+    if (scrollContext != null && Scrollable.maybeOf(scrollContext) != null) {
+      // Bring off-screen cards into view before placing the spotlight.
+      await Scrollable.ensureVisible(
+        scrollContext,
+        alignment: .5,
+        duration: const Duration(milliseconds: 250),
+        curve: Curves.easeOutCubic,
+      );
+      if (!mounted || stepIndex != widget.stepIndex) return;
+    }
     final targetContext = key.currentContext;
     final overlayObject = context.findRenderObject();
     final targetObject = targetContext?.findRenderObject();
@@ -203,13 +217,22 @@ class _GuidedTourOverlayState extends State<GuidedTourOverlay> {
                       ],
                     ),
                     const SizedBox(height: 12),
-                    Align(
-                      alignment: AlignmentDirectional.centerEnd,
-                      child: TextButton.icon(
-                        onPressed: widget.onSkip,
-                        icon: const Icon(Icons.close_rounded, size: 18),
-                        label: Text(l10n.t('guidedTourSkip')),
-                      ),
+                    Wrap(
+                      alignment: WrapAlignment.spaceBetween,
+                      children: [
+                        if (widget.stepIndex > 0 && widget.onBack != null)
+                          TextButton(
+                            onPressed: widget.onBack,
+                            child: Text(l10n.t('guidedTourBack')),
+                          )
+                        else
+                          const SizedBox.shrink(),
+                        TextButton.icon(
+                          onPressed: widget.onSkip,
+                          icon: const Icon(Icons.close_rounded, size: 18),
+                          label: Text(l10n.t('guidedTourSkip')),
+                        ),
+                      ],
                     ),
                   ],
                 ),

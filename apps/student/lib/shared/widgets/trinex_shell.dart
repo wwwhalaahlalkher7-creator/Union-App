@@ -409,6 +409,20 @@ class _TrinexShellState extends State<TrinexShell>
     }
   }
 
+  void _onGuidedTourBack() {
+    final step = _guidedTourStep;
+    if (_guidedTourActionRunning || step == null || step == 0 || !mounted) return;
+    final previous = step - 1;
+    // Return to the page on which the previous step was originally shown.
+    context.go(switch (previous) {
+      0 || 1 || 2 => '/home',
+      3 => '/materials',
+      4 => '/media',
+      _ => '/more',
+    });
+    setState(() => _guidedTourStep = previous);
+  }
+
   Future<void> _skipGuidedTour() async {
     if (!mounted) return;
     final l10n = AppLocalizations.of(context);
@@ -722,6 +736,7 @@ class _TrinexShellState extends State<TrinexShell>
                 stepIndex: _guidedTourStep!,
                 onTargetTap: _onGuidedTourTargetTap,
                 onSkip: _skipGuidedTour,
+                onBack: _onGuidedTourBack,
               ),
             ),
         ],
