@@ -36,3 +36,24 @@ test('OCR router selects Free Image to Text as the fallback when Free.ai is abse
     assert.equal(result.text, 'Fallback OCR result');
   } finally { globalThis.fetch = originalFetch; }
 });
+
+test('OCR router falls back to Free Image to Text when Free.ai rejects a PDF with 422', async () => {
+  const originalFetch = globalThis.fetch;
+  const calls = [];
+  globalThis.fetch = async (input, init = {}) => {
+    calls.push(String(input));
+    if (String(input).includes('/v1/ocr/')) return new Response('unsupported PDF payload', { status: 422 });
+    return new Response(JSON.stringify({ text: 'Recovered OCR text', characters: 18, ms: 90 }), { status: 200 });
+  };
+  try {
+    const result = await routeOcr({
+      FREE_AI_BASE_URL: 'https://free.example.test', FREE_AI_API_KEY: 'free-key',
+      FREE_IMAGE_TO_TEXT_API_KEY: 'fallback-key',
+    }, { file: new Uint8Array([37, 80, 68, 70]).buffer, filename: 'scan.pdf', contentType: 'application/pdf', dataClassification: 'internal' });
+    assert.equal(result.provider, 'free-image-to-text');
+    assert.equal(result.text, 'Recovered OCR text');
+    assert.equal(calls.length, 2);
+    assert.match(calls[0], /free\.example\.test\/v1\/ocr\//);
+    assert.equal(calls[1], 'https://freeimagetotext.com/api/v1/ocr');
+  } finally { globalThis.fetch = originalFetch; }
+});

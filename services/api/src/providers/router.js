@@ -56,7 +56,13 @@ function backoffMs(attempt, error) {
 }
 
 function retryable(error) { return RETRYABLE.has(Number(error?.status || 0)) || error?.name === 'AbortError'; }
-function failoverEligible(error) { return error?.code === 'PROVIDER_BUDGET_EXHAUSTED' || FAILOVER_STATUSES.has(Number(error?.status || 0)) || error?.name === 'AbortError'; }
+function failoverEligible(error, capability) {
+  const status = Number(error?.status || 0);
+  // OCR content/format rejections are provider-specific: another OCR engine may
+  // support the same document even when the first engine returns 415/422.
+  const ocrFormatRejection = capability === EINO_CAPABILITIES.OCR && [415, 422].includes(status);
+  return error?.code === 'PROVIDER_BUDGET_EXHAUSTED' || FAILOVER_STATUSES.has(status) || ocrFormatRejection || error?.name === 'AbortError';
+}
 
 function providerBudgetLimit(env, provider) {
   const key = `EINO_PROVIDER_${String(provider).toUpperCase().replace(/[^A-Z0-9]/g, '_')}_DAILY_REQUEST_LIMIT`;
@@ -148,7 +154,7 @@ async function routeCapability(env, capability, requestedModel, operationFactory
     } catch (error) {
       last = error;
       if (error?.code === 'CIRCUIT_OPEN' || error?.code === 'PROVIDER_BUDGET_EXHAUSTED') { skipped += 1; continue; }
-      if (!failoverEligible(error)) break;
+      if (!failoverEligible(error, capability)) break;
     }
   }
   throw last || new Error(`All ${label} providers failed`);
@@ -240,7 +246,7 @@ export async function routeTextStream(env, args) {
       }
     }
     if (last?.code === 'PROVIDER_BUDGET_EXHAUSTED') { skipped += 1; continue; }
-    if (last && !failoverEligible(last)) break;
+    if (last && !failoverEligible(last, EINO_CAPABILITIES.TEXT)) break;
     if (last?.code !== 'PROVIDER_BUDGET_STORAGE_UNAVAILABLE') recordFailure(route);
   }
   throw last || Object.assign(new Error('All text streaming providers are unavailable'), { status: 503 });

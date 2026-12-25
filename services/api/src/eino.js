@@ -200,7 +200,7 @@ function einoProviderErrorResponse(ctx, e, actorType, startedAt, requestedModel)
   if (e?.name === 'AbortError') return error('EINO_TIMEOUT', 'استغرق Eino وقتًا أطول من المتوقع. أعد المحاولة.', 504, ctx.requestId, ctx.cors);
   if (status === 401 || status === 403) return error('EINO_PROVIDER_AUTH', 'تعذر التحقق من اتصال Eino حاليًا. حاول لاحقًا.', 502, ctx.requestId, ctx.cors);
   if (status === 402 || status === 429) return error('EINO_PROVIDER_LIMITED', 'مزود Eino غير متاح للاستخدام حاليًا. انتظر قليلًا ثم أعد المحاولة.', 503, ctx.requestId, ctx.cors);
-  console.error(`[${ctx.requestId}] Eino provider routing error`, e);
+  console.error(`[${ctx.requestId}] Eino provider routing error`, { provider: e?.provider || null, model: e?.model || requestedModel || null, status, code: e?.code || null, name: e?.name || 'Error', message: String(e?.message || 'Unknown provider error').slice(0, 600), body: typeof e?.body === 'string' ? e.body.slice(0, 600) : undefined });
   return error('EINO_PROVIDER_ERROR', 'مزود Eino غير متاح حاليًا. أعد المحاولة بعد قليل.', 502, ctx.requestId, ctx.cors);
 }
 
@@ -445,7 +445,7 @@ export async function eino(ctx) {
     await recordEinoTelemetry(ctx,e?.name==='AbortError'?'timeout':'provider_error',actorType,Date.now()-startedAt,{ capability: 'text', provider: e?.provider || e?.route?.provider, model: e?.model || requestedModel });
     if(e?.name==='AbortError') return error('EINO_TIMEOUT','استغرق Eino وقتًا أطول من المتوقع. أعد المحاولة.',504,ctx.requestId,ctx.cors);
     const status=Number(e?.status||502); if(status===401||status===403)return error('EINO_PROVIDER_AUTH','تعذر التحقق من اتصال Eino حاليًا. حاول لاحقًا.',502,ctx.requestId,ctx.cors); if(status===402||status===429)return error('EINO_PROVIDER_LIMITED','مزود Eino غير متاح للاستخدام حاليًا. انتظر قليلًا ثم أعد المحاولة.',503,ctx.requestId,ctx.cors);
-    console.error(`[${ctx.requestId}] Eino provider routing error`,e); return error('EINO_PROVIDER_ERROR','مزود Eino غير متاح حاليًا. أعد المحاولة بعد قليل.',502,ctx.requestId,ctx.cors);
+    console.error(`[${ctx.requestId}] Eino provider routing error`, { provider: e?.provider || null, model: e?.model || requestedModel || null, status, code: e?.code || null, name: e?.name || 'Error', message: String(e?.message || 'Unknown provider error').slice(0, 600), body: typeof e?.body === 'string' ? e.body.slice(0, 600) : undefined }); return error('EINO_PROVIDER_ERROR','مزود Eino غير متاح حاليًا. أعد المحاولة بعد قليل.',502,ctx.requestId,ctx.cors);
   } finally { clearTimeout(timeout); }
 
 }
@@ -959,7 +959,7 @@ export async function adminIndexMaterialPdf(ctx, materialId, internalWorker = fa
   try {
     extracted = await routeOcr(ctx.env, { dataClassification: 'internal', file: bytes, filename: `${material.title || material.id}.pdf`, contentType: 'application/pdf' });
   } catch (e) {
-    console.error(`[${ctx.requestId}] PDF OCR indexing failed`, { materialId, status: e?.status || null });
+    console.error(`[${ctx.requestId}] PDF OCR indexing failed`, { materialId, provider: e?.provider || null, status: e?.status || null, code: e?.code || null, message: String(e?.message || 'Unknown OCR error').slice(0, 500), body: typeof e?.body === 'string' ? e.body.slice(0, 500) : undefined });
     return error('PDF_EXTRACTION_FAILED', 'تعذّر استخراج النص. تحقق من إعداد مزوّد OCR ثم أعد المحاولة.', 503, ctx.requestId, ctx.cors);
   }
   const text = String(extracted?.text || '').replace(/\u0000/g, '').replace(/[ \t]+\n/g, '\n').trim().slice(0, 240000);
