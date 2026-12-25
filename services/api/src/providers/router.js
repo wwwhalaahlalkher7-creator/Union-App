@@ -17,6 +17,20 @@ const circuitState = new Map();
 
 function argsForFree(env, model) { return { baseUrl: env.FREE_AI_BASE_URL, apiKey: env.FREE_AI_API_KEY, model }; }
 
+function routedProviderArgs(route, args, trusted = {}) {
+  const model = String(route?.model || '').trim();
+  if (!model) {
+    const error = new Error(`Provider route has no model configured: ${String(route?.provider || 'unknown')}`);
+    error.status = 503;
+    error.code = 'INVALID_PROVIDER_MODEL_CONFIG';
+    error.provider = route?.provider || null;
+    throw error;
+  }
+  // Caller arguments are untrusted routing input. The selected route must
+  // always win, otherwise an explicit `model: undefined` erases route.model.
+  return { ...args, ...trusted, model };
+}
+
 function groqTextBaseUrl(env) {
   return env.GROQ_BASE_URL || env.EINO_GROQ_BASE_URL || 'https://api.groq.com/openai/v1';
 }
@@ -193,11 +207,11 @@ export async function routeText(env, args) {
   const task = classifyEinoTask(args?.messages);
   const options = { task, dataClassification: args?.dataClassification };
   return routeCapability(env, EINO_CAPABILITIES.TEXT, String(args?.model || '').trim(), (route) => async () => {
-    if (route.provider === 'cloudflare') return cloudflareChat(env, { model: route.model, ...args });
-    if (route.provider === 'openrouter') return openRouterChat({ apiKey: env.OPENROUTER_API_KEY || env.EINO_OPENROUTER_API_KEY, model: route.model, ...args });
-    if (route.provider === 'groq') return groqChat({ baseUrl: groqTextBaseUrl(env), apiKey: env.GROQ_API_KEY, model: route.model, ...args });
-    if (route.provider === 'gemini') return geminiChat({ baseUrl: env.EINO_GEMINI_BASE_URL, apiKey: env.GEMINI_API_KEY || env.EINO_GEMINI_API_KEY, model: route.model, ...args });
-    return freeAiChat({ ...argsForFree(env, route.model), ...args });
+    if (route.provider === 'cloudflare') return cloudflareChat(env, routedProviderArgs(route, args));
+    if (route.provider === 'openrouter') return openRouterChat(routedProviderArgs(route, args, { apiKey: env.OPENROUTER_API_KEY || env.EINO_OPENROUTER_API_KEY }));
+    if (route.provider === 'groq') return groqChat(routedProviderArgs(route, args, { baseUrl: groqTextBaseUrl(env), apiKey: env.GROQ_API_KEY }));
+    if (route.provider === 'gemini') return geminiChat(routedProviderArgs(route, args, { baseUrl: env.EINO_GEMINI_BASE_URL, apiKey: env.GEMINI_API_KEY || env.EINO_GEMINI_API_KEY }));
+    return freeAiChat(routedProviderArgs(route, args, argsForFree(env, route.model)));
   }, 'text', () => true, options);
 }
 
@@ -228,15 +242,15 @@ export async function routeTextStream(env, args) {
         await reserveProviderBudget(env, route, EINO_CAPABILITIES.TEXT);
         let stream;
         if (route.provider === 'cloudflare') {
-          stream = await cloudflareChatStream(env, { model: route.model, ...args });
+          stream = await cloudflareChatStream(env, routedProviderArgs(route, args));
         } else if (route.provider === 'openrouter') {
-          stream = await openRouterChatStream({ apiKey: env.OPENROUTER_API_KEY || env.EINO_OPENROUTER_API_KEY, model: route.model, ...args });
+          stream = await openRouterChatStream(routedProviderArgs(route, args, { apiKey: env.OPENROUTER_API_KEY || env.EINO_OPENROUTER_API_KEY }));
         } else if (route.provider === 'groq') {
-          stream = await openAiCompatibleChatStream({ provider: 'groq', baseUrl: groqTextBaseUrl(env), apiKey: env.GROQ_API_KEY, model: route.model, ...args });
+          stream = await openAiCompatibleChatStream(routedProviderArgs(route, args, { provider: 'groq', baseUrl: groqTextBaseUrl(env), apiKey: env.GROQ_API_KEY }));
         } else if (route.provider === 'gemini') {
-          stream = await geminiChatStream({ baseUrl: env.EINO_GEMINI_BASE_URL, apiKey: env.GEMINI_API_KEY || env.EINO_GEMINI_API_KEY, model: route.model, ...args });
+          stream = await geminiChatStream(routedProviderArgs(route, args, { baseUrl: env.EINO_GEMINI_BASE_URL, apiKey: env.GEMINI_API_KEY || env.EINO_GEMINI_API_KEY }));
         } else {
-          stream = await freeAiChatStream({ baseUrl: env.FREE_AI_BASE_URL, apiKey: env.FREE_AI_API_KEY, model: route.model, ...args });
+          stream = await freeAiChatStream(routedProviderArgs(route, args, { baseUrl: env.FREE_AI_BASE_URL, apiKey: env.FREE_AI_API_KEY }));
         }
         const iterator = stream[Symbol.asyncIterator]();
         // Prime the stream before returning HTTP 200, allowing fallback while
@@ -285,8 +299,8 @@ export async function routeTextStream(env, args) {
 
 export async function routeVision(env, args) {
   return routeCapability(env, EINO_CAPABILITIES.VISION, String(args?.model || '').trim(), (route) => async () => {
-    if (route.provider === 'groq') return groqVision({ baseUrl: groqTextBaseUrl(env), apiKey: env.GROQ_API_KEY, model: route.model, ...args });
-    const result = await freeAiVision({ ...argsForFree(env, route.model), ...args });
+    if (route.provider === 'groq') return groqVision(routedProviderArgs(route, args, { baseUrl: groqTextBaseUrl(env), apiKey: env.GROQ_API_KEY }));
+    const result = await freeAiVision(routedProviderArgs(route, args, argsForFree(env, route.model)));
     return { text: String(result?.text || result?.description || result?.caption || result?.result || '').trim(), raw: result };
   }, 'vision', () => true, { dataClassification: args?.dataClassification });
 }
@@ -296,8 +310,8 @@ export async function routeOcr(env, args) {
   // The current Free.ai adapter does not document page-range OCR. Never silently
   // fall back to processing an entire PDF when the caller requested one page.
   return routeCapability(env, EINO_CAPABILITIES.OCR, String(args?.model || '').trim(), (route) => async () => {
-    if (route.provider === 'free-image-to-text') return freeImageToTextOcr({ apiKey: env.FREE_IMAGE_TO_TEXT_API_KEY, ...args });
-    const result = await freeAiOcr({ ...argsForFree(env, route.model), ...args });
+    if (route.provider === 'free-image-to-text') return freeImageToTextOcr({ ...args, apiKey: env.FREE_IMAGE_TO_TEXT_API_KEY });
+    const result = await freeAiOcr(routedProviderArgs(route, args, argsForFree(env, route.model)));
     const pages = Array.isArray(result?.pages) ? result.pages.map((page, position) => ({
       index: Number.isInteger(Number(page?.index)) ? Number(page.index) : position,
       markdown: String(page?.markdown || page?.text || '').trim(),
@@ -308,8 +322,8 @@ export async function routeOcr(env, args) {
 
 export async function routeStt(env, args) {
   return routeCapability(env, EINO_CAPABILITIES.STT, String(args?.model || '').trim(), (route) => async () => {
-    if (route.provider === 'groq') return groqStt({ baseUrl: groqTextBaseUrl(env), apiKey: env.GROQ_API_KEY, model: route.model, ...args });
-    const result = await freeAiStt({ ...argsForFree(env, route.model), ...args });
+    if (route.provider === 'groq') return groqStt(routedProviderArgs(route, args, { baseUrl: groqTextBaseUrl(env), apiKey: env.GROQ_API_KEY }));
+    const result = await freeAiStt(routedProviderArgs(route, args, argsForFree(env, route.model)));
     return { text: String(result?.text || result?.transcript || result?.result || '').trim(), raw: result };
   }, 'stt', () => true, { dataClassification: args?.dataClassification });
 }
@@ -317,8 +331,8 @@ export async function routeStt(env, args) {
 export async function routeTts(env, args) {
   const text = String(args?.text || '');
   return routeCapability(env, EINO_CAPABILITIES.TTS, String(args?.model || '').trim(), (route) => async () => {
-    if (route.provider === 'groq') return groqTts({ baseUrl: groqTextBaseUrl(env), apiKey: env.GROQ_API_KEY, model: route.model, ...args });
-    const result = await freeAiTts({ ...argsForFree(env, route.model), ...args });
+    if (route.provider === 'groq') return groqTts(routedProviderArgs(route, args, { baseUrl: groqTextBaseUrl(env), apiKey: env.GROQ_API_KEY }));
+    const result = await freeAiTts(routedProviderArgs(route, args, argsForFree(env, route.model)));
     return { audioUrl: result?.audio_url || result?.url || null, audioBase64: result?.audioBase64 || result?.audio_data || null, raw: result };
   }, 'tts', (route) => route.provider !== 'groq' || text.length <= 200, { dataClassification: args?.dataClassification });
 }

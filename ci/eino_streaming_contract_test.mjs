@@ -86,7 +86,7 @@ try {
     modelAttempts.push(model);
     if (model === '@cf/zai-org/glm-4.7-flash') throw new Error('5007: No such model undefined or task');
     return fallbackStream;
-  } } }, { messages: [{ role: 'user', content: 'private fallback test' }] });
+  } } }, { model: undefined, messages: [{ role: 'user', content: 'private fallback test' }] });
   assert.equal(fallbackResult.model, '@cf/google/gemma-4-26b-a4b-it');
   assert.deepEqual(modelAttempts, ['@cf/zai-org/glm-4.7-flash', '@cf/google/gemma-4-26b-a4b-it']);
   const fallbackParts = []; for await (const part of fallbackResult.chunks) fallbackParts.push(part);

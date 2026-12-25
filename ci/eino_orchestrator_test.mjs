@@ -22,9 +22,13 @@ try {
 
   // Cloudflare Workers AI is preferred for private student conversations.
   resetProviderCircuitState();
-  const privateEnv = { AI: { async run() { return { response: 'private safe answer' }; } }, GROQ_API_KEY: 'groq-key' };
-  const privateResult = await routeText(privateEnv, { messages: [{ role: 'user', content: 'private conversation' }] });
+  let privateCloudflareModel = '';
+  const privateEnv = { AI: { async run(model) { privateCloudflareModel = model; return { response: 'private safe answer' }; } }, GROQ_API_KEY: 'groq-key' };
+  // The real Eino handler explicitly passes model: undefined when auto-routing.
+  // That value must never overwrite the model selected by the provider registry.
+  const privateResult = await routeText(privateEnv, { model: undefined, messages: [{ role: 'user', content: 'private conversation' }] });
   assert.equal(privateResult.provider, 'cloudflare');
+  assert.equal(privateCloudflareModel, '@cf/zai-org/glm-4.7-flash');
 
   // Groq is internal-only until its account-level ZDR has been explicitly confirmed.
   assert.ok(!getRoutesForCapability({ GROQ_API_KEY: 'g' }, 'text').some((r) => r.provider === 'groq'));
