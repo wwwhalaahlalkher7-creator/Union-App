@@ -1204,10 +1204,12 @@ class _EinoScreenState extends State<EinoScreen> {
             return Card(margin: const EdgeInsets.only(bottom: 10), child: Padding(padding: const EdgeInsets.all(10), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
               Row(children: [Expanded(child: Text('السؤال ${index + 1}', style: const TextStyle(fontWeight: FontWeight.w800))), if (drafts.length > 1) IconButton(onPressed: () { setDialogState(() { drafts.removeAt(index).dispose(); }); }, icon: const Icon(Icons.delete_outline))]),
               TextField(controller: q.prompt, maxLines: 2, decoration: const InputDecoration(labelText: 'نص السؤال')),
-              for (var option = 0; option < 4; option++) Row(children: [Radio<int>(value: option, groupValue: q.correctIndex, onChanged: (v) => setDialogState(() => q.correctIndex = v ?? 0)), Expanded(child: TextField(controller: q.options[option], decoration: InputDecoration(labelText: 'الخيار ${option + 1}')))]),
+              RadioGroup<int>(groupValue: q.correctIndex, onChanged: (v) => setDialogState(() => q.correctIndex = v ?? 0), child: Column(children: [
+                for (var option = 0; option < 4; option++) Row(children: [Radio<int>(value: option), Expanded(child: TextField(controller: q.options[option], decoration: InputDecoration(labelText: 'الخيار ${option + 1}')))]),
+              ])),
               TextField(controller: q.explanation, decoration: const InputDecoration(labelText: 'تفسير الإجابة (اختياري)')),
               const Text('حدد الإجابة الصحيحة من أزرار الاختيار.', style: TextStyle(fontSize: 11)),
-            ]));
+            ])));
           })),
           Align(alignment: AlignmentDirectional.centerStart, child: TextButton.icon(onPressed: drafts.length >= 40 ? null : () => setDialogState(() => drafts.add(_EinoQuizDraft())), icon: const Icon(Icons.add), label: const Text('إضافة سؤال'))),
         ])),
@@ -1245,8 +1247,10 @@ class _EinoScreenState extends State<EinoScreen> {
           final q = questions[index]; final options = (q['options'] as List).map((e) => e.toString()).toList();
           return Card(child: Padding(padding: const EdgeInsets.all(10), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             Text('${index + 1}. ${q['prompt']}', style: const TextStyle(fontWeight: FontWeight.w700)),
-            for (var option = 0; option < options.length; option++) RadioListTile<int>(dense: true, contentPadding: EdgeInsets.zero, value: option, groupValue: answers[index], onChanged: (v) => setDialogState(() => answers[index] = v), title: Text(options[option])),
-          ]));
+            RadioGroup<int>(groupValue: answers[index], onChanged: (v) => setDialogState(() => answers[index] = v), child: Column(children: [
+              for (var option = 0; option < options.length; option++) RadioListTile<int>(dense: true, contentPadding: EdgeInsets.zero, value: option, title: Text(options[option])),
+            ])),
+          ])));
         })),
       ]) : _quizResultView(result!, questions)),
       actions: result == null ? [TextButton(onPressed: submitting ? null : () => Navigator.pop(ctx), child: const Text('إغلاق')), FilledButton(onPressed: submitting || answers.any((a) => a == null) ? null : () async {
@@ -1349,7 +1353,7 @@ class _EinoScreenState extends State<EinoScreen> {
               itemCount: memories.length, itemBuilder: (_, i) { final item = memories[i]; return ListTile(
                 title: Text(item.content, maxLines: 3, overflow: TextOverflow.ellipsis),
                 subtitle: Text(item.category),
-                trailing: Wrap(mainAxisSize: MainAxisSize.min, children: [
+                trailing: Wrap(children: [
                   IconButton(tooltip: 'تعديل', onPressed: () => edit(item), icon: const Icon(Icons.edit_outlined)),
                   IconButton(tooltip: 'حذف', onPressed: () async { await _repository.forgetMemory(item.id); await refresh(); }, icon: const Icon(Icons.delete_outline)),
                 ]),
