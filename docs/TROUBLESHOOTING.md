@@ -11,7 +11,7 @@ GET /api/v1/health?deep=true
 فرّق بين:
 
 - D1 غير متصل → راجع binding/database/migrations.
-- Eino غير متاح → راجع مزود المهمة المحددة في `services/api/wrangler.toml` وأسرار المزود المناسبة (Mistral/Groq/Free.ai) وسجلات Worker.
+- Eino غير متاح → راجع مزود المهمة المحددة في `services/api/wrangler.toml` وأسرار المزود المناسبة (Cloudflare Workers AI/Groq/Free.ai/OpenRouter) وسجلات Worker.
 - Drive غير مهيأ → راجع `GOOGLE_APPS_SCRIPT_DRIVE_URL` و`GOOGLE_APPS_SCRIPT_DRIVE_TOKEN`.
 - Gmail غير مهيأ → راجع `GOOGLE_APPS_SCRIPT_GMAIL_URL` و`GOOGLE_APPS_SCRIPT_GMAIL_TOKEN`.
 

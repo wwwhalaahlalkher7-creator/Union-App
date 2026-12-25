@@ -1,35 +1,23 @@
 # Eino provider orchestration
 
-## Runtime behavior
+- Provider adapters live under `src/providers/`; `router.js` is the only dispatch layer.
+- Private text requests prefer Cloudflare Workers AI (`@cf/zai-org/glm-4.7-flash`). Groq joins the private-data pool only after its account-level Zero Data Retention setting is enabled and `EINO_GROQ_ZDR_CONFIRMED=true` is configured; otherwise Groq is internal-only. Cloudflare is accessed through the native `AI` binding; it needs no model-provider API key.
+- Free.ai is available only for public/internal content because its request path may involve external model providers; it is explicitly marked for upstream data-practice review.
+- OpenRouter Free Router and Gemini Free tier are public-only and appear in the separate privacy-review category: OpenRouter data handling depends on the selected upstream endpoint, while Gemini Free-tier prompts may be reviewed and used to improve Google products. OpenRouter requests additionally enforce `provider.data_collection=deny` and `provider.zdr=true`; the upstream provider remains a separate data processor and eligibility may fail when no matching endpoint exists.
+- Missing data classification is treated as `private`. Do not trust a client-supplied classification for student chat. The server marks ordinary student conversations private.
+- Groq ZDR is not assumed by the code. Confirm it in the Groq Console before changing `EINO_GROQ_ZDR_CONFIRMED` to true. Groq documents temporary reliability/abuse retention of up to 30 days when ZDR is not enabled.
+- Groq specialist routes remain opt-in through `EINO_GROQ_MATH_MODEL`, `EINO_GROQ_CODING_MODEL`, `EINO_GROQ_REASONING_MODEL`, and `EINO_GROQ_ACADEMIC_MODEL`.
 
-- Provider adapters remain isolated under `src/providers/`; the router is the only dispatch layer.
-- Text tasks are classified conservatively as `general`, `math`, `coding`, or `reasoning` from the submitted message text. The classifier does not inspect student identity or database records.
-- Specialist routes are opt-in through `EINO_GROQ_MATH_MODEL`, `EINO_GROQ_CODING_MODEL`, and `EINO_GROQ_REASONING_MODEL`. They are considered only for the matching task and only if the Groq provider key exists. No specialist model is enabled by default because model availability and free/paid entitlement depend on the provider account.
-- A specialist failure falls back to the configured general routes. A single provider is called at a time.
-- Provider-specific 401/402/403/404 and retryable transient failures can move to the next configured provider. Client/request validation errors (notably 400) do not fan out.
-- Streaming may fail over only before the first visible token. After output starts, the existing stream-error behavior is preserved.
-- Circuit breakers remain per provider/model in each Worker isolate.
+## Provider request budgets
 
-## Optional provider request budgets
-
-After applying migration `0049_eino_provider_budget.sql`, an operator may set any of:
-
-- `EINO_PROVIDER_MISTRAL_DAILY_REQUEST_LIMIT`
+- `EINO_PROVIDER_CLOUDFLARE_DAILY_REQUEST_LIMIT` (default 80 in the shipped Worker config)
 - `EINO_PROVIDER_GROQ_DAILY_REQUEST_LIMIT`
 - `EINO_PROVIDER_FREE_AI_DAILY_REQUEST_LIMIT`
+- `EINO_PROVIDER_OPENROUTER_DAILY_REQUEST_LIMIT`
 - `EINO_PROVIDER_GEMINI_DAILY_REQUEST_LIMIT`
 
-The limit is per provider and capability, counted by UTC day. A value of `0` disables that provider's outbound requests. An unset value leaves the provider without this additional cap; an invalid value fails closed and disables that provider. The counter is an atomic D1 upsert and records only aggregate request counts. A denied reservation skips the provider before making an upstream request. Keep these values aligned with the actual account/model quota; they are not inferred automatically from provider dashboards.
+Cloudflare's free Workers AI allocation is 10,000 Neurons/day on Workers Free. The configured request ceiling is an additional guardrail, not a precise neuron meter; monitor the Cloudflare dashboard and lower the cap if usage approaches the free allocation. Do not switch the account to Workers Paid or configure Unified Billing/prepaid credits.
 
-## Gemini Free-tier privacy gate
+## Public-only providers
 
-Gemini is not enabled in the shipped Wrangler vars. To make the optional route available, the operator must supply the Worker secret `EINO_GEMINI_API_KEY` (or `GEMINI_API_KEY`) and explicitly set `EINO_GEMINI_FREE_TIER_ONLY=true`. The route is still excluded unless the trusted server-side caller marks the entire request `dataClassification: 'public'`.
-
-This restriction is intentional: Google's Gemini API pricing documentation states that Free-tier content may be used to improve Google's products. Therefore ordinary Eino student chats, private conversations, student uploads, personal information, and university-private materials must not be classified as public and must never be routed to Gemini Free tier. Do not enable a paid/billed project; a billed project can incur charges. The model default is `gemini-3.8-flash`, whose Standard Free-tier input and output are currently listed as free, but project eligibility and rate limits remain account-specific and can change. Verify the account's tier and live limits before enabling it.
-
-## Deployment notes
-
-- No provider key is stored in `wrangler.toml`, Flutter, or D1.
-- No provider is enabled by this change in production configuration.
-- Apply migration 0049 before setting provider daily request limits.
-- No Worker deployment or secret changes are performed by local validation.
+OpenRouter Free models have a 50 requests/day ceiling on accounts with less than $10 lifetime credits purchased, and 20 requests/minute. The application selects `openrouter/free` and applies `data_collection=deny` plus `zdr=true`. Because provider-side data handling differs, OpenRouter and Gemini are never used for private student conversations. Gemini Free-tier prompts may be used to improve Google's products and may be reviewed; it remains public-only.

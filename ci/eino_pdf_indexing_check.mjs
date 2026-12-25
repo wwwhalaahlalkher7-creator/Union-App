@@ -32,36 +32,11 @@ const ranked = rankStudentMaterialChunks([
 assert.equal(ranked.length, 1);
 assert.equal(ranked[0].pageNumber, 7, 'retrieval ranker must preserve the PDF page number');
 
-// Page-scoped OCR must pass a provider page index and must not fall back to a
-// provider that cannot guarantee page selection.
-const previousFetch = globalThis.fetch;
-let capturedOcrBody = null;
-globalThis.fetch = async (input, init = {}) => {
-  assert.equal(String(input), 'https://api.mistral.ai/v1/ocr');
-  capturedOcrBody = JSON.parse(init.body);
-  return new Response(JSON.stringify({ pages: [{ index: 5, markdown: 'Only selected page content' }], usage_info: { pages_processed: 1 } }), {
-    status: 200,
-    headers: { 'content-type': 'application/json' },
-  });
-};
-try {
-  const ocr = await routeOcr({ MISTRAL_API_KEY: 'test-key' }, {
-    file: new TextEncoder().encode('%PDF-test').buffer,
-    filename: 'selected.pdf', contentType: 'application/pdf', pages: [5],
-  });
-  assert.deepEqual(capturedOcrBody.pages, [5]);
-  assert.equal(ocr.pages[0].index, 5);
-  assert.equal(ocr.pages[0].markdown, 'Only selected page content');
-  assert.equal(ocr.pagesProcessed, 1);
-} finally {
-  globalThis.fetch = previousFetch;
-}
-
-// A page-scoped request must not route to Free.ai when Mistral is unavailable,
-// because the fallback cannot guarantee that only the selected page is read.
+// Page-scoped OCR must fail closed after removing Mistral because Free.ai
+// does not document page-range selection. Never process the entire PDF instead.
 await assert.rejects(
   routeOcr({ FREE_AI_BASE_URL: 'https://free.example.test', FREE_AI_API_KEY: 'test-key' }, {
-    file: new TextEncoder().encode('%PDF-test').buffer,
+    dataClassification: 'internal', file: new TextEncoder().encode('%PDF-test').buffer,
     filename: 'selected.pdf', contentType: 'application/pdf', pages: [5],
   }),
   (error) => error?.status === 503,

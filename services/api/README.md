@@ -10,17 +10,20 @@ capability through providers that explicitly advertise support for it.
 
 Current provider configuration:
 
-- `mistral`: primary Text/Vision/OCR provider, with Mistral Small 4 (`mistral-small-2603`) for text/vision and Mistral OCR for documents.
-- `groq`: primary STT/TTS provider, with Whisper Large V3 Turbo for transcription and Orpheus Arabic for Arabic speech generation; it is also a text/vision fallback.
-- `free.ai`: optional final fallback for capabilities it supports.
+- `cloudflare`: primary private-data text provider through the native Workers AI binding (no provider API key).
+- `groq`: text/vision/STT/TTS provider with Whisper Large V3 Turbo and Orpheus Arabic; private-data eligibility requires account ZDR confirmation via `EINO_GROQ_ZDR_CONFIRMED=true`.
+- `free.ai`: internal/public-only media and text fallback; never receives private data.
+- `openrouter`: optional public-only `openrouter/free` route with per-request ZDR and no-data-collection filters.
+- `gemini`: optional public-only Free-tier route; may be used by Google for product improvement.
 
 Current capability chains:
 
-- Text: Mistral Small 4 → Groq GPT-OSS 120B → Free.ai.
-- Vision: Mistral Small 4 → Groq Qwen 3.8 27B → Free.ai.
-- OCR: Mistral OCR → Free.ai.
-- STT: Groq Whisper Large V3 Turbo → Mistral Voxtral Transcribe → Free.ai.
-- TTS: Groq Orpheus Arabic → Mistral Voxtral TTS → Free.ai.
+- Private text: Cloudflare Workers AI GLM-4.7-Flash → Groq GPT-OSS 120B only when Groq ZDR is confirmed.
+- Public text may additionally fall back to Free.ai, OpenRouter Free Router, and Gemini Free tier.
+- Vision: Groq Qwen 3.8 27B → Free.ai (Free.ai is excluded from private data).
+- OCR: Free.ai only for non-private material; page-scoped OCR fails closed until a provider with verified page selection is configured.
+- STT: Groq Whisper Large V3 Turbo → Free.ai for non-private audio.
+- TTS: Groq Orpheus Arabic → Free.ai.
 
 The router selects by capability first and only uses a fallback when the selected provider reports a retryable failure. Provider credentials are never sent to Flutter.
 

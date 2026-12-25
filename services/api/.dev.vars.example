@@ -4,8 +4,9 @@
 
 FREE_AI_API_KEY=""
 FREE_AI_BASE_URL=""
-MISTRAL_API_KEY=""
 GROQ_API_KEY=""
+# OpenRouter key is optional; free-only model routing is enforced in code.
+OPENROUTER_API_KEY=""
 # Optional Gemini key. Only use with an unbilled AI Studio Free-tier project.
 # Gemini Free-tier inputs may be used to improve Google products; runtime routing
 # additionally requires EINO_GEMINI_FREE_TIER_ONLY=true and public-only classification.

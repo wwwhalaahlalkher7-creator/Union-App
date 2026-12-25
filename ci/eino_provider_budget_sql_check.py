@@ -17,10 +17,10 @@ RETURNING request_count
 '''
 day = datetime.now(timezone.utc).date().isoformat()
 
-assert conn.execute(query, (day, 'mistral', 'text', 0, 0)).fetchone() is None
+assert conn.execute(query, (day, 'cloudflare', 'text', 0, 0)).fetchone() is None
 assert conn.execute('SELECT COUNT(*) FROM eino_provider_budget_usage').fetchone()[0] == 0
-assert conn.execute(query, (day, 'mistral', 'text', 2, 2)).fetchone()[0] == 1
-assert conn.execute(query, (day, 'mistral', 'text', 2, 2)).fetchone()[0] == 2
-assert conn.execute(query, (day, 'mistral', 'text', 2, 2)).fetchone() is None
+assert conn.execute(query, (day, 'cloudflare', 'text', 2, 2)).fetchone()[0] == 1
+assert conn.execute(query, (day, 'cloudflare', 'text', 2, 2)).fetchone()[0] == 2
+assert conn.execute(query, (day, 'cloudflare', 'text', 2, 2)).fetchone() is None
 assert conn.execute(query, (day, 'groq', 'vision', 1, 1)).fetchone()[0] == 1
 print('Eino provider budget SQL passed: zero-disable, atomic increments, hard caps, and provider/capability isolation.')

@@ -22,21 +22,8 @@ fi
 
 npx wrangler d1 migrations apply leo-association-db --remote
 
-for pair in \
-  FREE_AI_API_KEY \
-  MISTRAL_API_KEY \
-  GROQ_API_KEY \
-  FREE_AI_BASE_URL \
-  EINO_EMBEDDING_API_KEY \
-  GOOGLE_APPS_SCRIPT_DRIVE_TOKEN \
-  GOOGLE_APPS_SCRIPT_GMAIL_TOKEN \
-  STAFF_BOOTSTRAP_TOKEN \
-  CF_ANALYTICS_API_TOKEN; do
-  value="${!pair:-}"
-  if [[ -n "$value" ]]; then
-    printf '%s' "$value" | npx wrangler secret put "$pair"
-  fi
-done
+# Synchronize only the explicitly allowlisted runtime secrets.
+bash "$ROOT_DIR/ci/sync_cloudflare_secrets.sh"
 
 # Account ID only scopes the optional analytics query; never pass the deploy
 # token to runtime.
@@ -48,3 +35,11 @@ npx wrangler deploy \
   --var "APP_VERSION:$PRODUCTION_APP_VERSION" \
   --var "GOOGLE_APPS_SCRIPT_DRIVE_URL:$GOOGLE_APPS_SCRIPT_DRIVE_URL" \
   --var "GOOGLE_APPS_SCRIPT_GMAIL_URL:$GOOGLE_APPS_SCRIPT_GMAIL_URL"
+
+# Remove the legacy Mistral credential from the deployed Worker. The provider
+# adapter and all runtime references have been removed from this release.
+if npx wrangler secret list 2>/dev/null | grep -q 'MISTRAL_API_KEY'; then
+  printf 'y\n' | npx wrangler secret delete MISTRAL_API_KEY
+  echo "Removed legacy MISTRAL_API_KEY Worker secret."
+fi
+

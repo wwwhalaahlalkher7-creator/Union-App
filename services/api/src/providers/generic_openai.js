@@ -19,12 +19,12 @@ function providerError(provider, status, body, headers = null) {
   return error;
 }
 
-export async function openAiCompatibleChat({ provider, baseUrl, apiKey, model, messages, temperature = 0.4, maxTokens = 900, signal }) {
+export async function openAiCompatibleChat({ provider, baseUrl, apiKey, model, messages, temperature = 0.4, maxTokens = 900, signal, providerOptions }) {
   if (!apiKey) throw new Error(`${provider} API key is empty`);
   const response = await fetch(endpoint(baseUrl, '/chat/completions'), {
     method: 'POST',
     headers: { 'content-type': 'application/json', authorization: `Bearer ${apiKey}` },
-    body: JSON.stringify({ model, messages, temperature, max_tokens: maxTokens }),
+    body: JSON.stringify({ model, messages, temperature, max_tokens: maxTokens, ...(providerOptions ? { provider: providerOptions } : {}) }),
     signal,
   });
   if (!response.ok) throw providerError(provider, response.status, await response.text().catch(() => ''), response.headers);
@@ -46,13 +46,13 @@ export async function openAiCompatibleVision({ provider, baseUrl, apiKey, model,
  * OpenAI-compatible streaming chat. The response body is consumed incrementally;
  * provider credentials remain inside the Worker and never reach the client.
  */
-export async function openAiCompatibleChatStream({ provider, baseUrl, apiKey, model, messages, temperature = 0.4, maxTokens = 900, signal }) {
+export async function openAiCompatibleChatStream({ provider, baseUrl, apiKey, model, messages, temperature = 0.4, maxTokens = 900, signal, providerOptions }) {
   if (!apiKey) throw new Error(`${provider} API key is empty`);
   const url = endpoint(baseUrl, '/chat/completions');
   const headers = { 'content-type': 'application/json', authorization: `Bearer ${apiKey}`, accept: 'text/event-stream, application/json' };
   let response = await fetch(url, {
     method: 'POST', headers,
-    body: JSON.stringify({ model, messages, temperature, max_tokens: maxTokens, stream: true }),
+    body: JSON.stringify({ model, messages, temperature, max_tokens: maxTokens, stream: true, ...(providerOptions ? { provider: providerOptions } : {}) }),
     signal,
   });
   // Older OpenAI-compatible gateways may reject the stream flag. Retry that
@@ -62,7 +62,7 @@ export async function openAiCompatibleChatStream({ provider, baseUrl, apiKey, mo
     if (!/invalid api key|unauthorized|authentication/i.test(errorBody)) {
       response = await fetch(url, {
         method: 'POST', headers,
-        body: JSON.stringify({ model, messages, temperature, max_tokens: maxTokens }),
+        body: JSON.stringify({ model, messages, temperature, max_tokens: maxTokens, ...(providerOptions ? { provider: providerOptions } : {}) }),
         signal,
       });
     } else {
@@ -104,7 +104,8 @@ export async function* openAiResponseChunks(response, provider, model) {
     const delta = payload?.choices?.[0]?.delta?.content;
     const text = typeof delta === 'string' ? delta : Array.isArray(delta)
       ? delta.map((part) => typeof part?.text === 'string' ? part.text : '').join('')
-      : '';
+      : typeof payload?.response === 'string' ? payload.response
+      : typeof payload?.text === 'string' ? payload.text : '';
     return { done: false, text };
   };
 

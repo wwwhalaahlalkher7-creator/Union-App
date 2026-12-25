@@ -5,128 +5,66 @@ import { createEinoVisibleTextFilter } from '../services/api/src/eino.js';
 
 const originalFetch = globalThis.fetch;
 const encoder = new TextEncoder();
-
 function sseResponse(parts) {
-  const stream = new ReadableStream({
-    start(controller) {
-      for (const part of parts) controller.enqueue(encoder.encode(part));
-      controller.close();
-    },
-  });
-  return new Response(stream, { status: 200, headers: { 'content-type': 'text/event-stream; charset=utf-8' } });
+  return new Response(new ReadableStream({ start(controller) { for (const part of parts) controller.enqueue(encoder.encode(part)); controller.close(); } }), { status: 200, headers: { 'content-type': 'text/event-stream; charset=utf-8' } });
 }
-
-function delta(text) {
-  return `data: ${JSON.stringify({ choices: [{ delta: { content: text } }] })}\n\n`;
-}
-
+function delta(text) { return `data: ${JSON.stringify({ choices: [{ delta: { content: text } }] })}\n\n`; }
 try {
   resetProviderCircuitState();
-  let mistralCalls = 0;
   let groqCalls = 0;
   globalThis.fetch = async (url, init) => {
-    assert.equal(init.method, 'POST');
-    const payload = JSON.parse(init.body);
-    assert.equal(payload.stream, true, 'stream mode must be requested upstream');
-    if (String(url).includes('api.mistral.ai')) {
-      assert.equal(String(url), 'https://api.mistral.ai/v1/chat/completions');
-      mistralCalls += 1;
-      return new Response('temporary provider outage', {
-        status: 503,
-        headers: { 'retry-after': '0.001', 'content-type': 'text/plain' },
-      });
-    }
-    if (String(url).includes('api.groq.com')) {
-      groqCalls += 1;
-      return sseResponse([
-        'data: {"choices":[{"delta":{"role":"assistant"}}]}\n\n',
-        delta('Hello '),
-        delta('TRINEX'),
-        'data: [DONE]\n\n',
-      ]);
-    }
+    assert.equal(JSON.parse(init.body).stream, true);
+    if (String(url).includes('api.groq.com')) { groqCalls += 1; return sseResponse([delta('Hello '), delta('Union'), 'data: [DONE]\n\n']); }
     throw new Error(`Unexpected provider URL: ${url}`);
   };
-
   const result = await routeTextStream({
-    MISTRAL_API_KEY: 'test-mistral-key',
-    GROQ_API_KEY: 'test-groq-key',
-    EINO_MISTRAL_BASE_URL: 'https://api.mistral.ai',
-    EINO_GROQ_BASE_URL: 'https://api.groq.com/openai/v1',
-  }, {
-    messages: [{ role: 'user', content: 'stream test' }],
-    temperature: 0.2,
-    maxTokens: 32,
-  });
-
+    AI: { async run() { throw Object.assign(new Error('temporary Cloudflare outage'), { status: 503 }); } },
+    GROQ_API_KEY: 'test-groq-key', EINO_GROQ_ZDR_CONFIRMED: 'true', EINO_GROQ_BASE_URL: 'https://api.groq.com/openai/v1',
+  }, { messages: [{ role: 'user', content: 'stream test' }], temperature: 0.2, maxTokens: 32 });
   assert.equal(result.provider, 'groq');
-  assert.equal(result.reliability.fallback, true, 'provider fallback should be reported');
-  assert.equal(mistralCalls, 2, 'retryable pre-stream failure should retry once before fallback');
+  assert.equal(result.reliability.fallback, true);
+  const received = []; for await (const part of result.chunks) received.push(part);
+  assert.deepEqual(received, ['Hello ', 'Union']);
   assert.equal(groqCalls, 1);
 
-  const received = [];
-  for await (const part of result.chunks) received.push(part);
-  assert.deepEqual(received, ['Hello ', 'TRINEX']);
-
-  // Billing/auth failures are provider-specific too: do not stop the chain
-  // before trying the next configured route.
+  // Cloudflare's native Workers AI stream may use `{ response: ... }` SSE records.
   resetProviderCircuitState();
-  let billingMistralCalls = 0;
-  let billingGroqCalls = 0;
-  globalThis.fetch = async (url) => {
-    if (String(url).includes('api.mistral.ai')) {
-      billingMistralCalls += 1;
-      return new Response('payment required', { status: 402 });
-    }
-    if (String(url).includes('api.groq.com')) {
-      billingGroqCalls += 1;
-      return sseResponse([delta('Fallback after 402'), 'data: [DONE]\n\n']);
-    }
-    throw new Error(`Unexpected provider URL: ${url}`);
-  };
-  const billingFallback = await routeTextStream({
-    MISTRAL_API_KEY: 'test-mistral-key', GROQ_API_KEY: 'test-groq-key',
-  }, { messages: [{ role: 'user', content: 'billing fallback' }] });
-  assert.equal(billingFallback.provider, 'groq');
-  const billingParts = [];
-  for await (const part of billingFallback.chunks) billingParts.push(part);
-  assert.deepEqual(billingParts, ['Fallback after 402']);
-  assert.equal(billingMistralCalls, 1, '402 must not retry the same provider');
-  assert.equal(billingGroqCalls, 1, '402 must fall through to the next provider');
+  const cloudflareStream = new ReadableStream({ start(controller) {
+    controller.enqueue(encoder.encode('data: {\"response\":\"Cloudflare \"}\n\n'));
+    controller.enqueue(encoder.encode('data: {\"response\":\"native stream\"}\n\n'));
+    controller.enqueue(encoder.encode('data: [DONE]\n\n')); controller.close();
+  } });
+  const cloudflareResult = await routeTextStream({ AI: { async run() { return cloudflareStream; } } }, {
+    messages: [{ role: 'user', content: 'native stream test' }],
+  });
+  assert.equal(cloudflareResult.provider, 'cloudflare');
+  const cloudflareParts = []; for await (const part of cloudflareResult.chunks) cloudflareParts.push(part);
+  assert.deepEqual(cloudflareParts, ['Cloudflare ', 'native stream']);
 
-  // A JSON-only compatibility provider still yields its complete answer as one
-  // event, allowing the client rollout to remain compatible with older APIs.
+  // OpenRouter receives privacy filters even in streaming mode.
   resetProviderCircuitState();
-  globalThis.fetch = async () => new Response(JSON.stringify({
-    choices: [{ message: { content: 'Buffered compatibility response' } }],
-  }), { status: 200, headers: { 'content-type': 'application/json' } });
-  const buffered = await routeTextStream({
-    MISTRAL_API_KEY: 'test-mistral-key',
-    EINO_MISTRAL_TEXT_MODEL: 'mistral-small-2603',
-  }, { messages: [{ role: 'user', content: 'fallback test' }] });
-  const bufferedParts = [];
-  for await (const part of buffered.chunks) bufferedParts.push(part);
-  assert.deepEqual(bufferedParts, ['Buffered compatibility response']);
+  let openRouterBody;
+  globalThis.fetch = async (_url, init) => { openRouterBody = JSON.parse(init.body); return sseResponse([delta('Public stream'), 'data: [DONE]\n\n']); };
+  const publicStream = await routeTextStream({ OPENROUTER_API_KEY: 'or-key', EINO_OPENROUTER_FREE_ONLY: 'true' }, {
+    dataClassification: 'public', messages: [{ role: 'user', content: 'public only' }],
+  });
+  assert.equal(publicStream.provider, 'openrouter');
+  assert.deepEqual(openRouterBody.provider, { data_collection: 'deny', zdr: true });
+  const publicParts = []; for await (const part of publicStream.chunks) publicParts.push(part);
+  assert.deepEqual(publicParts, ['Public stream']);
 
-  // The Eino HTTP handler must not pin the default request to the first
-  // configured model; otherwise routeTextStream cannot fail over to Groq/Free.ai.
+  // The handler leaves model selection unset and explicitly marks student chat private.
   const einoSource = readFileSync(new URL('../services/api/src/eino.js', import.meta.url), 'utf8');
-  assert.match(einoSource, /routeTextStream\(ctx\.env,\s*\{\s*model:\s*requestedModel\s*\|\|\s*undefined/s);
+  assert.match(einoSource, /routeTextStream\(ctx\.env,\s*\{\s*model:\s*requestedModel\s*\|\|\s*undefined,\s*dataClassification:\s*'private'/s);
 
   const visible = [];
   const filter = createEinoVisibleTextFilter((value) => visible.push(value));
-  for (const token of ['Answer ', 'before <EINO_', 'ACTIONS>{\"actions\":[]}', '</EINO_ACTIONS> hidden']) filter.push(token);
+  for (const token of ['Answer ', 'before <EINO_', 'ACTIONS>{"actions":[]}', '</EINO_ACTIONS> hidden']) filter.push(token);
   filter.finish();
-  assert.equal(visible.join(''), 'Answer before ' , 'private action metadata must never appear in visible deltas');
-
+  assert.equal(visible.join(''), 'Answer before ');
   const plainVisible = [];
   const plainFilter = createEinoVisibleTextFilter((value) => plainVisible.push(value));
-  plainFilter.push('Plain response');
-  plainFilter.finish();
-  assert.equal(plainVisible.join(''), 'Plain response', 'normal answer text must remain unchanged');
-
-  console.log('Eino streaming provider contract: 6/6 scenarios passed');
-} finally {
-  globalThis.fetch = originalFetch;
-  resetProviderCircuitState();
-}
+  plainFilter.push('Plain response'); plainFilter.finish();
+  assert.equal(plainVisible.join(''), 'Plain response');
+  console.log('Eino streaming provider contract passed: Cloudflare fallback, OpenRouter privacy, private chat classification, action filtering.');
+} finally { globalThis.fetch = originalFetch; resetProviderCircuitState(); }

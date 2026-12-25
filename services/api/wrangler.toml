@@ -53,13 +53,14 @@ CHROMA_TENANT = ""
 CHROMA_DATABASE = ""
 CHROMA_COLLECTION_ID = ""
 EINO_TEXT_MODEL = "auto"
-EINO_MISTRAL_BASE_URL = "https://api.mistral.ai"
 EINO_GROQ_BASE_URL = "https://api.groq.com/openai/v1"
-EINO_MISTRAL_TEXT_MODEL = "mistral-small-2603"
-EINO_MISTRAL_VISION_MODEL = "mistral-small-2603"
-EINO_MISTRAL_OCR_MODEL = "mistral-ocr-latest"
-EINO_MISTRAL_STT_MODEL = "voxtral-mini-2602"
-EINO_MISTRAL_TTS_MODEL = "voxtral-mini-tts-3-0"
+EINO_CLOUDFLARE_AI_ENABLED = "true"
+EINO_CLOUDFLARE_TEXT_MODEL = "@cf/zai-org/glm-4.7-flash"
+EINO_PROVIDER_CLOUDFLARE_DAILY_REQUEST_LIMIT = "80"
+EINO_PROVIDER_OPENROUTER_DAILY_REQUEST_LIMIT = "50"
+EINO_OPENROUTER_FREE_ONLY = "true"
+EINO_GROQ_ZDR_CONFIRMED = "false"
+EINO_OPENROUTER_TEXT_MODEL = "openrouter/free"
 EINO_GROQ_TEXT_MODEL = "openai/gpt-oss-120b"
 EINO_GROQ_VISION_MODEL = "qwen/qwen3.8-27b"
 EINO_GROQ_STT_MODEL = "whisper-large-v3-turbo"
@@ -72,6 +73,9 @@ EINO_MODEL_CATALOG_JSON = ""
 # They are intentionally not stored in this repository configuration.
 # Browser clients allowed to call the API. Android/native clients do not use CORS.
 ALLOWED_ORIGINS = "https://ush-eng.great-site.net"
+
+[ai]
+binding = "AI"
 
 [[d1_databases]]
 binding = "DB"
@@ -86,6 +90,8 @@ migrations_dir = "migrations"
 # GOOGLE_APPS_SCRIPT_GMAIL_TOKEN is a Worker secret; it must match TRINEX Gmail -> EMAIL_API_TOKEN.
 # Drive and Gmail URLs are intentionally separate so one service cannot affect the other.
 # Required Eino upstream credentials are supplied through Cloudflare/GitHub secrets.
+# Optional OCR fallback and public web research credentials are managed as Worker secrets.
+# FREE_IMAGE_TO_TEXT_API_KEY and EXA_API_KEY are never exposed to the Flutter client.
 # CHROMA_TOKEN is added only when Chroma authentication is enabled.
 
 # Comma-separated production origins. Configure as a secret/var in deployment.

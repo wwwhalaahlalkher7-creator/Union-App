@@ -10,7 +10,7 @@ Send an authenticated staff request:
 
 Only `super_admin` and `academic_manager` staff sessions can start indexing. The Worker fetches the file by its stored Google Drive file ID, checks the PDF signature and enforces a 20 MiB download ceiling (aligned with the study-material and exam upload limit), then sends the bytes to the configured OCR route. It stores at most 220 overlapping text chunks (maximum extracted text 240,000 characters) in D1. Re-indexing replaces existing chunks only after extraction succeeds.
 
-The OCR route must be configured in the Worker environment. Mistral OCR is the page-aware route used for PDF indexing; confirm that the configured account has OCR access. If Google Drive returns an access page rather than a PDF, indexing fails safely and no chunks are replaced. Staff requests now enqueue the work and receive `202`; the scheduled Worker performs OCR instead of holding an admin request open.
+The OCR route must be configured in the Worker environment. Official staff-managed course PDFs use the Free.ai OCR route under the `internal` data classification. Free.ai is not used for private student uploads. If Google Drive returns an access page rather than a PDF, indexing fails safely and no chunks are replaced. Staff requests now enqueue the work and receive `202`; the scheduled Worker performs OCR instead of holding an admin request open.
 
 ## Retrieval and boundaries
 
@@ -80,8 +80,8 @@ The Batch 16 integration suite also calls the real Drive reconciliation handler 
 
 - Migration `0042_eino_pdf_page_indexing.sql` adds nullable `page_number` metadata to chunks, queue priority/progress fields, and an aggregate day-level OCR usage table.
 - The worker uses configurable page, document, queue-depth, and batch-size controls. Defaults are 120 pages/day, 12 documents/day, 500 active queue entries, and one PDF per scheduled run. A daily page limit is a soft cutoff at document boundaries: one PDF already in flight can take the total above the page limit because the provider reports its page usage after OCR completes.
-- OCR page indexes returned by Mistral are zero-based; the API stores and exposes one-based PDF page numbers. Flat-text OCR without page boundaries stores a `NULL` page number rather than inferring one. Its page-budget contribution is marked as an estimate in the queue dashboard.
+- The current Free.ai OCR route returns flat text without guaranteed page indexes, so the API stores a `NULL` page number rather than inferring one. Its page-budget contribution is marked as an estimate in the queue dashboard.
 - Eino chat returns a source list with material title, subject, and page number when known. The Flutter client displays citations under the answer and does not invent a page number when the index is unavailable.
-- The PDF viewer can ask Eino about the currently open page. Page-scoped analysis requests only that page from Mistral. If page selection is unavailable or the provider does not return that page, analysis fails closed instead of silently analyzing the entire PDF.
+- The PDF viewer can ask Eino about the currently open page. Page-scoped analysis is currently unavailable after removing Mistral. It fails closed instead of silently analyzing the entire PDF.
 - `GET /api/v1/admin/eino/index-queue` exposes aggregate queue status and date-level OCR usage to dashboard-authorized staff. Manual queue/retry is limited to `super_admin` and `academic_manager`.
 - Apply migration `0042` before deploying the Release 08 Worker. The normal main-branch deployment workflow applies D1 migrations before Worker deployment; local ZIP creation does not apply remote migrations.

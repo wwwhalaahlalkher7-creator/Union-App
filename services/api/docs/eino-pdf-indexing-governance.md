@@ -21,13 +21,13 @@ The provider reports page usage after OCR completes. Consequently, the page limi
 
 Migration `0042_eino_pdf_page_indexing.sql` adds `page_number` to `eino_material_chunks`, queue priority/progress fields, and `eino_pdf_index_daily_usage`.
 
-The Mistral OCR adapter preserves each returned page index. Provider page indices are converted from zero-based to one-based PDF page numbers before they are stored or shown to students. If an OCR route only returns flat text and does not provide explicit page boundaries, the index stores a `NULL` page number rather than inventing one. Form-feed page delimiters are treated as explicit page boundaries. In that flat-text case, the page budget counter uses a character-based estimate and the queue dashboard labels the page count as estimated; it is not an exact page count.
+The current Free.ai OCR adapter returns flat text without guaranteed page indexes. The index therefore stores a `NULL` page number rather than inventing one. Official staff-managed course materials are classified as `internal`; private student uploads are not sent to Free.ai. Form-feed page delimiters are treated as explicit page boundaries. In that flat-text case, the page budget counter uses a character-based estimate and the queue dashboard labels the page count as estimated; it is not an exact page count.
 
 Eino chat returns a privacy-safe `sources` list with material title, subject, material identifier, and page number when known. The assistant is instructed not to invent missing page numbers. The student UI displays the source citation below the response. Chunks indexed before migration `0042` retain a `NULL` page number; staff can use the existing material-management “re-index Eino” action to refresh those files gradually within the daily OCR budget.
 
 ## Ask Eino about the open PDF page
 
-The PDF viewer sends the currently cached PDF, the current one-based page number, and the student's question to `/api/v1/eino/file-analysis`. Page-scoped OCR sends the corresponding zero-based page selector to Mistral. This path deliberately does not fall back to a provider that cannot guarantee page selection. If the provider does not return the selected page, the request fails rather than analyzing the entire PDF.
+The PDF viewer sends the currently cached PDF, the current one-based page number, and the student's question to `/api/v1/eino/file-analysis`. Page-scoped OCR is currently unsupported after removing Mistral. This path deliberately fails closed rather than analyzing the entire PDF.
 
 The current UI action is available for locally available PDFs no larger than 20 MiB, consistent with the existing Eino file-analysis limit.
 

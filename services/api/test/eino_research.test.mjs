@@ -34,3 +34,23 @@ test('public research rejects empty and tiny queries without network calls', asy
   assert.deepEqual(await searchEinoPublicResearch('  '), []);
   assert.deepEqual(await searchEinoPublicResearch('x'), []);
 });
+
+test('Exa search is used when an API key is configured and returns HTTPS sources with excerpts', async () => {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (input, init = {}) => {
+    assert.equal(String(input), 'https://api.exa.ai/search');
+    assert.equal(init.method, 'POST');
+    assert.equal(new Headers(init.headers).get('authorization'), 'Bearer test-exa-key');
+    return new Response(JSON.stringify({ results: [
+      { title: 'Solar energy review', url: 'https://example.org/solar', publishedDate: '2026-04-01', author: 'A. Researcher', highlights: ['A relevant technical finding.'] },
+      { title: 'Unsafe URL', url: 'javascript:alert(1)', highlights: ['ignore'] },
+    ] }), { status: 200 });
+  };
+  try {
+    const results = await searchEinoPublicResearch('latest solar energy research', { EXA_API_KEY: 'test-exa-key' });
+    assert.equal(results.length, 1);
+    assert.equal(results[0].source, 'Exa');
+    assert.equal(results[0].year, 2026);
+    assert.match(results[0].excerpt, /technical finding/);
+  } finally { globalThis.fetch = originalFetch; }
+});

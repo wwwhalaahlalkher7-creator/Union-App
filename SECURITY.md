@@ -26,7 +26,7 @@ Security-sensitive areas include:
 Never commit:
 
 - `.env` files containing real values
-- Cloudflare, Mistral, Groq, Free.ai, or Google tokens
+- Cloudflare, Groq, Free.ai, OpenRouter, or Google tokens
 - Android keystores or `key.properties`
 - Student exports or production database dumps
 - Access or refresh tokens

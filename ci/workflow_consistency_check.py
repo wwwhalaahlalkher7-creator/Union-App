@@ -65,6 +65,26 @@ if 'PRODUCTION_APP_VERSION: ${{ steps.published_app.outputs.app_version }}' not 
     raise SystemExit('CI must pass the published version to the backend deployment')
 if 'bash ci/deploy_backend.sh' not in ci:
     raise SystemExit('CI must use the shared backend deployment script')
+
+# Runtime secret sync is explicitly allowlisted and independently scheduled so
+# GitHub secret additions/removals are reconciled without a backend deployment.
+secret_manifest = ROOT / 'ci/cloudflare-secrets.json'
+secret_sync = ROOT / 'ci/sync_cloudflare_secrets.sh'
+secret_workflow_path = ROOT / '.github/workflows/sync-cloudflare-secrets.yml'
+if not all(path.exists() for path in (secret_manifest, secret_sync, secret_workflow_path)):
+    raise SystemExit('GitHub → Cloudflare managed-secret sync files are missing')
+secret_workflow = secret_workflow_path.read_text(encoding='utf-8')
+if "cron: '*/15 * * * *'" not in secret_workflow or 'workflow_dispatch:' not in secret_workflow:
+    raise SystemExit('Cloudflare secret sync must run on a schedule and support manual dispatch')
+if 'actions: read' not in secret_workflow or 'GH_TOKEN: ${{ github.token }}' not in secret_workflow:
+    raise SystemExit('Cloudflare secret sync requires read-only GitHub Actions secret-name access')
+secret_sync_text = secret_sync.read_text(encoding='utf-8')
+if 'repos/${GITHUB_REPOSITORY}/actions/secrets' not in secret_sync_text or 'managed_secrets' not in secret_sync_text:
+    raise SystemExit('Secret sync must compare GitHub secret names against the explicit allowlist')
+if 'wrangler secret delete' not in secret_sync_text or 'wrangler secret put' not in secret_sync_text:
+    raise SystemExit('Secret sync must support both upload and deletion')
+if 'bash "$ROOT_DIR/ci/sync_cloudflare_secrets.sh"' not in deploy_script:
+    raise SystemExit('Backend deployment must reconcile managed secrets before deploying')
 ci_resolve_position = ci.find('Resolve latest published app version')
 ci_deploy_position = ci.find('Deploy backend on main (preserve published app version)')
 ci_verify_position = ci.find('Verify production API and preserved app version')

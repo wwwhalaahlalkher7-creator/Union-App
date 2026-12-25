@@ -56,9 +56,8 @@ function statement(sql) {
 }
 
 const env = {
-  MISTRAL_API_KEY: 'mock-key',
-  MISTRAL_BASE_URL: 'https://api.mistral.ai',
-  EINO_MISTRAL_OCR_MODEL: 'mistral-ocr-latest',
+  FREE_AI_API_KEY: 'mock-key',
+  FREE_AI_BASE_URL: 'https://free.example.test',
   DB: {
     prepare(sql) { return statement(sql); },
     async batch(statements) {
@@ -78,13 +77,9 @@ globalThis.fetch = async (input, init = {}) => {
       headers: { 'content-type': 'application/pdf', 'content-length': '24' },
     });
   }
-  if (url === 'https://api.mistral.ai/v1/ocr') {
+  if (url === 'https://free.example.test/v1/ocr/') {
     captured.ocrCount++;
-    captured.ocrBody = JSON.parse(init.body);
-    return new Response(JSON.stringify({
-      model: 'mistral-ocr-latest',
-      pages: [{ index: 0, markdown: sampleText }],
-    }), { status: 200, headers: { 'content-type': 'application/json' } });
+    return new Response(JSON.stringify({ text: sampleText }), { status: 200, headers: { 'content-type': 'application/json' } });
   }
   throw new Error(`Unexpected network request in test: ${url}`);
 };
@@ -96,13 +91,12 @@ try {
   assert.equal(result.results[0].status, 'done');
   assert.equal(captured.downloadCount, 1, 'queued file should be downloaded from Drive');
   assert.equal(captured.ocrCount, 1, 'downloaded PDF should be sent through the configured OCR route');
-  assert.equal(captured.ocrBody.model, 'mistral-ocr-latest');
   assert.ok(captured.batches.length === 1, 'chunk replacement should use a single D1 batch');
   assert.ok(captured.batches[0].some((s) => /DELETE FROM eino_material_chunks/i.test(s.sql)));
   const inserts = captured.batches[0].filter((s) => /INSERT INTO eino_material_chunks/i.test(s.sql));
   assert.ok(inserts.length > 0, 'OCR text should be split and persisted into searchable chunks');
   assert.ok(inserts.some((s) => s.bindings.includes('dept-1')));
-  assert.ok(inserts.some((s) => s.bindings.at(-1) === 1), 'Mistral page index 0 should persist as PDF page 1');
+  assert.ok(inserts.every((s) => s.bindings.at(-1) === null), 'flat-text OCR must not invent page numbers');
   assert.equal(queueStatus, 'done', 'successful index must finish the queue item');
   console.log(`Eino PDF pipeline integration test passed: Drive download -> OCR -> ${inserts.length} searchable chunk(s) -> queue done.`);
 } finally {

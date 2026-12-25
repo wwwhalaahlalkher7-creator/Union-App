@@ -18,54 +18,53 @@ export function classifyEinoTask(input) {
 
 export function getProviderRegistry(env = {}) {
   const free = present(env.FREE_AI_BASE_URL) && present(env.FREE_AI_API_KEY);
-  const mistral = present(env.MISTRAL_API_KEY);
   const groq = present(env.GROQ_API_KEY);
+  const cloudflare = Boolean(env.AI && typeof env.AI.run === 'function') && bool(env.EINO_CLOUDFLARE_AI_ENABLED || 'true');
+  const openrouter = present(env.OPENROUTER_API_KEY || env.EINO_OPENROUTER_API_KEY) && bool(env.EINO_OPENROUTER_FREE_ONLY || 'true');
   // Gemini Free-tier prompts may be used to improve Google's products. It is
   // therefore available only to an explicitly enabled, public-data-only path.
   const gemini = present(env.GEMINI_API_KEY || env.EINO_GEMINI_API_KEY) && bool(env.EINO_GEMINI_FREE_TIER_ONLY);
   return Object.freeze({
-    mistral: { id:'mistral', enabled:mistral, priority:10, capabilities:['text','vision','ocr','stt','tts'] },
-    groq: { id:'groq', enabled:groq, priority:20, capabilities:['text','vision','stt','tts'] },
-    'free.ai': { id:'free.ai', enabled:free, priority:30, capabilities:['text','vision','ocr','stt','tts'] },
-    gemini: { id:'gemini', enabled:gemini, priority:40, capabilities:['text'], requiresPublicData:true },
+    cloudflare: { id:'cloudflare', enabled:cloudflare, priority:10, capabilities:['text'], dataTier:'private', privacyProfile:'cloudflare-workers-ai-zero-data-retention' },
+    groq: { id:'groq', enabled:groq, priority:20, capabilities:['text','vision','stt','tts'], dataTier:bool(env.EINO_GROQ_ZDR_CONFIRMED) ? 'private' : 'internal', privacyProfile:bool(env.EINO_GROQ_ZDR_CONFIRMED) ? 'zero-data-retention-confirmed' : 'temporary-reliability-retention-until-zdr' },
+    'free.ai': { id:'free.ai', enabled:free, priority:30, capabilities:['text','vision','ocr','stt','tts'], dataTier:'internal', privacyProfile:'external-model-provider-routing-review-required' },
+    'free-image-to-text': { id:'free-image-to-text', enabled:present(env.FREE_IMAGE_TO_TEXT_API_KEY), priority:40, capabilities:['ocr'], dataTier:'internal', privacyProfile:'uploaded-file-deleted-after-processing-vendor-claim' },
+    openrouter: { id:'openrouter', enabled:openrouter, priority:40, capabilities:['text'], requiresPublicData:true, freeOnly:true, privacyProfile:'upstream-provider-dependent-zdr-and-no-data-collection-requested' },
+    gemini: { id:'gemini', enabled:gemini, priority:50, capabilities:['text'], requiresPublicData:true, privacyProfile:'may-be-reviewed-and-used-for-product-improvement' },
   });
 }
 
 export function getModelRegistry(env = {}) {
   const text = [
-    { provider:'mistral', model:env.EINO_MISTRAL_TEXT_MODEL || 'mistral-small-2603', priority:10 },
+    { provider:'cloudflare', model:env.EINO_CLOUDFLARE_TEXT_MODEL || '@cf/zai-org/glm-4.7-flash', priority:10 },
     { provider:'groq', model:env.EINO_GROQ_TEXT_MODEL || 'openai/gpt-oss-120b', priority:20 },
     { provider:'free.ai', model:env.EINO_FREE_TEXT_MODEL || env.EINO_TEXT_MODEL || 'auto', priority:30 },
+    { provider:'openrouter', model:env.EINO_OPENROUTER_TEXT_MODEL || 'openrouter/free', priority:40, requiresPublicData:true },
   ];
-  // Specialist routes are opt-in. Do not silently activate models whose current
-  // provider plan may be metered; configure only after confirming no-cost access.
   for (const [task, variable] of [['math','EINO_GROQ_MATH_MODEL'], ['coding','EINO_GROQ_CODING_MODEL'], ['reasoning','EINO_GROQ_REASONING_MODEL'], ['academic','EINO_GROQ_ACADEMIC_MODEL']]) {
     const model = String(env[variable] || '').trim();
     if (model) text.push({ provider:'groq', model, priority:5, task });
   }
   if (present(env.GEMINI_API_KEY || env.EINO_GEMINI_API_KEY) && bool(env.EINO_GEMINI_FREE_TIER_ONLY)) {
-    text.push({ provider:'gemini', model:env.EINO_GEMINI_TEXT_MODEL || 'gemini-3.8-flash', priority:40, requiresPublicData:true });
+    text.push({ provider:'gemini', model:env.EINO_GEMINI_TEXT_MODEL || 'gemini-3.8-flash', priority:50, requiresPublicData:true });
   }
   return {
     text,
     vision: [
-      { provider:'mistral', model:env.EINO_MISTRAL_VISION_MODEL || 'mistral-small-2603', priority:10 },
-      { provider:'groq', model:env.EINO_GROQ_VISION_MODEL || 'qwen/qwen3.8-27b', priority:20 },
-      { provider:'free.ai', model:env.EINO_FREE_VISION_MODEL || 'auto', priority:30 },
+      { provider:'groq', model:env.EINO_GROQ_VISION_MODEL || 'qwen/qwen3.8-27b', priority:10 },
+      { provider:'free.ai', model:env.EINO_FREE_VISION_MODEL || 'auto', priority:20 },
     ],
     ocr: [
-      { provider:'mistral', model:env.EINO_MISTRAL_OCR_MODEL || 'mistral-ocr-latest', priority:10 },
-      { provider:'free.ai', model:env.EINO_FREE_OCR_MODEL || 'got-ocr2', priority:30 },
+      { provider:'free.ai', model:env.EINO_FREE_OCR_MODEL || 'got-ocr2', priority:10 },
+      { provider:'free-image-to-text', model:'free-image-to-text', priority:20 },
     ],
     stt: [
       { provider:'groq', model:env.EINO_GROQ_STT_MODEL || 'whisper-large-v3-turbo', priority:10 },
-      { provider:'mistral', model:env.EINO_MISTRAL_STT_MODEL || 'voxtral-mini-2602', priority:20 },
-      { provider:'free.ai', model:env.EINO_FREE_STT_MODEL || 'whisper', priority:30 },
+      { provider:'free.ai', model:env.EINO_FREE_STT_MODEL || 'whisper', priority:20 },
     ],
     tts: [
-      { provider:'mistral', model:env.EINO_MISTRAL_TTS_MODEL || 'voxtral-mini-tts-3-0', priority:10 },
-      { provider:'groq', model:env.EINO_GROQ_TTS_MODEL || 'canopylabs/orpheus-arabic-saudi', priority:20 },
-      { provider:'free.ai', model:env.EINO_FREE_TTS_MODEL || 'kokoro', priority:30 },
+      { provider:'groq', model:env.EINO_GROQ_TTS_MODEL || 'canopylabs/orpheus-arabic-saudi', priority:10 },
+      { provider:'free.ai', model:env.EINO_FREE_TTS_MODEL || 'kokoro', priority:20 },
     ],
   };
 }
@@ -73,12 +72,15 @@ export function getModelRegistry(env = {}) {
 export function getRoutesForCapability(env, capability, options = {}) {
   const providers = getProviderRegistry(env);
   const task = String(options.task || 'general');
-  const isPublic = options.dataClassification === 'public';
+  // Missing classification is treated as private (fail closed).
+  const classification = ['public','internal','private'].includes(options.dataClassification) ? options.dataClassification : 'private';
   const models = getModelRegistry(env)[capability] || [];
   return models.filter((route) => {
     const provider = providers[route.provider];
     if (!provider?.enabled || !provider.capabilities.includes(capability)) return false;
-    if (route.requiresPublicData || provider.requiresPublicData) return isPublic;
+    if (route.requiresPublicData || provider.requiresPublicData) return classification === 'public';
+    if (provider.dataTier === 'private' && !['private','internal','public'].includes(classification)) return false;
+    if (provider.dataTier === 'internal' && classification === 'private') return false;
     if (route.task && route.task !== task) return false;
     return true;
   }).sort((a,b) => a.priority - b.priority);
