@@ -55,7 +55,12 @@ function backoffMs(attempt, error) {
   return Math.min(1200, 250 * (2 ** attempt));
 }
 
-function retryable(error) { return RETRYABLE.has(Number(error?.status || 0)) || error?.name === 'AbortError'; }
+function retryable(error) {
+  // Deterministic model/configuration errors (notably Workers AI 5007) must
+  // move to the next configured model instead of retrying the same model.
+  if (error?.code === 'MODEL_NOT_FOUND' || error?.code === 'MODEL_ACCESS_RESTRICTED') return false;
+  return RETRYABLE.has(Number(error?.status || 0)) || error?.name === 'AbortError';
+}
 
 function safeProviderFailure(route, error, attempt) {
   return {
@@ -82,7 +87,10 @@ function failoverEligible(error, capability) {
   // OCR content/format rejections are provider-specific: another OCR engine may
   // support the same document even when the first engine returns 415/422.
   const ocrFormatRejection = capability === EINO_CAPABILITIES.OCR && [415, 422].includes(status);
-  return error?.code === 'PROVIDER_BUDGET_EXHAUSTED' || FAILOVER_STATUSES.has(status) || ocrFormatRejection || error?.name === 'AbortError';
+  return error?.code === 'PROVIDER_BUDGET_EXHAUSTED'
+    || error?.code === 'MODEL_NOT_FOUND'
+    || error?.code === 'MODEL_ACCESS_RESTRICTED'
+    || FAILOVER_STATUSES.has(status) || ocrFormatRejection || error?.name === 'AbortError';
 }
 
 function providerBudgetLimit(env, provider) {

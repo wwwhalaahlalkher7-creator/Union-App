@@ -13,7 +13,7 @@ checks = {
     'automatic task classification exists': 'classifyEinoTask' in registry and 'math' in registry and 'coding' in registry,
     'specialist models are opt-in': all(name in registry for name in ('EINO_GROQ_MATH_MODEL', 'EINO_GROQ_CODING_MODEL', 'EINO_GROQ_REASONING_MODEL')),
     'Gemini and OpenRouter are gated to public data': 'requiresPublicData' in registry and 'EINO_GEMINI_FREE_TIER_ONLY' in registry and 'EINO_OPENROUTER_FREE_ONLY' in registry,
-    'Cloudflare Workers AI is wired without a provider key': 'cloudflareChat' in index and 'EINO_CLOUDFLARE_TEXT_MODEL' in registry and '[ai]' in wrangler,
+    'Cloudflare Workers AI is wired with a private fallback model and no provider key': 'cloudflareChat' in index and 'EINO_CLOUDFLARE_TEXT_MODEL' in registry and 'EINO_CLOUDFLARE_TEXT_FALLBACK_MODEL' in registry and '[ai]' in wrangler,
     'OpenRouter enforces free and privacy routing': 'openrouter/free' in registry and "data_collection: 'deny'" in index and 'zdr: true' in index,
     'Mistral provider and deployment secret are removed': 'mistral' not in registry.lower() and not (root / 'services/api/src/providers/mistral.js').exists() and 'secret delete MISTRAL_API_KEY' in (root / 'ci/deploy_backend.sh').read_text(),
     'provider daily budget reservation exists': 'reserveProviderBudget' in (root / 'services/api/src/providers/router.js').read_text(),

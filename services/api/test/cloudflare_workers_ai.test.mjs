@@ -9,3 +9,11 @@ test('Cloudflare Workers AI stream errors retain provider, status and safe diagn
     (error) => error.provider === 'cloudflare' && error.status === 503 && error.message.includes('capacity unavailable'),
   );
 });
+
+test('Cloudflare Workers AI maps internal model-not-found code without treating it as transient', async () => {
+  const env = { AI: { async run() { throw new Error('5007: No such model undefined or task'); } } };
+  await assert.rejects(
+    cloudflareChatStream(env, { model: '@cf/zai-org/glm-4.7-flash', messages: [{ role: 'user', content: 'hello' }] }),
+    (error) => error.provider === 'cloudflare' && error.status === 400 && error.code === 'MODEL_NOT_FOUND',
+  );
+});

@@ -8,11 +8,26 @@ function providerError(status, body) {
 
 function normalizeAiError(cause) {
   const message = String(cause?.message || cause || 'Cloudflare Workers AI request failed').slice(0, 600);
-  const status = Number(cause?.status || cause?.statusCode || cause?.response?.status || 502);
-  const error = new Error(`Cloudflare Workers AI failed (${Number.isFinite(status) ? status : 502}): ${message}`);
+  // Workers AI binding errors sometimes omit `status` and `code` on the thrown
+  // AiError. Preserve the documented internal code embedded in its message.
+  const internalCode = Number(String(cause?.message || '').match(/\b(5007|3042|3036|3040|3007|3006|5018|5035)\b/)?.[1] || 0);
+  const explicitStatus = Number(cause?.status || cause?.statusCode || cause?.response?.status || 0);
+  const mappedStatus = internalCode === 5007 || internalCode === 3042 ? 400
+    : internalCode === 3036 || internalCode === 3040 ? 429
+    : internalCode === 3007 ? 408
+    : internalCode === 3006 ? 413
+    : internalCode === 5018 || internalCode === 5035 ? 403 : 0;
+  const status = explicitStatus || mappedStatus || 502;
+  const error = new Error(`Cloudflare Workers AI failed (${status}): ${message}`);
   error.provider = 'cloudflare';
-  error.status = Number.isFinite(status) && status >= 400 && status <= 599 ? status : 502;
-  error.code = String(cause?.code || cause?.name || 'CLOUDFLARE_AI_ERROR').slice(0, 100);
+  error.status = status >= 400 && status <= 599 ? status : 502;
+  error.code = internalCode === 5007 || internalCode === 3042 ? 'MODEL_NOT_FOUND'
+    : internalCode === 3036 ? 'DAILY_NEURON_LIMIT'
+    : internalCode === 3040 ? 'MODEL_CAPACITY_EXCEEDED'
+    : internalCode === 3007 ? 'MODEL_TIMEOUT'
+    : internalCode === 3006 ? 'REQUEST_TOO_LARGE'
+    : internalCode === 5018 || internalCode === 5035 ? 'MODEL_ACCESS_RESTRICTED'
+    : String(cause?.code || cause?.name || 'CLOUDFLARE_AI_ERROR').slice(0, 100);
   error.cause = cause;
   return error;
 }

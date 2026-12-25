@@ -65,9 +65,32 @@ try {
     }, { dataClassification: 'private', messages: [{ role: 'user', content: 'private routing test' }] });
   } catch (error) { privateFailure = error; }
   assert.ok(privateFailure, 'private request should fail when its approved provider fails');
-  assert.deepEqual(privateFailure.routing.candidates, ['cloudflare:@cf/zai-org/glm-4.7-flash']);
+  assert.deepEqual(privateFailure.routing.candidates, [
+    'cloudflare:@cf/zai-org/glm-4.7-flash',
+    'cloudflare:@cf/google/gemma-4-26b-a4b-it',
+  ]);
   assert.equal(privateFailure.routing.failures[0].provider, 'cloudflare');
   assert.equal(privateFailure.routing.failures[0].status, 404);
+  assert.equal(privateFailure.routing.failures.length, 2, 'private failure should try the second approved Cloudflare model');
+
+  // A deterministic 5007 model lookup failure must not retry the same model;
+  // it should immediately try the configured Cloudflare fallback model.
+  resetProviderCircuitState();
+  const modelAttempts = [];
+  const fallbackStream = new ReadableStream({ start(controller) {
+    controller.enqueue(encoder.encode('data: {\"response\":\"Fallback model works\"}\n\n'));
+    controller.enqueue(encoder.encode('data: [DONE]\n\n'));
+    controller.close();
+  } });
+  const fallbackResult = await routeTextStream({ AI: { async run(model) {
+    modelAttempts.push(model);
+    if (model === '@cf/zai-org/glm-4.7-flash') throw new Error('5007: No such model undefined or task');
+    return fallbackStream;
+  } } }, { messages: [{ role: 'user', content: 'private fallback test' }] });
+  assert.equal(fallbackResult.model, '@cf/google/gemma-4-26b-a4b-it');
+  assert.deepEqual(modelAttempts, ['@cf/zai-org/glm-4.7-flash', '@cf/google/gemma-4-26b-a4b-it']);
+  const fallbackParts = []; for await (const part of fallbackResult.chunks) fallbackParts.push(part);
+  assert.deepEqual(fallbackParts, ['Fallback model works']);
 
   // The handler leaves model selection unset and explicitly marks student chat private.
   const einoSource = readFileSync(new URL('../services/api/src/eino.js', import.meta.url), 'utf8');

@@ -37,6 +37,9 @@ export function getProviderRegistry(env = {}) {
 export function getModelRegistry(env = {}) {
   const text = [
     { provider:'cloudflare', model:env.EINO_CLOUDFLARE_TEXT_MODEL || '@cf/zai-org/glm-4.7-flash', priority:10 },
+    // Keep a second Cloudflare-hosted, Free-plan-compatible model available
+    // when the primary model is unavailable for this account or task.
+    { provider:'cloudflare', model:env.EINO_CLOUDFLARE_TEXT_FALLBACK_MODEL || '@cf/google/gemma-4-26b-a4b-it', priority:11 },
     { provider:'groq', model:env.EINO_GROQ_TEXT_MODEL || 'openai/gpt-oss-120b', priority:20 },
     { provider:'free.ai', model:env.EINO_FREE_TEXT_MODEL || env.EINO_TEXT_MODEL || 'auto', priority:30 },
     { provider:'openrouter', model:env.EINO_OPENROUTER_TEXT_MODEL || 'openrouter/free', priority:40, requiresPublicData:true },
