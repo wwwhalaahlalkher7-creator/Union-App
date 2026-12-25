@@ -1,0 +1,11 @@
+name: union_app_genkit_experiment
+description: Isolated Genkit Dart tool-calling experiment for Union-App learning.
+publish_to: none
+environment:
+  sdk: '>=3.13.0 <4.0.0'
+dependencies:
+  genkit: ^1.0.3
+  genkit_google_genai: ^1.2.0
+  schemantic: ^1.0.0
+dev_dependencies:
+  build_runner: ^2.17.2

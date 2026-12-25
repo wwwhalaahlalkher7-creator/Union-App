@@ -1684,6 +1684,7 @@ class _EinoScreenState extends State<EinoScreen> {
       case 'settings': return l10n.t('settings');
       case 'general-chat': return l10n.t('generalChat');
       case 'feedback': return l10n.t('feedbackReports');
+      case 'account-settings': return l10n.t('accountSettings');
       default: return l10n.t('einoActionOpen');
     }
   }
@@ -1695,9 +1696,14 @@ class _EinoScreenState extends State<EinoScreen> {
       'downloads': '/downloads', 'media': '/media', 'student': '/student',
       'notifications': '/notifications', 'tools': '/tools', 'market': '/market',
       'xp': '/xp', 'more': '/more', 'settings': '/settings',
-      'general-chat': '/general-chat', 'feedback': '/feedback',
+      'general-chat': '/general-chat', 'feedback': '/feedback', 'account-settings': '/account-settings',
     };
-    return routes[action.target];
+    final route = routes[action.target];
+    if (route == null) return null;
+    if (action.target == 'account-settings' && action.guide) {
+      return '$route?tour=password';
+    }
+    return route;
   }
 
   Widget _actionProposal(BuildContext context, EinoSuggestedAction action) {
@@ -1705,7 +1711,9 @@ class _EinoScreenState extends State<EinoScreen> {
     final cs = Theme.of(context).colorScheme;
     final executed = _executedActionKeys.contains(action.key);
     final label = action.type == 'navigate'
-        ? '${l10n.t('einoActionOpen')}: ${_actionTargetLabel(l10n, action.target ?? '')}'
+        ? (action.target == 'account-settings' && action.guide
+            ? 'فتح إعدادات الحساب وشرح تغيير كلمة المرور'
+            : '${l10n.t('einoActionOpen')}: ${_actionTargetLabel(l10n, action.target ?? '')}')
         : l10n.t('einoActionReadNotifications');
     return OutlinedButton.icon(
       onPressed: executed || _sending || _uploading ? null : () => _executeSuggestedAction(action),

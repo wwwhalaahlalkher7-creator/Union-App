@@ -381,10 +381,11 @@ class EinoChatResponse {
 }
 
 class EinoSuggestedAction {
-  const EinoSuggestedAction({required this.type, this.target, this.ids = const [], required this.label});
+  const EinoSuggestedAction({required this.type, this.target, this.guide = false, this.ids = const [], required this.label});
 
   final String type;
   final String? target;
+  final bool guide;
   final List<String> ids;
   final String label;
 
@@ -392,8 +393,8 @@ class EinoSuggestedAction {
       (type == 'navigate' && const {
         'home', 'schedule', 'materials', 'downloads', 'media', 'student',
         'notifications', 'tools', 'market', 'xp', 'more', 'settings',
-        'general-chat', 'feedback',
-      }.contains(target)) ||
+        'general-chat', 'feedback', 'account-settings',
+      }.contains(target) && (!guide || (target == 'account-settings' && guide))) ||
       (type == 'mark_notifications_read' && ids.isNotEmpty && ids.length <= 10);
 
   String get key => '$type:${target ?? ''}:${ids.join(',')}';
@@ -401,6 +402,7 @@ class EinoSuggestedAction {
   factory EinoSuggestedAction.fromJson(Map<String, dynamic> json) => EinoSuggestedAction(
         type: json['type']?.toString() ?? '',
         target: json['target']?.toString(),
+        guide: json['guide'] == true,
         ids: json['ids'] is List ? (json['ids'] as List).map((value) => value.toString()).where((value) => value.isNotEmpty).toList(growable: false) : const [],
         label: json['label']?.toString() ?? '',
       );

@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
+import 'package:showcaseview/showcaseview.dart';
 import '../../core/localization/app_localizations.dart';
 import '../../shared/widgets/screen_privacy.dart';
 import '../../core/errors/error_message.dart';
@@ -10,8 +11,14 @@ import '../../shared/utils/academic_labels.dart';
 import '../../shared/widgets/action_feedback.dart';
 import '../../shared/widgets/app_feedback.dart';
 
+final GlobalKey _passwordCurrentShowcaseKey = GlobalKey(debugLabel: 'password-current-showcase');
+final GlobalKey _passwordNewShowcaseKey = GlobalKey(debugLabel: 'password-new-showcase');
+final GlobalKey _passwordConfirmShowcaseKey = GlobalKey(debugLabel: 'password-confirm-showcase');
+final GlobalKey _passwordSaveShowcaseKey = GlobalKey(debugLabel: 'password-save-showcase');
+
 class StudentAccountScreen extends StatefulWidget {
-  const StudentAccountScreen({super.key});
+  const StudentAccountScreen({super.key, this.passwordTour = false});
+  final bool passwordTour;
   @override State<StudentAccountScreen> createState() => _StudentAccountScreenState();
 }
 
@@ -26,6 +33,7 @@ class _StudentAccountScreenState extends State<StudentAccountScreen> {
   Map<String,dynamic>? _profile;
   bool _loading = true, _savingSemester = false, _changingPassword = false;
   bool _hideCurrent = true, _hideNew = true, _hideConfirm = true;
+  bool _passwordTourStarted = false;
 
   @override void initState(){super.initState(); _load();}
   @override void dispose(){_currentPassword.dispose();_newPassword.dispose();_confirmPassword.dispose();super.dispose();}
@@ -91,7 +99,25 @@ class _StudentAccountScreenState extends State<StudentAccountScreen> {
   @override Widget build(BuildContext context){
     final l10n=AppLocalizations.of(context);
     if(_loading)return const Scaffold(body:Center(child:CircularProgressIndicator()));
-    return ScreenPrivacy(
+    return ShowCaseWidget(
+      enableAutoScroll: true,
+      disableBarrierInteraction: true,
+      blurValue: 0,
+      onFinish: () {},
+      builder: (showcaseContext) {
+        if (widget.passwordTour && !_passwordTourStarted) {
+          _passwordTourStarted = true;
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (!mounted) return;
+            ShowCaseWidget.of(showcaseContext).startShowCase([
+              _passwordCurrentShowcaseKey,
+              _passwordNewShowcaseKey,
+              _passwordConfirmShowcaseKey,
+              _passwordSaveShowcaseKey,
+            ]);
+          });
+        }
+        return ScreenPrivacy(
       enabled: !_hideCurrent || !_hideNew || !_hideConfirm,
       child: Scaffold(
       appBar:AppBar(title:Text(l10n.t('accountSettings'))),
@@ -121,13 +147,33 @@ class _StudentAccountScreenState extends State<StudentAccountScreen> {
           const SizedBox(height:6),
           Text(l10n.t('changePasswordHelp'),style:TextStyle(color:Theme.of(context).colorScheme.onSurfaceVariant,height:1.45)),
           const SizedBox(height:14),
-          TextField(controller:_currentPassword,obscureText:_hideCurrent,decoration:_dec(l10n.t('currentPassword'),Icons.lock_outline).copyWith(suffixIcon:IconButton(icon:Icon(_hideCurrent?Icons.visibility:Icons.visibility_off),onPressed:()=>setState(()=>_hideCurrent=!_hideCurrent)))),
+          Showcase(
+            key: _passwordCurrentShowcaseKey,
+            title: 'كلمة المرور الحالية',
+            description: 'أدخل كلمة المرور التي تستخدمها حالياً للتحقق من هويتك.',
+            child: TextField(controller:_currentPassword,obscureText:_hideCurrent,decoration:_dec(l10n.t('currentPassword'),Icons.lock_outline).copyWith(suffixIcon:IconButton(icon:Icon(_hideCurrent?Icons.visibility:Icons.visibility_off),onPressed:()=>setState(()=>_hideCurrent=!_hideCurrent)))),
+          ),
           const SizedBox(height:10),
-          TextField(controller:_newPassword,obscureText:_hideNew,decoration:_dec(l10n.t('newPassword'),Icons.lock_reset_outlined).copyWith(suffixIcon:IconButton(icon:Icon(_hideNew?Icons.visibility:Icons.visibility_off),onPressed:()=>setState(()=>_hideNew=!_hideNew)))),
+          Showcase(
+            key: _passwordNewShowcaseKey,
+            title: 'كلمة المرور الجديدة',
+            description: 'اختر كلمة مرور جديدة لا تقل عن 8 أحرف.',
+            child: TextField(controller:_newPassword,obscureText:_hideNew,decoration:_dec(l10n.t('newPassword'),Icons.lock_reset_outlined).copyWith(suffixIcon:IconButton(icon:Icon(_hideNew?Icons.visibility:Icons.visibility_off),onPressed:()=>setState(()=>_hideNew=!_hideNew)))),
+          ),
           const SizedBox(height:10),
-          TextField(controller:_confirmPassword,obscureText:_hideConfirm,decoration:_dec(l10n.t('confirmPassword'),Icons.lock_reset_outlined).copyWith(suffixIcon:IconButton(icon:Icon(_hideConfirm?Icons.visibility:Icons.visibility_off),onPressed:()=>setState(()=>_hideConfirm=!_hideConfirm)))),
+          Showcase(
+            key: _passwordConfirmShowcaseKey,
+            title: 'تأكيد كلمة المرور',
+            description: 'أعد كتابة كلمة المرور الجديدة للتأكد من تطابقهما.',
+            child: TextField(controller:_confirmPassword,obscureText:_hideConfirm,decoration:_dec(l10n.t('confirmPassword'),Icons.lock_reset_outlined).copyWith(suffixIcon:IconButton(icon:Icon(_hideConfirm?Icons.visibility:Icons.visibility_off),onPressed:()=>setState(()=>_hideConfirm=!_hideConfirm)))),
+          ),
           const SizedBox(height:14),
-          FilledButton.icon(onPressed:_changingPassword?null:_changePassword,icon:const Icon(Icons.password_outlined),label:Text(_changingPassword?l10n.t('changingPassword'):l10n.t('changePassword'))),
+          Showcase(
+            key: _passwordSaveShowcaseKey,
+            title: 'حفظ التغيير',
+            description: 'بعد التأكد من البيانات، اضغط هنا لتغيير كلمة المرور. لن تنفذ الجولة هذا الإجراء نيابةً عنك.',
+            child: FilledButton.icon(onPressed:_changingPassword?null:_changePassword,icon:const Icon(Icons.password_outlined),label:Text(_changingPassword?l10n.t('changingPassword'):l10n.t('changePassword'))),
+          ),
           const SizedBox(height:4),
           TextButton.icon(
             onPressed:_changingPassword?null:(){
@@ -141,6 +187,8 @@ class _StudentAccountScreenState extends State<StudentAccountScreen> {
         ]))),
       ]),
       ),
+        );
+      },
     );
   }
 

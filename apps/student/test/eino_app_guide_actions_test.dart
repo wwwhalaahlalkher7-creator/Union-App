@@ -15,8 +15,23 @@ void main() {
         'label': 'فتح رابط',
       });
 
+      final passwordGuide = EinoSuggestedAction.fromJson({
+        'type': 'navigate',
+        'target': 'account-settings',
+        'guide': true,
+        'label': 'شرح تغيير كلمة المرور',
+      });
+      final invalidGuide = EinoSuggestedAction.fromJson({
+        'type': 'navigate',
+        'target': 'https://example.com',
+        'guide': true,
+        'label': 'رابط خارجي',
+      });
+
       expect(valid.isValid, isTrue);
       expect(invalid.isValid, isFalse);
+      expect(passwordGuide.isValid, isTrue);
+      expect(invalidGuide.isValid, isFalse);
     });
 
     test('accepts bounded notification-read actions only', () {

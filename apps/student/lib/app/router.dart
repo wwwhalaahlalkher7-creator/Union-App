@@ -176,8 +176,8 @@ GoRouter buildRouter({
         );
       },
     ),
-    GoRoute(path: '/edit-profile', builder: (_, _) => const StudentAccountScreen()),
-    GoRoute(path: '/account-settings', builder: (_, _) => const StudentAccountScreen()),
+    GoRoute(path: '/edit-profile', builder: (_, state) => StudentAccountScreen(passwordTour: state.uri.queryParameters['tour'] == 'password')),
+    GoRoute(path: '/account-settings', builder: (_, state) => StudentAccountScreen(passwordTour: state.uri.queryParameters['tour'] == 'password')),
     GoRoute(path: '/settings', builder: (_, _) => SettingsScreen(currentThemeMode: themeMode(), onThemeModeChanged: onThemeModeChanged, locale: locale(), onLocaleChanged: onLocaleChanged, accentColorId: accentColorId?.call(), onAccentColorChanged: onAccentColorChanged)),
   ]);
 }
