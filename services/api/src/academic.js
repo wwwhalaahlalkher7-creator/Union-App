@@ -226,13 +226,16 @@ export async function schedule(ctx) {
   if (effective.error) return effective.error;
   if (!effective.id) return ok(ctx, { semester: null, department: null, items: [], days: [] });
 
-  const semester = await queryOne(ctx.env,
-    'SELECT id, name_ar, name_en, academic_year, number FROM semesters WHERE id = ? AND active = 1',
-    effective.id);
-  const department = await queryOne(ctx.env,
-    'SELECT id, name_ar, name_en, code FROM departments WHERE id = ? AND active = 1',
-    a.session.department_id);
-  const rows = await queryAll(ctx.env, `
+  // These three independent reads do not depend on each other. Run them
+  // together so schedule latency is bounded by the slowest query, not their sum.
+  const [semester, department, rows] = await Promise.all([
+    queryOne(ctx.env,
+      'SELECT id, name_ar, name_en, academic_year, number FROM semesters WHERE id = ? AND active = 1',
+      effective.id),
+    queryOne(ctx.env,
+      'SELECT id, name_ar, name_en, code FROM departments WHERE id = ? AND active = 1',
+      a.session.department_id),
+    queryAll(ctx.env, `
     SELECT sch.id, sch.semester_id, sch.department_id, sch.subject_id,
            sch.day_of_week, sch.start_time, sch.end_time, sch.room, sch.lecturer,
            s.code AS subject_code, s.name_ar AS subject_name, s.name_en AS subject_name_en
@@ -240,7 +243,8 @@ export async function schedule(ctx) {
     LEFT JOIN subjects s ON s.id = sch.subject_id
     WHERE sch.active = 1 AND sch.department_id = ? AND sch.semester_id = ?
     ORDER BY sch.day_of_week, sch.start_time, sch.end_time, s.sort_order, s.name_ar`,
-    a.session.department_id, effective.id);
+    a.session.department_id, effective.id),
+  ]);
 
   const items = rows.map(row => ({
     id: row.id, semesterId: row.semester_id, departmentId: row.department_id,
@@ -382,13 +386,28 @@ export async function materialProgress(ctx, materialId) {
     }
     percent = Math.round((Math.min(requestedPage, requestedPageCount) / requestedPageCount) * 100);
   }
-  const material = await queryOne(ctx.env, `SELECT m.id FROM materials m
+  // Fetch material authorization and this student's progress in one indexed
+  // read instead of two sequential D1 round-trips.
+  const material = await queryOne(ctx.env, `SELECT m.id,
+      mp.id AS progress_id, mp.progress_percent, mp.first_opened_at,
+      mp.last_opened_at, mp.completed_at, mp.active_seconds, mp.last_progress_at
+    FROM materials m
     JOIN subjects s ON s.id = m.subject_id
+    LEFT JOIN material_progress mp ON mp.material_id = m.id AND mp.student_id = ?
     WHERE m.id = ? AND m.active = 1 AND s.active = 1 AND s.department_id = ?
-      AND lower(trim(COALESCE(m.mime_type, ''))) = 'application/pdf'`, materialId, a.session.department_id);
+      AND lower(trim(COALESCE(m.mime_type, ''))) = 'application/pdf'
+    LIMIT 1`, a.session.student_id, materialId, a.session.department_id);
   if (!material) return error('MATERIAL_NOT_FOUND', 'المادة غير موجودة أو غير متاحة لهذا الطالب.', 404, ctx.requestId, ctx.cors);
 
-  const existing = await queryOne(ctx.env, 'SELECT * FROM material_progress WHERE student_id = ? AND material_id = ?', a.session.student_id, materialId);
+  const existing = material.progress_id ? {
+    id: material.progress_id,
+    progress_percent: material.progress_percent,
+    first_opened_at: material.first_opened_at,
+    last_opened_at: material.last_opened_at,
+    completed_at: material.completed_at,
+    active_seconds: material.active_seconds,
+    last_progress_at: material.last_progress_at,
+  } : null;
   const now = Date.now();
   const lastProgress = existing?.last_progress_at ? new Date(existing.last_progress_at).getTime() : null;
 
@@ -434,8 +453,16 @@ export async function materialProgress(ctx, materialId) {
     VALUES (?, ?, ?, ?, ?, ?)`)
     .bind(crypto.randomUUID(), a.session.student_id, materialId, eventType, nextPercent, 0).run();
 
-  const xpAwarded = await awardProgressXp(ctx, a.session.student_id, materialId, nextPercent);
-  const newlyAwardedBadges = await evaluateBadges(ctx, a.session.student_id);
+  // Repeated opens and duplicate page reports still update the event/history
+  // record, but they do not change XP or badge eligibility. Skip those expensive
+  // aggregate reads/writes unless this request creates or advances progress.
+  const progressChanged = !existing || nextPercent > Number(existing.progress_percent || 0);
+  const xpAwarded = progressChanged
+    ? await awardProgressXp(ctx, a.session.student_id, materialId, nextPercent)
+    : 0;
+  const newlyAwardedBadges = progressChanged
+    ? await evaluateBadges(ctx, a.session.student_id)
+    : [];
   return ok(ctx, { materialId, progressPercent: nextPercent, completed, activeSeconds, accepted: true, xpAwarded, newlyAwardedBadges });
 }
 

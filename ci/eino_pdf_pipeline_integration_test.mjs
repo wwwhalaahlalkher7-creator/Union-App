@@ -30,6 +30,7 @@ function statement(sql) {
         };
       }
       if (/SELECT drive_modified_at AS driveModifiedAt FROM materials/i.test(this.sql)) return { driveModifiedAt: null };
+      if (/SELECT 1 AS pending[\s\S]*FROM eino_material_index_queue/i.test(this.sql)) return queueStatus === 'queued' || queueStatus === 'processing' ? { pending: 1 } : null;
       return null;
     },
     async all() {

@@ -75,3 +75,15 @@ migration or deployment is performed as part of building this ZIP.
 - Mistral Voxtral TTS 3 quickstart and response contract: https://docs.mistral.ai/studio/audio/text-to-speech/quickstarts
 - Mistral audio pricing: https://docs.mistral.ai/inference/pricing
 - Groq Orpheus Arabic limits and pricing: https://console.groq.com/docs/text-to-speech/orpheus
+
+## Follow-up — student memory controls and history search
+
+- Added an authenticated-only memory manager in the student Eino drawer.
+- Students can list, create, edit, and delete their own memories from the UI.
+- Added a student-scoped memory update endpoint. It verifies ownership before
+  updating and refreshes the optional Chroma index; Chroma remains optional and
+  D1 remains the source of truth.
+- Added local title filtering for the loaded conversation history. It does not
+  transmit search terms or conversation titles to another service.
+- Existing automatic task classification and provider routing remain enabled;
+  no manual model picker or local/offline model runtime is introduced.

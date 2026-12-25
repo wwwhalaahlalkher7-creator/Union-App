@@ -1,3 +1,4 @@
+import { einoMathAdvanced } from './eino.js';
 import { databaseErrorResponse, error, logEvent } from './core.js';
 export { TrinexScheduler } from './scheduler.js';
 import { publicVersion, appUpdate, health, publicContentDetail, publicStudentProfile, publicList, publicMaterials, publicSettings, publicMarketItems } from './public.js';
@@ -28,14 +29,32 @@ import {
 import { adminImportPreview, adminImportCommit } from './admin_imports.js';
 import { adminDriveSync, adminDriveSyncStatus, adminDriveCreateFolder, adminDriveRenameItem, adminDriveUploadPdf, adminExams } from './drive.js';
 import { dispatchPushNotifications } from './notification_dispatch.js';
+import { cleanupOperationalData } from './maintenance.js';
 import {
-  eino, einoCapabilities, einoModels, einoMemoryList, einoMemoryCreate, einoMemoryDelete, adminIndexMaterialPdf,
+  eino, einoCapabilities, einoModels, einoMemoryList, einoMemoryCreate, einoMemoryUpdate, einoMemoryDelete, adminIndexMaterialPdf,
   einoConversationCreate, einoConversationList, einoConversationMessages, einoConversationMessageAppend, einoConversationDelete,
   einoVision, einoOcr, einoStt, einoTts, einoLongSummary, einoFileAnalysis, einoImage, processPendingEinoMaterialIndexes,
+  einoLearningProgress, einoLearningEventCreate, einoLearningRemedialQuiz, einoQuizCreate, einoQuizGenerateFromFile, einoQuizList, einoQuizSubmit, einoMathCheck, einoEngineeringCalculate, einoConversationExport,
 } from './eino.js';
 
 export default {
   async scheduled(controller, env, ctx) {
+    // Daily maintenance removes only expired sessions and bounded operational
+    // telemetry/rate-limit rows. Academic and user-generated records are kept.
+    if (controller?.cron === '0 2 * * *') {
+      try {
+        const cleanup = await cleanupOperationalData(env);
+        logEvent('info', 'operational_data_cleanup_completed', {
+          component: 'maintenance', operation: 'daily_cleanup',
+          processed: cleanup.deletedRows, count: cleanup.tablesProcessed,
+        });
+      } catch (error) {
+        logEvent('error', 'operational_data_cleanup_failed', {
+          component: 'maintenance', operation: 'daily_cleanup', errorName: error?.name || 'Error',
+        });
+      }
+    }
+
     // Hourly recovery re-arms the existing Durable Object alarm after deploys
     // or configuration changes. Normal admin writes also trigger rescheduling.
     if (controller?.cron === '0 * * * *' && env.SCHEDULER) {
@@ -211,11 +230,23 @@ export default {
       if (/^\/eino\/chats\/[^/]+\/messages$/.test(path) && request.method === 'GET') return einoConversationMessages(ctx, decodeURIComponent(path.split('/')[3]));
       if (/^\/eino\/chats\/[^/]+\/messages$/.test(path) && request.method === 'POST') return einoConversationMessageAppend(ctx, decodeURIComponent(path.split('/')[3]));
       if (/^\/eino\/chats\/[^/]+$/.test(path) && request.method === 'DELETE') return einoConversationDelete(ctx, decodeURIComponent(path.split('/')[3]));
+      if (path === '/eino/learning/progress' && request.method === 'GET') return einoLearningProgress(ctx);
+      if (path === '/eino/learning/events' && request.method === 'POST') return einoLearningEventCreate(ctx);
+      if (path === '/eino/learning/remedial-quiz' && request.method === 'POST') return einoLearningRemedialQuiz(ctx);
+      if (path === '/eino/quizzes' && request.method === 'GET') return einoQuizList(ctx);
+      if (path === '/eino/quizzes' && request.method === 'POST') return einoQuizCreate(ctx);
+      if (path === '/eino/quizzes/generate-from-file' && request.method === 'POST') return einoQuizGenerateFromFile(ctx);
+      if (/^\/eino\/quizzes\/[^/]+\/submit$/.test(path) && request.method === 'POST') return einoQuizSubmit(ctx, decodeURIComponent(path.split('/')[3]));
+      if (path === '/eino/math/check' && request.method === 'POST') return einoMathCheck(ctx);
+      if (path === '/eino/math/advanced' && request.method === 'POST') return einoMathAdvanced(ctx);
+      if (path === '/eino/engineering/calculate' && request.method === 'POST') return einoEngineeringCalculate(ctx);
+      if (/^\/eino\/chats\/[^/]+\/export$/.test(path) && request.method === 'GET') return einoConversationExport(ctx, decodeURIComponent(path.split('/')[3]));
       if (path === '/eino/capabilities' && request.method === 'GET') return einoCapabilities(ctx);
       if (path === '/eino/models' && request.method === 'GET') return einoModels(ctx);
       if (path === '/eino/memory' && request.method === 'GET') return einoMemoryList(ctx);
       if (path === '/eino/memory' && request.method === 'POST') return einoMemoryCreate(ctx);
-      if (/^\/eino\/memory\/[^/]+$/.test(path) && request.method === 'DELETE') return einoMemoryDelete(ctx, path.split('/')[3]);
+      if (/^\/eino\/memory\/[^/]+$/.test(path) && request.method === 'POST') return einoMemoryUpdate(ctx, decodeURIComponent(path.split('/')[3]));
+      if (/^\/eino\/memory\/[^/]+$/.test(path) && request.method === 'DELETE') return einoMemoryDelete(ctx, decodeURIComponent(path.split('/')[3]));
       if (path === '/eino/vision' && request.method === 'POST') return einoVision(ctx);
       if (path === '/eino/ocr' && request.method === 'POST') return einoOcr(ctx);
       if (path === '/eino/stt' && request.method === 'POST') return einoStt(ctx);

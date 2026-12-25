@@ -6,6 +6,10 @@ FREE_AI_API_KEY=""
 FREE_AI_BASE_URL=""
 MISTRAL_API_KEY=""
 GROQ_API_KEY=""
+# Optional Gemini key. Only use with an unbilled AI Studio Free-tier project.
+# Gemini Free-tier inputs may be used to improve Google products; runtime routing
+# additionally requires EINO_GEMINI_FREE_TIER_ONLY=true and public-only classification.
+EINO_GEMINI_API_KEY=""
 EINO_EMBEDDING_API_KEY=""
 GOOGLE_APPS_SCRIPT_DRIVE_TOKEN=""
 GOOGLE_APPS_SCRIPT_GMAIL_TOKEN=""

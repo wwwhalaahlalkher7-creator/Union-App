@@ -25,10 +25,11 @@ export const PDF_MATERIAL_MAX_XP = 60;
 export const EINO_MAX_MESSAGE = 4000;
 export const EINO_MAX_CONTEXT = 6000;
 export const EINO_WINDOW_SECONDS = 10 * 60;
-export const EINO_WINDOW_LIMIT = 20;
-export const EINO_STUDENT_DAILY_LIMIT_DEFAULT = 100;
+export const EINO_WINDOW_LIMIT = 20; // weighted user units per rolling 10-minute bucket
+export const EINO_REQUEST_WINDOW_LIMIT = 20; // requests per actor per rolling 10-minute bucket
+export const EINO_STUDENT_DAILY_LIMIT_DEFAULT = 150;
 export const EINO_GUEST_DAILY_LIMIT_DEFAULT = 20;
-export const EINO_GLOBAL_DAILY_LIMIT_DEFAULT = 2000;
+export const EINO_GLOBAL_DAILY_LIMIT_DEFAULT = 150000;
 
 // Capability budgets are weighted work units, not a monetary billing meter.
 // Text is measured in roughly 4k-character context units, media uses file/image

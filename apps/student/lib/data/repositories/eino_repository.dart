@@ -46,9 +46,7 @@ class EinoRepository {
           final response = EinoChatResponse(
             message,
             data['conversationId']?.toString(),
-            sources: data['sources'] is List
-                ? (data['sources'] as List).whereType<Map>().map((value) => EinoSource.fromJson(Map<String, dynamic>.from(value))).toList(growable: false)
-                : const [],
+            sources: [...(data['sources'] is List ? (data['sources'] as List).whereType<Map>().map((value) => EinoSource.fromJson(Map<String, dynamic>.from(value))) : const <EinoSource>[]), ...(data['webSources'] is List ? (data['webSources'] as List).whereType<Map>().map((value) => EinoSource.fromJson(Map<String, dynamic>.from(value))) : const <EinoSource>[])],
             grounded: data['grounding'] is Map,
             actions: data['actions'] is List
                 ? (data['actions'] as List).whereType<Map>().map((value) => EinoSuggestedAction.fromJson(Map<String, dynamic>.from(value))).where((action) => action.isValid).toList(growable: false)
@@ -100,7 +98,7 @@ class EinoRepository {
       return EinoChatResponse(
         data['message'].toString().trim(),
         data['conversationId']?.toString(),
-        sources: data['sources'] is List ? (data['sources'] as List).whereType<Map>().map((v) => EinoSource.fromJson(Map<String, dynamic>.from(v))).toList(growable: false) : const [],
+        sources: [...(data['sources'] is List ? (data['sources'] as List).whereType<Map>().map((v) => EinoSource.fromJson(Map<String, dynamic>.from(v))) : const <EinoSource>[]), ...(data['webSources'] is List ? (data['webSources'] as List).whereType<Map>().map((v) => EinoSource.fromJson(Map<String, dynamic>.from(v))) : const <EinoSource>[])],
         grounded: data['grounding'] is Map,
         actions: data['actions'] is List
             ? (data['actions'] as List).whereType<Map>().map((value) => EinoSuggestedAction.fromJson(Map<String, dynamic>.from(value))).where((action) => action.isValid).toList(growable: false)
@@ -142,23 +140,6 @@ class EinoRepository {
       'role': user ? 'user' : 'assistant',
       'content': content,
     });
-  }
-
-  Future<EinoGeneratedImage> generateImage({required String prompt, int? seed}) async {
-    final json = await _client.postJson('/api/v1/eino/image', body: {
-      'prompt': prompt.trim(),
-      'seed': ?seed,
-    });
-    final data = json['data'];
-    if (data is Map && data['imageBase64'] != null) {
-      return EinoGeneratedImage(
-        base64: data['imageBase64'].toString(),
-        contentType: data['contentType']?.toString() ?? 'image/jpeg',
-        provider: data['provider']?.toString(),
-        model: data['model']?.toString(),
-      );
-    }
-    throw const ApiException('No valid generated image was received from Eino.');
   }
 
   Future<String> imageAnalysis({required String imageDataUrl, String prompt = 'حلل هذه الصورة بدقة، واقرأ النصوص والمخططات والعناصر المهمة فيها. إذا كانت أكاديمية فاشرح ما يظهر فيها دون اختلاق معلومات.', String? conversationId, String? attachmentName}) async {
@@ -268,8 +249,99 @@ class EinoRepository {
     throw const ApiException('No valid Eino memory response was received.');
   }
 
+  Future<EinoMemory> updateMemory({required String id, required String content, String category = 'general'}) async {
+    final json = await _client.postJson('/api/v1/eino/memory/$id', body: {'content': content, 'category': category});
+    final data = json['data'];
+    if (data is Map) return EinoMemory.fromJson(Map<String, dynamic>.from(data));
+    throw const ApiException('No valid Eino memory response was received.');
+  }
+
   Future<void> forgetMemory(String id) async {
     await _client.deleteJson('/api/v1/eino/memory/$id');
+  }
+
+  Future<Map<String, dynamic>> learningProgress({int limit = 100}) async {
+    final response = await _client.getJson('/api/v1/eino/learning/progress', query: {'limit': '$limit'}, forceRefresh: true);
+    final data = response['data'];
+    return data is Map ? Map<String, dynamic>.from(data) : <String, dynamic>{};
+  }
+
+  Future<void> recordLearningEvent({required String topic, String eventType = 'study', int minutes = 0, double? score, String? notes}) async {
+    await _client.postJson('/api/v1/eino/learning/events', body: {
+      'topic': topic, 'eventType': eventType, 'minutes': minutes,
+      if (score != null) 'score': score, if (notes != null && notes.trim().isNotEmpty) 'notes': notes.trim(),
+    });
+  }
+
+  Future<List<Map<String, dynamic>>> quizzes({int limit = 30}) async {
+    final response = await _client.getJson('/api/v1/eino/quizzes', query: {'limit': '$limit'}, forceRefresh: true);
+    final data = response['data'];
+    final values = data is Map && data['quizzes'] is List ? data['quizzes'] as List : const [];
+    return values.whereType<Map>().map((value) => Map<String, dynamic>.from(value)).toList(growable: false);
+  }
+
+  Future<Map<String, dynamic>> createQuiz({required String title, String? subject, required List<Map<String, dynamic>> questions}) async {
+    final response = await _client.postJson('/api/v1/eino/quizzes', body: {
+      'title': title, if (subject != null) 'subject': subject, 'questions': questions,
+    });
+    final data = response['data'];
+    if (data is Map) return Map<String, dynamic>.from(data);
+    throw const ApiException('تعذر حفظ الاختبار.');
+  }
+
+  Future<Map<String, dynamic>> generateQuizFromPdf({required List<int> bytes, required String filename, int questionCount = 10, String difficulty = 'mixed', String? subject}) async {
+    final response = await _client.postMultipartBytes(
+      '/api/v1/eino/quizzes/generate-from-file',
+      bytes: bytes,
+      filename: filename,
+      fieldName: 'file',
+      contentType: 'application/pdf',
+      fields: {
+        'questionCount': '$questionCount',
+        'difficulty': difficulty,
+        if (subject != null && subject.trim().isNotEmpty) 'subject': subject.trim(),
+      },
+    );
+    final data = response['data'];
+    if (data is Map) return Map<String, dynamic>.from(data);
+    throw const ApiException('تعذر إنشاء اختبار من المحاضرة.');
+  }
+
+  Future<Map<String, dynamic>> createRemedialQuiz({String? topic}) async {
+    final response = await _client.postJson('/api/v1/eino/learning/remedial-quiz', body: {
+      if (topic != null && topic.trim().isNotEmpty) 'topic': topic.trim(),
+    });
+    final data = response['data'];
+    if (data is Map) return Map<String, dynamic>.from(data);
+    throw const ApiException('تعذر إنشاء الاختبار العلاجي.');
+  }
+
+  Future<Map<String, dynamic>> submitQuiz({required String quizId, required List<int?> answers}) async {
+    final response = await _client.postJson('/api/v1/eino/quizzes/$quizId/submit', body: {'answers': answers});
+    final data = response['data'];
+    if (data is Map) return Map<String, dynamic>.from(data);
+    throw const ApiException('تعذر تصحيح الاختبار.');
+  }
+
+  Future<Map<String, dynamic>> calculateEngineering(Map<String, dynamic> input) async {
+    final response = await _client.postJson('/api/v1/eino/engineering/calculate', body: input);
+    final data = response['data'];
+    if (data is Map) return Map<String, dynamic>.from(data);
+    throw const ApiException('تعذر تنفيذ الحساب الهندسي.');
+  }
+
+  Future<Map<String, dynamic>> advancedMath(Map<String, dynamic> input) async {
+    final response = await _client.postJson('/api/v1/eino/math/advanced', body: input);
+    final data = response['data'];
+    if (data is Map) return Map<String, dynamic>.from(data);
+    throw const ApiException('تعذر تنفيذ العملية الرياضية المتقدمة.');
+  }
+
+  Future<double> verifyArithmetic(String expression) async {
+    final response = await _client.postJson('/api/v1/eino/math/check', body: {'expression': expression});
+    final data = response['data'];
+    if (data is Map && data['result'] is num) return (data['result'] as num).toDouble();
+    throw const ApiException('تعذر التحقق من العملية الحسابية.');
   }
 
   String _textFrom(Map<String, dynamic> json, String fallback) {
@@ -288,14 +360,6 @@ class EinoTtsAudio {
   final String? url;
   final String? base64;
   final String contentType;
-}
-
-class EinoGeneratedImage {
-  const EinoGeneratedImage({required this.base64, required this.contentType, this.provider, this.model});
-  final String base64;
-  final String contentType;
-  final String? provider;
-  final String? model;
 }
 
 class EinoChatStreamEvent {
@@ -343,20 +407,22 @@ class EinoSuggestedAction {
 }
 
 class EinoSource {
-  const EinoSource({this.title, this.subjectName, this.url, this.materialId, this.subjectId, this.pageNumber});
+  const EinoSource({this.title, this.subjectName, this.url, this.materialId, this.subjectId, this.pageNumber, this.year});
   final String? title;
   final String? subjectName;
   final String? url;
   final String? materialId;
   final String? subjectId;
   final int? pageNumber;
+  final int? year;
   factory EinoSource.fromJson(Map<String, dynamic> json) => EinoSource(
     title: json['title']?.toString(),
-    subjectName: json['subjectName']?.toString(),
+    subjectName: (json['subjectName'] ?? json['source'])?.toString(),
     url: json['url']?.toString(),
     materialId: json['materialId']?.toString(),
     subjectId: json['subjectId']?.toString(),
     pageNumber: json['pageNumber'] is num ? (json['pageNumber'] as num).toInt() : int.tryParse(json['pageNumber']?.toString() ?? ''),
+    year: json['year'] is num ? (json['year'] as num).toInt() : int.tryParse(json['year']?.toString() ?? ''),
   );
 }
 

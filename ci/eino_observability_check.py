@@ -18,6 +18,7 @@ checks={
  'no ip column': 'ip TEXT' not in mg, 
  'no student id column':'student_id' not in mg.lower(),
  'provider detail telemetry migration':'CREATE TABLE IF NOT EXISTS eino_provider_telemetry' in detail_mg,
+ 'provider budget migration':'CREATE TABLE IF NOT EXISTS eino_provider_budget_usage' in (root/'services/api/migrations/0049_eino_provider_budget.sql').read_text(),
  'provider telemetry is hourly aggregated':'UNIQUE(bucket_started_at, capability, actor_type, provider, model, status)' in detail_mg,
  'provider telemetry has no prompt or response data':'prompt TEXT' not in detail_mg.lower() and 'response TEXT' not in detail_mg.lower(),
  'provider telemetry has no identity or IP fields':'student_id' not in detail_mg.lower() and 'ip TEXT' not in detail_mg.lower(),

@@ -19,6 +19,8 @@ import 'eino_orb.dart' show EinoMotionSession;
 import 'eino_face.dart';
 import 'eino_widgets.dart';
 import 'eino_vision_optimizer.dart';
+import 'eino_interactive_lab.dart';
+import 'eino_advanced_engineering_lab.dart';
 import '../../shared/widgets/app_feedback.dart';
 
 class EinoScreen extends StatefulWidget {
@@ -43,6 +45,7 @@ class _EinoScreenState extends State<EinoScreen> {
   final _player = AudioPlayer();
   late EinoRepository _repository;
   bool _ready = false;
+  bool _loggedIn = false;
   bool _sending = false;
   bool _streamHasContent = false;
   bool _stopRequested = false;
@@ -62,6 +65,7 @@ class _EinoScreenState extends State<EinoScreen> {
   final List<EinoConversation> _history = [];
   String? _conversationId;
   final Set<String> _executedActionKeys = <String>{};
+  String _historyQuery = '';
 
   EinoMessage? get _latestAssistantMessage {
     for (final message in _messages.reversed) {
@@ -133,7 +137,8 @@ class _EinoScreenState extends State<EinoScreen> {
 
   Future<void> _init() async {
     _repository = AppDependencies.instance.eino;
-    if (mounted) setState(() => _ready = true);
+    final loggedIn = await AppDependencies.instance.authStorage.isLoggedIn;
+    if (mounted) setState(() { _ready = true; _loggedIn = loggedIn; });
     // Let the route reveal finish before a first-use privacy dialog can appear.
     if (widget.animatedEntrance) {
       await Future<void>.delayed(const Duration(milliseconds: 620));
@@ -279,8 +284,10 @@ class _EinoScreenState extends State<EinoScreen> {
       sourceCitations: response.sources.map((source) {
         final title = source.title?.trim().isNotEmpty == true ? source.title!.trim() : 'ملف أكاديمي';
         final subject = source.subjectName?.trim().isNotEmpty == true ? ' • ${source.subjectName!.trim()}' : '';
-        final page = source.pageNumber != null ? ' • الصفحة ${source.pageNumber}' : ' • رقم الصفحة غير متاح';
-        return '$title$subject$page';
+        final page = source.pageNumber != null ? ' • الصفحة ${source.pageNumber}' : '';
+        final year = source.year != null ? ' • ${source.year}' : '';
+        final url = source.url?.trim().isNotEmpty == true ? '\n${source.url}' : '';
+        return '$title$subject$page$year$url';
       }).toList(growable: false),
       actions: response.actions,
     );
@@ -310,7 +317,7 @@ class _EinoScreenState extends State<EinoScreen> {
       var historyText = history.where((m) => !m.isError && m.text != prompt).map((m) => '${m.user ? 'المستخدم' : 'إينو'}: ${m.text}').join('\n');
       // Keep the app context safely below the Worker limit even when earlier
       // turns contain long code blocks or detailed explanations.
-      if (historyText.length > 4200) historyText = historyText.substring(historyText.length - 4200);
+      if (historyText.length > 3600) historyText = historyText.substring(historyText.length - 3600);
       final contextPayload = [
         'صفحة المستخدم الحالية: ${_sourceLabel(l10n)}.',
         'وقت الجهاز المحلي: ${DateTime.now().toIso8601String()}.',
@@ -440,17 +447,12 @@ class _EinoScreenState extends State<EinoScreen> {
       showDragHandle: true,
       builder: (context) => SafeArea(
         child: Wrap(children: [
-          ListTile(leading: const Icon(Icons.auto_awesome_outlined), title: const Text('توليد صورة'), subtitle: const Text('أنشئ صورة جديدة من وصفك'), onTap: () => Navigator.pop(context, 'generate')),
           ListTile(leading: const Icon(Icons.image_outlined), title: Text(l10n.t('einoAttachImage')), subtitle: Text(l10n.t('einoVisionSubtitle')), onTap: () => Navigator.pop(context, 'image')),
           ListTile(leading: const Icon(Icons.description_outlined), title: Text(l10n.t('einoAttachDocument')), subtitle: Text(l10n.t('einoDocumentSubtitle')), onTap: () => Navigator.pop(context, 'document')),
         ]),
       ),
     );
     if (!mounted || choice == null) return;
-    if (choice == 'generate') {
-      await _generateImage();
-      return;
-    }
     final result = await FilePicker.platform.pickFiles(withData: true, type: choice == 'image' ? FileType.image : FileType.custom, allowedExtensions: choice == 'document' ? ['pdf', 'docx', 'txt', 'md', 'csv', 'xlsx', 'pptx'] : null);
     if (result == null || result.files.isEmpty) return;
     final file = result.files.single;
@@ -525,72 +527,6 @@ class _EinoScreenState extends State<EinoScreen> {
         setState(() => _uploading = false);
         if (operationSucceeded) _showSuccessMoodBriefly();
       }
-    }
-  }
-
-  Future<void> _generateImage() async {
-    final prompt = await _askImageGenerationPrompt();
-    if (!mounted || prompt == null || prompt.trim().isEmpty) return;
-    if (_conversationId == null && await AppDependencies.instance.authStorage.isLoggedIn) {
-      _conversationId = await _repository.createConversation(title: 'توليد صورة: ${prompt.length > 55 ? '${prompt.substring(0, 55)}…' : prompt}');
-      await _loadHistory();
-    }
-    _clearTransientMoods();
-    setState(() => _uploading = true);
-    var operationSucceeded = false;
-    try {
-      final result = await _repository.generateImage(prompt: prompt);
-      if (!mounted) return;
-      setState(() {
-        _messages.add(EinoMessage(true, '🎨 $prompt'));
-        _messages.add(EinoMessage(false, 'تم إنشاء الصورة بناءً على وصفك.', imageBase64: result.base64, imageContentType: result.contentType));
-      });
-      operationSucceeded = true;
-      if (_conversationId != null) {
-        await _repository.appendConversationMessage(conversationId: _conversationId!, user: true, content: '🎨 $prompt');
-        await _repository.appendConversationMessage(conversationId: _conversationId!, user: false, content: 'تم إنشاء صورة بواسطة Eino.');
-        await _loadHistory();
-      }
-    } catch (e) {
-      if (mounted) {
-        setState(() => _messages.add(EinoMessage(false, ErrorMessage.from(context, e, fallbackKey: 'einoGenericError'), isError: true, retryPrompt: prompt)));
-        _showErrorMoodBriefly();
-      }
-    } finally {
-      if (mounted) {
-        setState(() => _uploading = false);
-        if (operationSucceeded) _showSuccessMoodBriefly();
-      }
-      _scrollToBottom();
-    }
-  }
-
-  Future<String?> _askImageGenerationPrompt() async {
-    final controller = TextEditingController();
-    try {
-      return await showDialog<String>(
-        context: context,
-        builder: (context) => AlertDialog(
-          title: const Text('توليد صورة'),
-          content: TextField(
-            controller: controller,
-            autofocus: true,
-            minLines: 3,
-            maxLines: 6,
-            textDirection: TextDirection.rtl,
-            decoration: const InputDecoration(
-              hintText: 'اكتب وصف الصورة التي تريدها…',
-              border: OutlineInputBorder(),
-            ),
-          ),
-          actions: [
-            TextButton(onPressed: () => Navigator.pop(context), child: const Text('إلغاء')),
-            FilledButton(onPressed: () => Navigator.pop(context, controller.text.trim()), child: const Text('توليد')),
-          ],
-        ),
-      );
-    } finally {
-      controller.dispose();
     }
   }
 
@@ -884,6 +820,461 @@ class _EinoScreenState extends State<EinoScreen> {
     }
   }
 
+  Future<void> _openLearningHub() async {
+    if (!_loggedIn) {
+      AppFeedback.show(context, message: 'سجّل الدخول لاستخدام أدوات التعلم وحفظ تقدمك.', type: AppFeedbackType.info);
+      return;
+    }
+    Map<String, dynamic> progress = <String, dynamic>{};
+    List<Map<String, dynamic>> quizzes = <Map<String, dynamic>>[];
+    var loading = true;
+    String? error;
+    try {
+      final values = await Future.wait([_repository.learningProgress(), _repository.quizzes()]);
+      progress = values[0] as Map<String, dynamic>;
+      quizzes = values[1] as List<Map<String, dynamic>>;
+    } catch (e) { error = e.toString(); }
+    loading = false;
+    if (!mounted) return;
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(builder: (context, setDialogState) {
+        Future<void> refresh() async {
+          setDialogState(() { loading = true; error = null; });
+          try {
+            final values = await Future.wait([_repository.learningProgress(), _repository.quizzes()]);
+            progress = values[0] as Map<String, dynamic>;
+            quizzes = values[1] as List<Map<String, dynamic>>;
+          } catch (e) { error = e.toString(); }
+          if (context.mounted) setDialogState(() => loading = false);
+        }
+        final summary = progress['summary'] is Map ? Map<String, dynamic>.from(progress['summary']) : <String, dynamic>{};
+        final topics = progress['topics'] is List ? (progress['topics'] as List).whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList() : <Map<String, dynamic>>[];
+        final insights = progress['insights'] is Map ? Map<String, dynamic>.from(progress['insights']) : <String, dynamic>{};
+        final weakTopics = insights['weakTopics'] is List ? (insights['weakTopics'] as List).whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList() : <Map<String, dynamic>>[];
+        final recommendations = insights['recommendations'] is List ? (insights['recommendations'] as List).whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList() : <Map<String, dynamic>>[];
+        final studyPlan = progress['studyPlan'] is List ? (progress['studyPlan'] as List).whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList() : <Map<String, dynamic>>[];
+        final adaptive = progress['adaptiveDifficulty'] is Map ? Map<String, dynamic>.from(progress['adaptiveDifficulty']) : <String, dynamic>{};
+        return AlertDialog(
+          title: const Row(children: [Icon(Icons.school_outlined), SizedBox(width: 9), Text('مركز التعلم')]),
+          content: SizedBox(width: double.maxFinite, height: 430, child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            if (loading) const LinearProgressIndicator(),
+            if (error != null) Text(error!, style: const TextStyle(color: Colors.red)),
+            Wrap(spacing: 8, runSpacing: 8, children: [
+              _learningStat('ساعات الدراسة', '${((num.tryParse('${summary['totalMinutes']}') ?? 0) / 60).toStringAsFixed(1)}', Icons.schedule),
+              _learningStat('الموضوعات', '${summary['topicCount'] ?? 0}', Icons.menu_book_outlined),
+              _learningStat('الأنشطة', '${summary['eventCount'] ?? 0}', Icons.insights_outlined),
+              _learningStat('متوسط النتائج', summary['averageScore'] == null ? '—' : '${(num.tryParse('${summary['averageScore']}') ?? 0).toStringAsFixed(1)}%', Icons.trending_up),
+            ]),
+            const SizedBox(height: 12),
+            Row(children: [
+              Expanded(child: FilledButton.icon(onPressed: () async { await _recordStudyActivity(); await refresh(); }, icon: const Icon(Icons.add_task), label: const Text('تسجيل مذاكرة'))),
+              const SizedBox(width: 8),
+              Expanded(child: OutlinedButton.icon(onPressed: _createInteractiveQuiz, icon: const Icon(Icons.quiz_outlined), label: const Text('إنشاء اختبار'))),
+            ]),
+            const SizedBox(height: 7),
+            OutlinedButton.icon(onPressed: _generateQuizFromPdf, icon: const Icon(Icons.picture_as_pdf_outlined), label: const Text('إنشاء اختبار من محاضرة PDF')),
+            const SizedBox(height: 8),
+            Row(children: [Expanded(child: OutlinedButton.icon(onPressed: _openMathVerifier, icon: const Icon(Icons.calculate_outlined), label: const Text('الحساب الرياضي'))), const SizedBox(width: 8), Expanded(child: OutlinedButton.icon(onPressed: _openEngineeringLab, icon: const Icon(Icons.engineering_outlined), label: const Text('المختبر الهندسي')))]),
+            const SizedBox(height: 7),
+            OutlinedButton.icon(onPressed: _openAdvancedMathLab, icon: const Icon(Icons.functions_outlined), label: const Text('مختبر الرياضيات المتقدمة')) ,
+            const SizedBox(height: 7),
+            OutlinedButton.icon(onPressed: _openInteractiveLab, icon: const Icon(Icons.science_outlined), label: const Text('المختبر التفاعلي: رسوم ومحاكاة')),
+            const SizedBox(height: 7),
+            OutlinedButton.icon(onPressed: _openAdvancedEngineeringLab, icon: const Icon(Icons.precision_manufacturing_outlined), label: const Text('المختبر الهندسي المتقدم')),
+            const SizedBox(height: 7),
+            OutlinedButton.icon(onPressed: _openInteractiveTutor, icon: const Icon(Icons.record_voice_over_outlined), label: const Text('جلسة المعلم التفاعلي')) ,
+            const Divider(height: 20),
+            const Text('اختباراتك المحفوظة', style: TextStyle(fontWeight: FontWeight.w800)),
+            const SizedBox(height: 4),
+            if (quizzes.isEmpty) const Text('لم تنشئ اختبارات بعد.', style: TextStyle(fontSize: 12)),
+            if (quizzes.isNotEmpty) SizedBox(height: 82, child: ListView.builder(scrollDirection: Axis.horizontal, itemCount: quizzes.length, itemBuilder: (_, i) {
+              final quiz = quizzes[i];
+              return SizedBox(width: 205, child: Card(child: Padding(padding: const EdgeInsets.all(9), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(quiz['title']?.toString() ?? 'اختبار', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w700)),
+                const Spacer(),
+                Text('${quiz['questionCount'] ?? 0} سؤال • ${quiz['attempts'] ?? 0} محاولة', style: const TextStyle(fontSize: 11)),
+              ]))));
+            })),
+            const Divider(height: 20),
+            Row(children: [const Icon(Icons.insights_outlined, size: 18), const SizedBox(width: 7), const Expanded(child: Text('تحليل مستواك الدراسي', style: TextStyle(fontWeight: FontWeight.w800))), Text(_learningTrendLabel(insights['trend']?.toString()), style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700))]),
+            if (adaptive.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 5), child: Text('الصعوبة التكيفية التالية: ${_difficultyLabel(adaptive['difficulty']?.toString())} — ${adaptive['reason'] ?? ''}', style: const TextStyle(fontSize: 11))),
+            if (studyPlan.isNotEmpty) ...[const SizedBox(height: 8), const Text('مسارك التعليمي المقترح', style: TextStyle(fontWeight: FontWeight.w800)), ...studyPlan.take(3).map((item) => ListTile(dense: true, contentPadding: EdgeInsets.zero, leading: const Icon(Icons.route_outlined), title: Text('${item['topic']}'), subtitle: Text('${item['nextAction']} • ${item['completedSteps']}/${item['totalSteps']} خطوات'), trailing: Text(item['averageScore'] == null ? 'جديد' : '${item['averageScore']}%')))],
+            if (recommendations.isNotEmpty) ...recommendations.take(3).map((item) => Padding(padding: const EdgeInsets.only(top: 6), child: Container(width: double.infinity, padding: const EdgeInsets.all(9), decoration: BoxDecoration(color: Theme.of(context).colorScheme.surfaceContainerHighest, borderRadius: BorderRadius.circular(10)), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text(item['reason']?.toString() ?? '', style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700)), const SizedBox(height: 3), Text(item['action']?.toString() ?? '', style: const TextStyle(fontSize: 11))])))),
+            if (weakTopics.isNotEmpty) ...[
+              const SizedBox(height: 5),
+              const Text('موضوعات تحتاج إلى مراجعة', style: TextStyle(fontWeight: FontWeight.w800, color: Colors.deepOrange)),
+              ...weakTopics.take(3).map((item) => ListTile(dense: true, contentPadding: EdgeInsets.zero, title: Text('${item['topic']}'), subtitle: Text('متوسط الأداء: ${item['averageScore']}%'), trailing: IconButton(tooltip: 'اختبار علاجي', icon: const Icon(Icons.replay_circle_filled_outlined), onPressed: () => _createRemedialQuiz(item['topic']?.toString())))),
+            ],
+            const Divider(height: 20),
+            const Text('الموضوعات الأخيرة', style: TextStyle(fontWeight: FontWeight.w800)),
+            const SizedBox(height: 5),
+            Expanded(child: topics.isEmpty ? const Center(child: Text('لم تسجل أنشطة دراسية بعد. ابدأ بتسجيل أول جلسة مذاكرة.')) : ListView.separated(
+              itemCount: topics.length, separatorBuilder: (_, __) => const Divider(height: 1),
+              itemBuilder: (_, i) { final item = topics[i]; final score = item['averageScore']; return ListTile(dense: true, contentPadding: EdgeInsets.zero,
+                leading: const Icon(Icons.auto_stories_outlined), title: Text('${item['topic'] ?? 'موضوع'}'),
+                subtitle: Text('${item['activities'] ?? 0} نشاط • ${item['minutes'] ?? 0} دقيقة'),
+                trailing: score == null ? null : Text('${(num.tryParse('$score') ?? 0).toStringAsFixed(0)}%'),
+              ); },
+            )),
+          ])),
+          actions: [TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('إغلاق'))],
+        );
+      }),
+    );
+  }
+
+  String _difficultyLabel(String? value) => switch (value) { 'easy' => 'سهل', 'medium' => 'متوسط', 'hard' => 'صعب', 'mixed' => 'متدرج', _ => 'متوسط' };
+
+  String _learningTrendLabel(String? trend) => switch (trend) {
+    'improving' => 'في تحسن ↗', 'declining' => 'يحتاج انتباهاً ↘', 'stable' => 'مستقر', _ => 'بيانات غير كافية',
+  };
+
+  Future<void> _createRemedialQuiz(String? topic) async {
+    try {
+      final generated = await _repository.createRemedialQuiz(topic: topic);
+      final id = generated['id']?.toString();
+      final questions = generated['questions'] is List ? (generated['questions'] as List).whereType<Map>().map((q) => Map<String, dynamic>.from(q)).toList() : <Map<String, dynamic>>[];
+      if (id == null || id.isEmpty || questions.isEmpty) throw StateError('لا توجد أسئلة علاجية متاحة حالياً.');
+      if (!mounted) return;
+      await _runInteractiveQuiz(id: id, title: generated['title']?.toString() ?? 'اختبار علاجي', questions: questions);
+    } catch (e) {
+      if (mounted) AppFeedback.show(context, message: e.toString(), type: AppFeedbackType.info);
+    }
+  }
+
+  Widget _learningStat(String label, String value, IconData icon) => Container(
+    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+    decoration: BoxDecoration(color: Theme.of(context).colorScheme.surfaceContainerHighest, borderRadius: BorderRadius.circular(12)),
+    child: Row(mainAxisSize: MainAxisSize.min, children: [Icon(icon, size: 17), const SizedBox(width: 6), Text('$label: $value', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700))]),
+  );
+
+  Future<void> _recordStudyActivity() async {
+    final topic = TextEditingController();
+    final minutes = TextEditingController(text: '25');
+    final notes = TextEditingController();
+    final accepted = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(
+      title: const Text('تسجيل جلسة مذاكرة'),
+      content: Column(mainAxisSize: MainAxisSize.min, children: [
+        TextField(controller: topic, autofocus: true, decoration: const InputDecoration(labelText: 'المادة أو الموضوع')),
+        TextField(controller: minutes, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'المدة بالدقائق')),
+        TextField(controller: notes, maxLines: 2, decoration: const InputDecoration(labelText: 'ملاحظات (اختياري)')),
+      ]),
+      actions: [TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('إلغاء')), FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('تسجيل'))],
+    ));
+    if (accepted == true && topic.text.trim().isNotEmpty) {
+      final value = int.tryParse(minutes.text.trim()) ?? 0;
+      try {
+        await _repository.recordLearningEvent(topic: topic.text.trim(), eventType: 'study', minutes: value.clamp(0, 600).toInt(), notes: notes.text.trim());
+        if (mounted) AppFeedback.show(context, message: 'تم تسجيل جلسة المذاكرة.', type: AppFeedbackType.success);
+      } catch (e) { if (mounted) AppFeedback.show(context, message: e.toString(), type: AppFeedbackType.error); }
+    }
+    topic.dispose(); minutes.dispose(); notes.dispose();
+  }
+
+  Future<void> _openMathVerifier() async {
+    final expression = TextEditingController();
+    double? result;
+    String? error;
+    var checking = false;
+    await showDialog<void>(context: context, builder: (ctx) => StatefulBuilder(builder: (ctx, setStateDialog) => AlertDialog(
+      title: const Text('التحقق الحسابي'),
+      content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        const Text('أدخل تعبيراً حسابياً للتحقق منه بمحرك مستقل.'),
+        const SizedBox(height: 10),
+        TextField(controller: expression, textDirection: TextDirection.ltr, decoration: const InputDecoration(hintText: '(180 × 3 × 10) + (240 × 4 × 10)', border: OutlineInputBorder())),
+        if (checking) const Padding(padding: EdgeInsets.only(top: 12), child: LinearProgressIndicator()),
+        if (result != null) Padding(padding: const EdgeInsets.only(top: 12), child: Text('النتيجة المتحقق منها: $result', style: const TextStyle(fontWeight: FontWeight.w800, color: Colors.green))),
+        if (error != null) Padding(padding: const EdgeInsets.only(top: 8), child: Text(error!, style: const TextStyle(color: Colors.red))),
+      ]),
+      actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('إغلاق')), FilledButton(onPressed: checking ? null : () async {
+        setStateDialog(() { checking = true; result = null; error = null; });
+        try { final value = await _repository.verifyArithmetic(expression.text); if (ctx.mounted) setStateDialog(() => result = value); }
+        catch (e) { if (ctx.mounted) setStateDialog(() => error = e.toString()); }
+        if (ctx.mounted) setStateDialog(() => checking = false);
+      }, child: const Text('تحقق'))],
+    )));
+    expression.dispose();
+  }
+
+  Future<void> _openAdvancedMathLab() async {
+    var operation = 'polynomial_derivative';
+    final coefficients = TextEditingController(text: '3,2,4');
+    final a = TextEditingController(text: '1');
+    final b = TextEditingController(text: '-3');
+    final c = TextEditingController(text: '2');
+    Map<String, dynamic>? result;
+    String? failure;
+    var busy = false;
+    await showDialog<void>(context: context, builder: (dialogContext) => StatefulBuilder(builder: (ctx, setMathState) => AlertDialog(
+      title: const Row(children: [Icon(Icons.functions_outlined), SizedBox(width: 8), Text('مختبر الرياضيات المتقدمة')]),
+      content: SizedBox(width: double.maxFinite, child: SingleChildScrollView(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
+        const Text('عمليات رمزية وحلول جبرية حتمية. معاملات كثيرة الحدود مرتبة من الحد الثابت إلى أعلى قوة.'),
+        DropdownButton<String>(value: operation, isExpanded: true, items: const [DropdownMenuItem(value:'polynomial_derivative',child:Text('اشتقاق كثيرة حدود')),DropdownMenuItem(value:'polynomial_integral',child:Text('تكامل كثيرة حدود')),DropdownMenuItem(value:'quadratic_roots',child:Text('حل معادلة تربيعية'))], onChanged:busy?null:(v)=>setMathState(() { operation=v??operation; result=null; failure=null; })),
+        if (operation.startsWith('polynomial_')) TextField(controller:coefficients,textDirection:TextDirection.ltr,decoration:const InputDecoration(labelText:'المعاملات مثال: 3,2,4',helperText:'تمثل 3 + 2x + 4x²')),
+        if (operation == 'quadratic_roots') ...[
+          TextField(controller:a,textDirection:TextDirection.ltr,keyboardType:const TextInputType.numberWithOptions(signed:true,decimal:true),decoration:const InputDecoration(labelText:'المعامل a')),
+          TextField(controller:b,textDirection:TextDirection.ltr,keyboardType:const TextInputType.numberWithOptions(signed:true,decimal:true),decoration:const InputDecoration(labelText:'المعامل b')),
+          TextField(controller:c,textDirection:TextDirection.ltr,keyboardType:const TextInputType.numberWithOptions(signed:true,decimal:true),decoration:const InputDecoration(labelText:'المعامل c')),
+        ],
+        if (busy) const LinearProgressIndicator(),
+        if (result != null) Padding(padding:const EdgeInsets.only(top:10),child:Text('${result!['representation']?.toString() ?? 'الجذور: ${(result!['roots'] as List? ?? const []).join(' ، ')}'}${operation == 'polynomial_integral' ? ' + C' : ''}',style:const TextStyle(fontWeight:FontWeight.w800))),
+        if (failure != null) Text(failure!,style:const TextStyle(color:Colors.red)),
+      ]))),
+      actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('إغلاق')),FilledButton.icon(onPressed:busy?null:()async{
+        setMathState(() { busy=true; result=null; failure=null; });
+        try {
+          Map<String,dynamic> payload;
+          if(operation.startsWith('polynomial_')) {
+            final values=coefficients.text.split(',').map((v)=>double.tryParse(v.trim())).toList();
+            if(values.isEmpty||values.length>6||values.any((v)=>v==null)) throw const FormatException('أدخل من 1 إلى 6 معاملات رقمية مفصولة بفواصل.');
+            payload={'operation':operation,'coefficients':values};
+          } else {
+            final av=double.tryParse(a.text),bv=double.tryParse(b.text),cv=double.tryParse(c.text);
+            if(av==null||bv==null||cv==null) throw const FormatException('أدخل معاملات صحيحة.');
+            payload={'operation':operation,'a':av,'b':bv,'c':cv};
+          }
+          final value=await _repository.advancedMath(payload);
+          if(ctx.mounted)setMathState(()=>result=value);
+        } catch(e) { if(ctx.mounted)setMathState(()=>failure=e is FormatException?e.message:e.toString()); }
+        if(ctx.mounted)setMathState(()=>busy=false);
+      },icon:const Icon(Icons.calculate),label:const Text('تنفيذ'))]
+    )));
+    coefficients.dispose();a.dispose();b.dispose();c.dispose();
+  }
+
+  Future<void> _openInteractiveTutor() async {
+    if (!_loggedIn) {
+      AppFeedback.show(context, message: 'سجّل الدخول لحفظ جلستك التعليمية.', type: AppFeedbackType.info);
+      return;
+    }
+    final topic = TextEditingController();
+    final question = TextEditingController();
+    final transcript = <String>[];
+    String level = 'beginner';
+    var busy = false;
+    String? failure;
+    String? conversationId;
+    await showDialog<void>(context: context, builder: (dialogContext) => StatefulBuilder(builder: (ctx, setTutorState) {
+      Future<void> sendTurn() async {
+        final text = question.text.trim();
+        if (text.isEmpty || busy) return;
+        setTutorState(() { busy = true; failure = null; });
+        try {
+          conversationId ??= await _repository.createConversation(title: 'درس تفاعلي: ${topic.text.trim().isEmpty ? 'جلسة تعليمية' : topic.text.trim()}');
+          final prompt = 'أنت معلم إينو التفاعلي. اشرح بأسلوب حواري تدريجي، اسأل سؤال تحقق واحداً في نهاية كل رد، ولا تكشف الحل الكامل قبل محاولة الطالب. إذا أخطأ فاشرح موضع الخطأ بلطف. مستوى الطالب: ${level == 'beginner' ? 'مبتدئ' : level == 'intermediate' ? 'متوسط' : 'متقدم'}. الموضوع: ${topic.text.trim().isEmpty ? 'حدده من الحوار' : topic.text.trim()}. رسالة الطالب: $text';
+          final contextText = transcript.take(12).join('\n');
+          final response = await _repository.chat(prompt: prompt, context: contextText, conversationId: conversationId);
+          transcript.add('الطالب: $text');
+          transcript.add('إينو: ${response.message}');
+          await _repository.appendConversationMessage(conversationId: conversationId!, user: true, content: text);
+          await _repository.appendConversationMessage(conversationId: conversationId!, user: false, content: response.message);
+          question.clear();
+        } catch (e) { failure = e.toString(); }
+        if (ctx.mounted) setTutorState(() => busy = false);
+      }
+      return AlertDialog(
+        title: const Row(children: [Icon(Icons.record_voice_over_outlined), SizedBox(width: 8), Text('المعلم التفاعلي')]),
+        content: SizedBox(width: double.maxFinite, height: 440, child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          const Text('تعلّم بالحوار: تشرح إينو المفهوم، ثم تسألك سؤالاً قصيراً لتتأكد من فهمك.'),
+          const SizedBox(height: 8),
+          TextField(controller: topic, decoration: const InputDecoration(labelText: 'الموضوع أو المادة')),
+          DropdownButton<String>(value: level, isExpanded: true, items: const [DropdownMenuItem(value:'beginner',child:Text('مبتدئ')),DropdownMenuItem(value:'intermediate',child:Text('متوسط')),DropdownMenuItem(value:'advanced',child:Text('متقدم'))], onChanged: busy ? null : (v)=>setTutorState(()=>level=v??level)),
+          const Divider(),
+          Expanded(child: transcript.isEmpty ? const Center(child: Text('ابدأ بطرح سؤال أو اطلب شرح المفهوم من الصفر.')) : ListView.builder(itemCount: transcript.length,itemBuilder:(_,i)=>Padding(padding:const EdgeInsets.symmetric(vertical:5),child:Align(alignment:i.isEven?Alignment.centerRight:Alignment.centerLeft,child:Container(padding:const EdgeInsets.all(10),decoration:BoxDecoration(color:i.isEven?Theme.of(ctx).colorScheme.primaryContainer:Theme.of(ctx).colorScheme.surfaceContainerHighest,borderRadius:BorderRadius.circular(12)),child:Text(transcript[i])))))),
+          TextField(controller: question, minLines: 1, maxLines: 3, decoration: const InputDecoration(hintText: 'اكتب سؤالك أو إجابتك...', border: OutlineInputBorder()), onSubmitted: (_) => sendTurn()),
+          if (failure != null) Text(failure!, style: const TextStyle(color: Colors.red, fontSize: 11)),
+          if (busy) const LinearProgressIndicator(),
+        ])),
+        actions: [TextButton(onPressed: busy?null:()=>Navigator.pop(ctx),child:const Text('إنهاء الجلسة')),FilledButton.icon(onPressed:busy?null:sendTurn,icon:const Icon(Icons.send),label:const Text('إرسال'))],
+      );
+    }));
+    topic.dispose(); question.dispose();
+  }
+
+  Future<void> _openInteractiveLab() async {
+    await showDialog<void>(context: context, builder: (_) => const EinoInteractiveLab());
+  }
+
+  Future<void> _openAdvancedEngineeringLab() async {
+    await showDialog<void>(context: context, builder: (_) => const EinoAdvancedEngineeringLab());
+  }
+
+  Future<void> _openEngineeringLab() async {
+    const modes = <String, String>{'newton_second_law':'قانون نيوتن الثاني (القوة)', 'ohms_law':'قانون أوم (الجهد)', 'density':'الكثافة', 'kinematics':'الحركة بتسارع ثابت', 'vector_2d':'محصلة متجهين ثنائيي الأبعاد', 'unit_conversion':'تحويل الوحدات', 'electrical_power':'القدرة الكهربائية', 'series_resistance':'مقاومات على التوالي', 'parallel_resistance':'مقاومات على التوازي', 'normal_stress':'الإجهاد الطبيعي', 'axial_strain':'الانفعال المحوري', 'moment':'عزم القوة', 'rectangle':'مساحة ومحيط مستطيل', 'concrete_volume':'حجم الخرسانة'};
+    const fields = <String, List<String>>{'newton_second_law':['mass','acceleration'], 'ohms_law':['current','resistance'], 'density':['mass','volume'], 'kinematics':['initialVelocity','acceleration','time'], 'vector_2d':['x1','y1','x2','y2'], 'unit_conversion':['value'], 'electrical_power':['voltage','current'], 'series_resistance':['resistance1','resistance2'], 'parallel_resistance':['resistance1','resistance2'], 'normal_stress':['force','area'], 'axial_strain':['changeLength','originalLength'], 'moment':['force','arm'], 'rectangle':['length','width'], 'concrete_volume':['length','width','height']};
+    const labels = <String, String>{'mass':'الكتلة (kg)','acceleration':'التسارع (m/s²)','current':'التيار (A)','resistance':'المقاومة (Ω)','volume':'الحجم (m³)','initialVelocity':'السرعة الابتدائية (m/s)','time':'الزمن (s)','x1':'المتجه الأول X','y1':'المتجه الأول Y','x2':'المتجه الثاني X','y2':'المتجه الثاني Y','value':'القيمة','voltage':'الجهد (V)','resistance1':'المقاومة الأولى (Ω)','resistance2':'المقاومة الثانية (Ω)','force':'القوة (N)','area':'المساحة (m²)','changeLength':'التغير في الطول (m)','originalLength':'الطول الأصلي (m)','arm':'ذراع القوة (m)','length':'الطول (m)','width':'العرض (m)','height':'الارتفاع (m)'};
+    var mode = 'newton_second_law';
+    final controllers = <String, TextEditingController>{for (final key in ['mass','acceleration','current','resistance','volume','initialVelocity','time','x1','y1','x2','y2','value','voltage','resistance1','resistance2','force','area','changeLength','originalLength','arm','length','width','height']) key: TextEditingController()};
+    final from = TextEditingController(text: 'km'); final to = TextEditingController(text: 'm');
+    Map<String, dynamic>? output; String? failure; var busy = false;
+    await showDialog<void>(context: context, builder: (dialogContext) => StatefulBuilder(builder: (ctx, setDialogState) => AlertDialog(
+      title: const Row(children: [Icon(Icons.engineering_outlined), SizedBox(width: 8), Text('المختبر الهندسي')]),
+      content: SizedBox(width: double.maxFinite, child: SingleChildScrollView(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
+        const Text('حسابات هندسية وفيزيائية حتمية مع إظهار القانون المستخدم.'), const SizedBox(height: 10),
+        DropdownButton<String>(value: mode, isExpanded: true, items: modes.entries.map((e) => DropdownMenuItem(value: e.key, child: Text(e.value))).toList(), onChanged: busy ? null : (v) => setDialogState(() { mode = v ?? mode; output = null; failure = null; })),
+        ...fields[mode]!.map((key) => Padding(padding: const EdgeInsets.only(top: 8), child: TextField(controller: controllers[key], keyboardType: const TextInputType.numberWithOptions(decimal: true, signed: true), decoration: InputDecoration(labelText: labels[key], border: const OutlineInputBorder())))),
+        if (mode == 'unit_conversion') Row(children: [Expanded(child: TextField(controller: from, decoration: const InputDecoration(labelText: 'من (km, m, cm...)'))), const SizedBox(width: 8), Expanded(child: TextField(controller: to, decoration: const InputDecoration(labelText: 'إلى (m, cm...)')))]),
+        if (busy) const Padding(padding: EdgeInsets.only(top: 12), child: LinearProgressIndicator()),
+        if (output != null) Padding(padding: const EdgeInsets.only(top: 12), child: DecoratedBox(decoration: BoxDecoration(color: Theme.of(context).colorScheme.surfaceContainerHighest, borderRadius: BorderRadius.circular(12)), child: Padding(padding: const EdgeInsets.all(12), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text('النتيجة: ${output!['value']} ${output!['unit']}', style: const TextStyle(fontWeight: FontWeight.w800)), const SizedBox(height: 4), Text('القانون: ${output!['formula']}'), if (output!['angleDegrees'] != null) Text('زاوية المحصلة: ${output!['angleDegrees']}°'), const SizedBox(height: 4), const Text('تم التحقق بواسطة محرك الحساب الهندسي.', style: TextStyle(fontSize: 11, color: Colors.green))])))),
+        if (failure != null) Padding(padding: const EdgeInsets.only(top: 8), child: Text(failure!, style: const TextStyle(color: Colors.red))),
+      ]))),
+      actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('إغلاق')), FilledButton.icon(onPressed: busy ? null : () async {
+        setDialogState(() { busy = true; output = null; failure = null; });
+        try { final payload = <String, dynamic>{'mode':mode}; for (final key in fields[mode]!) { final value = double.tryParse(controllers[key]!.text.trim()); if (value == null) throw const FormatException('أدخل قيماً رقمية صحيحة لكل الحقول.'); payload[key] = value; } if (mode == 'unit_conversion') { payload['from'] = from.text.trim(); payload['to'] = to.text.trim(); } final result = await _repository.calculateEngineering(payload); if (ctx.mounted) setDialogState(() => output = result); }
+        catch (e) { if (ctx.mounted) setDialogState(() => failure = e is FormatException ? e.message : e.toString()); }
+        if (ctx.mounted) setDialogState(() => busy = false);
+      }, icon: const Icon(Icons.calculate), label: const Text('احسب'))],
+    )));
+    for (final controller in controllers.values) { controller.dispose(); } from.dispose(); to.dispose();
+  }
+
+  Future<void> _generateQuizFromPdf() async {
+    if (!_loggedIn) {
+      AppFeedback.show(context, message: 'سجّل الدخول لإنشاء الاختبارات وحفظها.', type: AppFeedbackType.info);
+      return;
+    }
+    final settings = await showDialog<Map<String, dynamic>>(context: context, builder: (ctx) {
+      var count = 10;
+      var difficulty = 'mixed';
+      final subject = TextEditingController();
+      return StatefulBuilder(builder: (ctx, setDialogState) => AlertDialog(
+        title: const Text('اختبار من محاضرة PDF'),
+        content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          const Text('ستقرأ إينو محتوى المحاضرة ثم تنشئ أسئلة من المعلومات الواردة فيها فقط.'),
+          const SizedBox(height: 12),
+          TextField(controller: subject, decoration: const InputDecoration(labelText: 'المادة أو الموضوع (اختياري)')),
+          const SizedBox(height: 10),
+          const Text('عدد الأسئلة'),
+          DropdownButton<int>(value: count, isExpanded: true, items: [5, 10, 15, 20].map((v) => DropdownMenuItem(value: v, child: Text('$v أسئلة'))).toList(), onChanged: (v) => setDialogState(() => count = v ?? 10)),
+          const SizedBox(height: 6),
+          const Text('مستوى الصعوبة'),
+          DropdownButton<String>(value: difficulty, isExpanded: true, items: const [DropdownMenuItem(value: 'easy', child: Text('سهل')), DropdownMenuItem(value: 'medium', child: Text('متوسط')), DropdownMenuItem(value: 'hard', child: Text('صعب')), DropdownMenuItem(value: 'mixed', child: Text('متدرج ومتنوع')), DropdownMenuItem(value: 'adaptive', child: Text('يتكيف مع مستواي'))], onChanged: (v) => setDialogState(() => difficulty = v ?? 'mixed')),
+        ]),
+        actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('إلغاء')), FilledButton(onPressed: () => Navigator.pop(ctx, {'count': count, 'difficulty': difficulty, 'subject': subject.text.trim()}), child: const Text('اختيار المحاضرة'))],
+      ));
+    });
+    if (settings == null || !mounted) return;
+    final picked = await FilePicker.platform.pickFiles(type: FileType.custom, allowedExtensions: const ['pdf'], withData: true);
+    if (picked == null || picked.files.isEmpty) return;
+    final file = picked.files.single;
+    final bytes = file.bytes;
+    if (bytes == null || bytes.isEmpty) return;
+    if (bytes.length > 20 * 1024 * 1024) {
+      AppFeedback.show(context, message: 'حجم المحاضرة يتجاوز الحد المسموح (20MB).', type: AppFeedbackType.warning);
+      return;
+    }
+    setState(() => _uploading = true);
+    try {
+      final generated = await _repository.generateQuizFromPdf(
+        bytes: bytes,
+        filename: file.name,
+        questionCount: settings['count'] as int,
+        difficulty: settings['difficulty'] as String,
+        subject: (settings['subject'] as String).isEmpty ? null : settings['subject'] as String,
+      );
+      final id = generated['id']?.toString();
+      final questions = generated['questions'] is List
+          ? (generated['questions'] as List).whereType<Map>().map((q) => Map<String, dynamic>.from(q)).toList()
+          : <Map<String, dynamic>>[];
+      if (id == null || id.isEmpty || questions.isEmpty) throw StateError('لم يرجع الخادم اختباراً صالحاً.');
+      if (!mounted) return;
+      AppFeedback.show(context, message: 'تم إنشاء ${questions.length} سؤالاً وحفظ الاختبار.', type: AppFeedbackType.success);
+      await _runInteractiveQuiz(id: id, title: generated['title']?.toString() ?? 'اختبار من ${file.name}', questions: questions);
+    } catch (e) {
+      if (mounted) AppFeedback.show(context, message: e.toString(), type: AppFeedbackType.error);
+    } finally {
+      if (mounted) setState(() => _uploading = false);
+    }
+  }
+
+  Future<void> _createInteractiveQuiz() async {
+    final title = TextEditingController();
+    final subject = TextEditingController();
+    final drafts = <_EinoQuizDraft>[_EinoQuizDraft()];
+    try {
+      final accepted = await showDialog<bool>(context: context, builder: (ctx) => StatefulBuilder(builder: (ctx, setDialogState) => AlertDialog(
+        title: const Text('إنشاء اختبار تفاعلي'),
+        content: SizedBox(width: double.maxFinite, height: 520, child: Column(children: [
+          TextField(controller: title, decoration: const InputDecoration(labelText: 'عنوان الاختبار')),
+          TextField(controller: subject, decoration: const InputDecoration(labelText: 'المادة أو الموضوع')),
+          const SizedBox(height: 8),
+          Expanded(child: ListView.builder(itemCount: drafts.length, itemBuilder: (_, index) {
+            final q = drafts[index];
+            return Card(margin: const EdgeInsets.only(bottom: 10), child: Padding(padding: const EdgeInsets.all(10), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              Row(children: [Expanded(child: Text('السؤال ${index + 1}', style: const TextStyle(fontWeight: FontWeight.w800))), if (drafts.length > 1) IconButton(onPressed: () { setDialogState(() { drafts.removeAt(index).dispose(); }); }, icon: const Icon(Icons.delete_outline))]),
+              TextField(controller: q.prompt, maxLines: 2, decoration: const InputDecoration(labelText: 'نص السؤال')),
+              for (var option = 0; option < 4; option++) Row(children: [Radio<int>(value: option, groupValue: q.correctIndex, onChanged: (v) => setDialogState(() => q.correctIndex = v ?? 0)), Expanded(child: TextField(controller: q.options[option], decoration: InputDecoration(labelText: 'الخيار ${option + 1}')))]),
+              TextField(controller: q.explanation, decoration: const InputDecoration(labelText: 'تفسير الإجابة (اختياري)')),
+              const Text('حدد الإجابة الصحيحة من أزرار الاختيار.', style: TextStyle(fontSize: 11)),
+            ]));
+          })),
+          Align(alignment: AlignmentDirectional.centerStart, child: TextButton.icon(onPressed: drafts.length >= 40 ? null : () => setDialogState(() => drafts.add(_EinoQuizDraft())), icon: const Icon(Icons.add), label: const Text('إضافة سؤال'))),
+        ])),
+        actions: [TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('إلغاء')), FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('حفظ الاختبار'))],
+      )));
+      if (accepted != true) return;
+      if (title.text.trim().isEmpty || drafts.any((q) => q.prompt.text.trim().isEmpty || q.options.any((o) => o.text.trim().isEmpty))) {
+        if (mounted) AppFeedback.show(context, message: 'أكمل عنوان الاختبار ونص كل سؤال وخياراته الأربعة.', type: AppFeedbackType.warning);
+        return;
+      }
+      final questions = drafts.map((q) => <String, dynamic>{
+        'prompt': q.prompt.text.trim(), 'options': q.options.map((o) => o.text.trim()).toList(),
+        'correctIndex': q.correctIndex, 'explanation': q.explanation.text.trim(),
+      }).toList();
+      final saved = await _repository.createQuiz(title: title.text.trim(), subject: subject.text.trim().isEmpty ? null : subject.text.trim(), questions: questions);
+      final id = saved['id']?.toString();
+      if (id == null || id.isEmpty) throw StateError('لم يُرجع الخادم معرّف الاختبار.');
+      if (mounted) await _runInteractiveQuiz(id: id, title: title.text.trim(), questions: questions);
+    } catch (e) {
+      if (mounted) AppFeedback.show(context, message: e.toString(), type: AppFeedbackType.error);
+    } finally {
+      title.dispose(); subject.dispose(); for (final q in drafts) { q.dispose(); }
+    }
+  }
+
+  Future<void> _runInteractiveQuiz({required String id, required String title, required List<Map<String, dynamic>> questions}) async {
+    final answers = List<int?>.filled(questions.length, null);
+    var submitting = false;
+    Map<String, dynamic>? result;
+    await showDialog<void>(context: context, barrierDismissible: false, builder: (ctx) => StatefulBuilder(builder: (ctx, setDialogState) => AlertDialog(
+      title: Text(title),
+      content: SizedBox(width: double.maxFinite, height: 500, child: result == null ? Column(children: [
+        Text('أجب عن ${questions.length} سؤالاً ثم أرسل إجاباتك للتصحيح.'), const SizedBox(height: 8),
+        Expanded(child: ListView.builder(itemCount: questions.length, itemBuilder: (_, index) {
+          final q = questions[index]; final options = (q['options'] as List).map((e) => e.toString()).toList();
+          return Card(child: Padding(padding: const EdgeInsets.all(10), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Text('${index + 1}. ${q['prompt']}', style: const TextStyle(fontWeight: FontWeight.w700)),
+            for (var option = 0; option < options.length; option++) RadioListTile<int>(dense: true, contentPadding: EdgeInsets.zero, value: option, groupValue: answers[index], onChanged: (v) => setDialogState(() => answers[index] = v), title: Text(options[option])),
+          ]));
+        })),
+      ]) : _quizResultView(result!, questions)),
+      actions: result == null ? [TextButton(onPressed: submitting ? null : () => Navigator.pop(ctx), child: const Text('إغلاق')), FilledButton(onPressed: submitting || answers.any((a) => a == null) ? null : () async {
+        setDialogState(() => submitting = true);
+        try { final response = await _repository.submitQuiz(quizId: id, answers: answers); if (ctx.mounted) setDialogState(() { result = response; submitting = false; }); }
+        catch (e) { if (ctx.mounted) { setDialogState(() => submitting = false); AppFeedback.show(ctx, message: e.toString(), type: AppFeedbackType.error); } }
+      }, child: submitting ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)) : const Text('تصحيح الاختبار'))] : [FilledButton(onPressed: () => Navigator.pop(ctx), child: const Text('إنهاء'))],
+    )));
+  }
+
+  Widget _quizResultView(Map<String, dynamic> result, List<Map<String, dynamic>> questions) {
+    final score = result['score'] ?? 0;
+    final review = result['review'] is List ? result['review'] as List : const [];
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      Center(child: Text('$score%', style: const TextStyle(fontSize: 34, fontWeight: FontWeight.w900))),
+      Center(child: Text('الإجابات الصحيحة: ${result['correctCount'] ?? 0} من ${result['totalCount'] ?? review.length}')),
+      const Divider(),
+      Expanded(child: ListView.builder(itemCount: review.length, itemBuilder: (_, i) {
+        final item = review[i] is Map ? Map<String, dynamic>.from(review[i]) : <String, dynamic>{};
+        final question = i < questions.length ? questions[i] : <String, dynamic>{};
+        final options = question['options'] is List ? (question['options'] as List).map((v) => v.toString()).toList() : <String>[];
+        final correctIndex = int.tryParse('${item['correctIndex'] ?? -1}') ?? -1;
+        final correctAnswer = correctIndex >= 0 && correctIndex < options.length ? options[correctIndex] : 'غير متاح';
+        return ListTile(dense: true, leading: Icon(item['isCorrect'] == true ? Icons.check_circle : Icons.cancel, color: item['isCorrect'] == true ? Colors.green : Colors.red), title: Text('${item['question'] ?? ''}'), subtitle: Text(item['explanation']?.toString().isNotEmpty == true ? '${item['explanation']}\nالإجابة الصحيحة: $correctAnswer' : 'الإجابة الصحيحة: $correctAnswer'));
+      })),
+    ]);
+  }
+
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
@@ -895,7 +1286,7 @@ class _EinoScreenState extends State<EinoScreen> {
         leading: Builder(builder: (context) => IconButton(icon: const Icon(Icons.menu_rounded), tooltip: l10n.t('einoHistory'), onPressed: () => Scaffold.of(context).openDrawer())),
         titleSpacing: 4,
         title: Row(children: [EinoFace(size: 32, mood: _mood), const SizedBox(width: 8), Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text(l10n.t('einoTitle'), style: const TextStyle(fontWeight: FontWeight.w800)), Text(_capabilities?.online == true ? l10n.t('einoOnlineReady') : l10n.t('einoOfflineMode'), style: TextStyle(fontSize: 10.1, color: _capabilities?.online == true ? cs.primary : cs.onSurfaceVariant, fontWeight: FontWeight.w700))])]),
-        actions: [IconButton(tooltip: l10n.t('newChat'), onPressed: _messages.isEmpty || _sending || _uploading ? null : _newChat, icon: const Icon(Icons.edit_square)), const SizedBox(width: 4)],
+        actions: [IconButton(tooltip: 'مركز التعلم', onPressed: _openLearningHub, icon: const Icon(Icons.school_outlined)), IconButton(tooltip: l10n.t('newChat'), onPressed: _messages.isEmpty || _sending || _uploading ? null : _newChat, icon: const Icon(Icons.edit_square)), const SizedBox(width: 4)],
       ),
       body: Column(children: [
         Expanded(child: _messages.isEmpty ? _welcome(cs, l10n) : ListView.builder(controller: _scroll, padding: const EdgeInsetsDirectional.fromSTEB(12.88, 11.04, 12.88, 22.08), itemCount: _messages.length + ((_uploading || (_sending && !_streamHasContent)) ? 1 : 0), itemBuilder: (_, i) {
@@ -906,6 +1297,68 @@ class _EinoScreenState extends State<EinoScreen> {
         })),
         SafeArea(top: false, child: Padding(padding: const EdgeInsetsDirectional.fromSTEB(9.2, 3.68, 9.2, 9.2), child: _composer(cs, l10n))),
       ]),
+    );
+  }
+
+  Future<void> _manageMemories() async {
+    if (!await AppDependencies.instance.authStorage.isLoggedIn || !mounted) return;
+    var memories = <EinoMemory>[];
+    var loading = true;
+    String? loadError;
+    try { memories = await _repository.memories(limit: 100); } catch (e) { loadError = e.toString(); }
+    loading = false;
+    if (!mounted) return;
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(builder: (context, setDialogState) {
+        Future<void> refresh() async {
+          setDialogState(() { loading = true; loadError = null; });
+          try { memories = await _repository.memories(limit: 100); }
+          catch (e) { loadError = e.toString(); }
+          if (context.mounted) setDialogState(() => loading = false);
+        }
+        Future<void> edit([EinoMemory? memory]) async {
+          final content = TextEditingController(text: memory?.content ?? '');
+          final category = TextEditingController(text: memory?.category ?? 'general');
+          final accepted = await showDialog<bool>(context: context, builder: (editContext) => AlertDialog(
+            title: Text(memory == null ? 'إضافة ذكرى' : 'تعديل الذكرى'),
+            content: Column(mainAxisSize: MainAxisSize.min, children: [
+              TextField(controller: content, maxLines: 4, maxLength: 1200, decoration: const InputDecoration(labelText: 'المحتوى')),
+              const SizedBox(height: 8),
+              TextField(controller: category, maxLength: 32, decoration: const InputDecoration(labelText: 'التصنيف (بالإنجليزية)')),
+            ]),
+            actions: [TextButton(onPressed: () => Navigator.pop(editContext, false), child: const Text('إلغاء')),
+              FilledButton(onPressed: () => Navigator.pop(editContext, true), child: const Text('حفظ'))],
+          ));
+          if (accepted == true && content.text.trim().isNotEmpty) {
+            try {
+              if (memory == null) { await _repository.remember(content: content.text.trim(), category: category.text.trim().isEmpty ? 'general' : category.text.trim()); }
+              else { await _repository.updateMemory(id: memory.id, content: content.text.trim(), category: category.text.trim().isEmpty ? 'general' : category.text.trim()); }
+              await refresh();
+            } catch (e) { if (context.mounted) AppFeedback.show(context, message: e.toString(), type: AppFeedbackType.error); }
+          }
+          content.dispose(); category.dispose();
+        }
+        return AlertDialog(
+          title: const Text('ذاكرة إينو'),
+          content: SizedBox(width: 440, height: 420, child: Column(children: [
+            Align(alignment: AlignmentDirectional.centerEnd, child: TextButton.icon(onPressed: () => edit(), icon: const Icon(Icons.add), label: const Text('إضافة ذكرى'))),
+            if (loading) const LinearProgressIndicator(),
+            if (loadError != null) Text(loadError!, style: const TextStyle(color: Colors.red)),
+            Expanded(child: memories.isEmpty ? const Center(child: Text('لا توجد ذكريات محفوظة بعد.')) : ListView.builder(
+              itemCount: memories.length, itemBuilder: (_, i) { final item = memories[i]; return ListTile(
+                title: Text(item.content, maxLines: 3, overflow: TextOverflow.ellipsis),
+                subtitle: Text(item.category),
+                trailing: Wrap(mainAxisSize: MainAxisSize.min, children: [
+                  IconButton(tooltip: 'تعديل', onPressed: () => edit(item), icon: const Icon(Icons.edit_outlined)),
+                  IconButton(tooltip: 'حذف', onPressed: () async { await _repository.forgetMemory(item.id); await refresh(); }, icon: const Icon(Icons.delete_outline)),
+                ]),
+              ); },
+            )),
+          ])),
+          actions: [TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('إغلاق'))],
+        );
+      }),
     );
   }
 
@@ -941,7 +1394,19 @@ class _EinoScreenState extends State<EinoScreen> {
                 label: Text(l10n.t('newChat')),
               ),
             ),
-            const SizedBox(height: 10),
+            if (_loggedIn) Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 11.04),
+              child: OutlinedButton.icon(onPressed: _manageMemories, icon: const Icon(Icons.psychology_alt_outlined), label: const Text('إدارة الذاكرة')),
+            ),
+            if (_loggedIn) Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 11.04),
+              child: OutlinedButton.icon(onPressed: _openLearningHub, icon: const Icon(Icons.school_outlined), label: const Text('مركز التعلم والاختبارات')),
+            ),
+            Padding(padding: const EdgeInsets.fromLTRB(12, 8, 12, 4), child: TextField(
+              decoration: const InputDecoration(prefixIcon: Icon(Icons.search), hintText: 'ابحث في المحادثات', isDense: true),
+              onChanged: (value) => setState(() => _historyQuery = value.trim().toLowerCase()),
+            )),
+            const SizedBox(height: 4),
             const Divider(height: 1),
             const SizedBox(height: 6),
             if (_history.isEmpty)
@@ -955,23 +1420,25 @@ class _EinoScreenState extends State<EinoScreen> {
               )
             else
               Expanded(
-                child: ListView.separated(
+                child: Builder(builder: (context) {
+                  final visibleHistory = _history.where((chat) => chat.title.toLowerCase().contains(_historyQuery)).toList(growable: false);
+                  return ListView.separated(
                   padding: const EdgeInsets.symmetric(horizontal: 7.36),
-                  itemCount: _history.length,
+                  itemCount: visibleHistory.length,
                   separatorBuilder: (context, index) => const SizedBox(height: 2),
                   itemBuilder: (_, i) => ListTile(
                     leading: const Icon(Icons.chat_bubble_outline_rounded, size: 20),
                     title: Text(
-                      _history[i].title,
+                      visibleHistory[i].title,
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                     ),
-                    onTap: () => _openConversation(_history[i]),
+                    onTap: () => _openConversation(visibleHistory[i]),
                     trailing: IconButton(
                       tooltip: l10n.t('delete'),
                       icon: const Icon(Icons.delete_outline_rounded),
                       onPressed: () async {
-                        final chat = _history[i];
+                        final chat = visibleHistory[i];
                         final confirmed = await showDialog<bool>(
                           context: context,
                           builder: (dialogContext) => AlertDialog(
@@ -997,7 +1464,8 @@ class _EinoScreenState extends State<EinoScreen> {
                       },
                     ),
                   ),
-                ),
+                );
+                }),
               ),
           ],
         ),
@@ -1435,4 +1903,13 @@ class _EinoVisionPrompt {
 
   final String prompt;
   final bool highDetail;
+}
+
+
+class _EinoQuizDraft {
+  final TextEditingController prompt = TextEditingController();
+  final List<TextEditingController> options = List.generate(4, (_) => TextEditingController());
+  final TextEditingController explanation = TextEditingController();
+  int correctIndex = 0;
+  void dispose() { prompt.dispose(); for (final option in options) { option.dispose(); } explanation.dispose(); }
 }

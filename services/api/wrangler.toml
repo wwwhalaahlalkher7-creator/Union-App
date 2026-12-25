@@ -17,10 +17,11 @@ enabled = true
 [vars]
 APP_VERSION = "2.1.0"
 MINIMUM_APP_VERSION = "2.0.0"
-# Eino governance defaults. Override per environment without changing code.
-EINO_STUDENT_DAILY_LIMIT = "100"
+# Eino user-unit governance: 150 student units/day, 20 guest units/day, 20 units/10 minutes.
+# The global fairness ceiling is deliberately high; provider capability budgets remain the actual upstream safety guards.
+EINO_STUDENT_DAILY_LIMIT = "150"
 EINO_GUEST_DAILY_LIMIT = "20"
-EINO_GLOBAL_DAILY_LIMIT = "2000"
+EINO_GLOBAL_DAILY_LIMIT = "150000"
 # Capability work-unit budgets (not a monetary billing meter).
 EINO_TEXT_DAILY_STUDENT_UNITS = "250"
 EINO_TEXT_DAILY_GUEST_UNITS = "60"
@@ -104,4 +105,4 @@ tag = "v1"
 new_sqlite_classes = ["TrinexScheduler"]
 
 [triggers]
-crons = ["* * * * *", "0 * * * *"]
+crons = ["* * * * *", "0 * * * *", "0 2 * * *"]

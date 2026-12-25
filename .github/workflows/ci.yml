@@ -464,6 +464,8 @@ jobs:
           python3 ci/eino_orb_motion_check.py
           python3 ci/exam_bulk_upload_check.py
           node ci/eino_provider_matrix_check.mjs
+          node ci/eino_orchestrator_test.mjs
+          python3 ci/eino_provider_budget_sql_check.py
           node ci/eino_quality_budget_check.mjs
           node ci/eino_app_guide_actions_test.mjs
           node ci/eino_streaming_contract_test.mjs
@@ -477,6 +479,8 @@ jobs:
           node ci/system_observability_integration_test.mjs
           python3 ci/system_observability_check.py
           python3 ci/notification_preferences_check.py
+          python3 ci/scale_readiness_check.py
+          node ci/scale_maintenance_integration_test.mjs
 
       - name: Wrangler dry run
         run: npx wrangler deploy --dry-run

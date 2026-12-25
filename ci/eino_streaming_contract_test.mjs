@@ -68,6 +68,32 @@ try {
   for await (const part of result.chunks) received.push(part);
   assert.deepEqual(received, ['Hello ', 'TRINEX']);
 
+  // Billing/auth failures are provider-specific too: do not stop the chain
+  // before trying the next configured route.
+  resetProviderCircuitState();
+  let billingMistralCalls = 0;
+  let billingGroqCalls = 0;
+  globalThis.fetch = async (url) => {
+    if (String(url).includes('api.mistral.ai')) {
+      billingMistralCalls += 1;
+      return new Response('payment required', { status: 402 });
+    }
+    if (String(url).includes('api.groq.com')) {
+      billingGroqCalls += 1;
+      return sseResponse([delta('Fallback after 402'), 'data: [DONE]\n\n']);
+    }
+    throw new Error(`Unexpected provider URL: ${url}`);
+  };
+  const billingFallback = await routeTextStream({
+    MISTRAL_API_KEY: 'test-mistral-key', GROQ_API_KEY: 'test-groq-key',
+  }, { messages: [{ role: 'user', content: 'billing fallback' }] });
+  assert.equal(billingFallback.provider, 'groq');
+  const billingParts = [];
+  for await (const part of billingFallback.chunks) billingParts.push(part);
+  assert.deepEqual(billingParts, ['Fallback after 402']);
+  assert.equal(billingMistralCalls, 1, '402 must not retry the same provider');
+  assert.equal(billingGroqCalls, 1, '402 must fall through to the next provider');
+
   // A JSON-only compatibility provider still yields its complete answer as one
   // event, allowing the client rollout to remain compatible with older APIs.
   resetProviderCircuitState();
@@ -99,7 +125,7 @@ try {
   plainFilter.finish();
   assert.equal(plainVisible.join(''), 'Plain response', 'normal answer text must remain unchanged');
 
-  console.log('Eino streaming provider contract: 5/5 scenarios passed');
+  console.log('Eino streaming provider contract: 6/6 scenarios passed');
 } finally {
   globalThis.fetch = originalFetch;
   resetProviderCircuitState();

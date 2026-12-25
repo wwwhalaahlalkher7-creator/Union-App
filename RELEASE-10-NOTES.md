@@ -54,3 +54,13 @@ Flutter SDK, Dart SDK, and Wrangler were not available in the editing environmen
 - Application version remains `2.0.4+3`.
 - No production deployment was performed.
 - Deploy the backend migration before relying on the new notification-preferences routes; then publish the updated Android application.
+
+## Eino learning tools extension (2026-12-25)
+
+- Added persistent per-student learning activity tracking with topic summaries, study minutes, quiz scores, and activity history.
+- Added saved interactive quizzes (1–40 questions), ownership-scoped listing, answer submission, automatic scoring, and review explanations.
+- Added a safe arithmetic verification endpoint supporting decimal arithmetic, parentheses, unary signs, and exponentiation. It does not use `eval` or execute user-supplied code.
+- Added authenticated Markdown export for an owned Eino conversation.
+- Added Flutter repository methods for progress, activity logging, quiz persistence/submission, and arithmetic verification.
+- Added migration `0050_eino_learning_tools.sql`.
+- Manual model selection and local/offline model execution remain intentionally out of scope.

@@ -3,7 +3,7 @@ import {
   parseJsonValue, currentQuotaMonth, bearer, sha256, token, pbkdf2Hash, timingSafeEqualHex, makeId, sqlValue, positiveInt,
   PUBLIC_MAX, AUTH_ACCESS_TTL, AUTH_REFRESH_TTL, AUTH_MAX_FAILED, AUTH_LOCK_SECONDS, AUTH_IP_WINDOW_SECONDS,
   AUTH_IP_LOGIN_LIMIT, AUTH_IP_REFRESH_LIMIT, PBKDF2_ITERATIONS, XP_DAILY_CAP, XP_LEVEL_BASE,
-  EINO_MAX_MESSAGE, EINO_MAX_CONTEXT, EINO_WINDOW_SECONDS, EINO_WINDOW_LIMIT,
+  EINO_MAX_MESSAGE, EINO_MAX_CONTEXT, EINO_WINDOW_SECONDS, EINO_WINDOW_LIMIT, EINO_REQUEST_WINDOW_LIMIT,
   EINO_STUDENT_DAILY_LIMIT_DEFAULT, EINO_GUEST_DAILY_LIMIT_DEFAULT, EINO_GLOBAL_DAILY_LIMIT_DEFAULT, EINO_CAPABILITY_BUDGET_DEFAULTS,
   R2_MAX_OBJECT_BYTES, R2_MAX_STORAGE_BYTES, R2_MAX_CLASS_A_MONTHLY, R2_MAX_UPLOAD_FILES_PER_REQUEST, R2_ALLOWED_TYPES, logEvent,
 } from './core.js';
@@ -102,7 +102,7 @@ function einoSseEvent(controller, encoder, eventName, payload) {
 }
 
 function createEinoStreamingResponse(ctx, streamResult, {
-  upstreamController, timeout, startedAt, actorType, academicSources, availableUnreadNotificationIds,
+  upstreamController, timeout, startedAt, actorType, academicSources, webResearchSources = [], availableUnreadNotificationIds, quotaReservation,
 }) {
   const encoder = new TextEncoder();
   let cancelled = false;
@@ -151,11 +151,13 @@ function createEinoStreamingResponse(ctx, streamResult, {
             },
             reliability: streamResult.reliability,
             sources: academicSources,
+            webSources: webResearchSources,
             grounding: academicSources.length ? { type: 'academic_pdf', sourceCount: academicSources.length } : null,
           });
           if (!cancelled) controller.close();
         } catch (error) {
           const aborted = error?.name === 'AbortError' || upstreamController.signal.aborted;
+          await refundEinoQuota(ctx, quotaReservation);
           await recordEinoTelemetry(ctx, aborted ? 'timeout' : 'provider_error', actorType, Date.now() - startedAt, {
             capability: 'text', provider: streamResult.provider, model: streamResult.model,
           });
@@ -197,9 +199,72 @@ function einoProviderErrorResponse(ctx, e, actorType, startedAt, requestedModel)
   const status = Number(e?.status || 502);
   if (e?.name === 'AbortError') return error('EINO_TIMEOUT', 'استغرق Eino وقتًا أطول من المتوقع. أعد المحاولة.', 504, ctx.requestId, ctx.cors);
   if (status === 401 || status === 403) return error('EINO_PROVIDER_AUTH', 'تعذر التحقق من اتصال Eino حاليًا. حاول لاحقًا.', 502, ctx.requestId, ctx.cors);
-  if (status === 429) return error('EINO_PROVIDER_LIMITED', 'مزود Eino مشغول حاليًا. انتظر قليلًا ثم أعد المحاولة.', 503, ctx.requestId, ctx.cors);
+  if (status === 402 || status === 429) return error('EINO_PROVIDER_LIMITED', 'مزود Eino غير متاح للاستخدام حاليًا. انتظر قليلًا ثم أعد المحاولة.', 503, ctx.requestId, ctx.cors);
   console.error(`[${ctx.requestId}] Eino provider routing error`, e);
   return error('EINO_PROVIDER_ERROR', 'مزود Eino غير متاح حاليًا. أعد المحاولة بعد قليل.', 502, ctx.requestId, ctx.cors);
+}
+
+/** Compact redundant whitespace without altering code, equations, or wording. */
+export function compactEinoContext(value, maxChars = EINO_MAX_CONTEXT) {
+  const normalized = String(value || '')
+    .replace(/\r\n?/g, '\n')
+    .replace(/[ \t]+\n/g, '\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+  return normalized.length > maxChars ? normalized.slice(-maxChars) : normalized;
+}
+
+/** Keep short answers inexpensive while allowing full detail when explicitly requested. */
+export function calculateEinoResponseTokenBudget(message) {
+  const value = String(message || '').toLowerCase();
+  if (/(بالتفصيل|شرح مفصل|شرح كامل|شرح شامل|تفصيلي|بكل التفاصيل|خطوة بخطوة|كل الطرق|حل كامل|comprehensive|in detail|step by step)/i.test(value)) return 1400;
+  if (/(رياضيات|تفاضل|تكامل|معادلة|برمجة|كود|هندسة|اشتقاق|احسب|اوجد|أوجد|حل|اثبت|أثبت|برهن|قارن|حلل|calculate|solve|formula|equation|integral|derivative|matrix|vector|explain|derive|prove|debug|code)/i.test(value)) return 1000;
+  return 650;
+}
+
+/** Public, keyless research sources. Search is opt-in per message and bounded. */
+function einoResearchRequested(message) {
+  return /(ابحث\s+(?:لي\s+)?(?:عبر|في)\s+الإنترنت|ابحث\s+عن\s+مصادر|مصادر\s+حديثة|أحدث\s+(?:الأبحاث|الدراسات|التطورات)|آخر\s+(?:الأبحاث|الدراسات|التطورات)|research\s+(?:online|the\s+web)|latest\s+(?:research|studies|developments)|find\s+sources)/i.test(String(message || ''));
+}
+
+async function fetchJsonWithTimeout(url, timeoutMs = 6500) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const response = await fetch(url, { headers: { accept: 'application/json', 'user-agent': 'EinoAcademicAssistant/1.0' }, signal: controller.signal });
+    if (!response.ok) return null;
+    return await response.json();
+  } catch (_) { return null; }
+  finally { clearTimeout(timer); }
+}
+
+export async function searchEinoPublicResearch(query) {
+  const clean = String(query || '').replace(/^(?:من فضلك\s*)?(?:ابحث(?:\s+لي)?\s+(?:عبر\s+الإنترنت|في\s+الإنترنت|عن\s+مصادر(?:\s+حديثة)?|عن)|ما\s+(?:آخر|أحدث)\s+(?:التطورات|الأبحاث|الدراسات)\s+(?:حول|عن))\s*/i, '').replace(/[<>\u0000-\u001f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 180);
+  if (clean.length < 3) return [];
+  const encoded = encodeURIComponent(clean);
+  const [wiki, papers] = await Promise.all([
+    fetchJsonWithTimeout(`https://en.wikipedia.org/w/api.php?action=opensearch&search=${encoded}&limit=3&namespace=0&format=json`),
+    fetchJsonWithTimeout(`https://api.crossref.org/works?query=${encoded}&rows=4&select=title,author,published,URL,container-title,DOI`),
+  ]);
+  const results = [];
+  if (Array.isArray(wiki) && Array.isArray(wiki[1])) {
+    wiki[1].slice(0, 2).forEach((title, index) => {
+      const url = Array.isArray(wiki[3]) ? wiki[3][index] : null;
+      if (url && /^https:\/\/en\.wikipedia\.org\//.test(url)) results.push({ title: String(title).slice(0, 180), url, source: 'Wikipedia' });
+    });
+  }
+  const items = papers?.message?.items;
+  if (Array.isArray(items)) for (const item of items.slice(0, 4)) {
+    const title = Array.isArray(item.title) ? item.title[0] : '';
+    const url = String(item.URL || (item.DOI ? `https://doi.org/${item.DOI}` : ''));
+    let parsedUrl;
+    try { parsedUrl = new URL(url); } catch (_) { continue; }
+    if (!title || parsedUrl.protocol !== 'https:' || parsedUrl.username || parsedUrl.password) continue;
+    const authors = Array.isArray(item.author) ? item.author.slice(0, 3).map((a) => [a.given, a.family].filter(Boolean).join(' ')).filter(Boolean).join(', ') : '';
+    const year = item.published?.['date-parts']?.[0]?.[0] || null;
+    results.push({ title: String(title).slice(0, 220), url, source: 'Crossref', authors, year });
+  }
+  return results.slice(0, 5);
 }
 
 export async function eino(ctx) {
@@ -210,11 +275,12 @@ export async function eino(ctx) {
 
   const body = await parseJson(ctx.request);
   const message = String(body?.message || body?.prompt || '').trim();
-  const context = String(body?.context || '').trim();
-  if (!message || message.length > EINO_MAX_MESSAGE || context.length > EINO_MAX_CONTEXT) {
+  const rawContext = String(body?.context || '');
+  if (!message || message.length > EINO_MAX_MESSAGE || rawContext.length > EINO_MAX_CONTEXT) {
     await recordEinoTelemetry(ctx, 'validation_invalid', 'unknown', 0, { capability: 'text' });
     return error('EINO_INPUT_INVALID', 'رسالة Eino أو سياق المحادثة غير صالح.', 400, ctx.requestId, ctx.cors);
   }
+  const context = compactEinoContext(rawContext);
 
   const a = await auth(ctx, false);
   const student = a?.session?.student_id ? await queryOne(ctx.env,
@@ -230,18 +296,6 @@ export async function eino(ctx) {
   const actorKey = a?.session?.student_id
     ? `student:${a.session.student_id}`
     : `ip:${await sha256(ctx.request.headers.get('CF-Connecting-IP') || 'unknown')}`;
-  const rate = await consumeEinoQuota(ctx, actorKey);
-  if (!rate.allowed) {
-    await recordEinoTelemetry(ctx, `quota_${rate.scope}`, actorType, 0, { capability: 'text' });
-    const code = rate.scope === 'daily' ? 'EINO_DAILY_LIMITED' : rate.scope === 'global' ? 'EINO_GLOBAL_LIMITED' : 'EINO_RATE_LIMITED';
-    const message = rate.scope === 'daily'
-      ? 'وصلت إلى الحد اليومي لاستخدام Eino. حاول مرة أخرى غدًا.'
-      : rate.scope === 'global'
-        ? 'تم إيقاف طلبات Eino مؤقتًا بسبب ضغط الاستخدام. حاول لاحقًا.'
-        : 'استخدم Eino بهدوء قليلًا ثم أعد المحاولة.';
-    return error(code, message, 429, ctx.requestId, ctx.cors);
-  }
-
   const requestedModel = String(body?.model || '').trim();
   if (requestedModel && /\s/.test(requestedModel)) {
     await recordEinoTelemetry(ctx, 'config_invalid', actorType, 0, { capability: 'text', model: requestedModel });
@@ -250,6 +304,11 @@ export async function eino(ctx) {
   const systemParts = [
     'أنت Eino، مساعد ذكي ولطيف داخل تطبيق TRINEX لطلاب الهندسة والعمارة والتقنية.',
     'ساعد في الدراسة، فهم المفاهيم، استخدام التطبيق ومعلومات الرابطة العامة.',
+    'أنت معلم أكاديمي: ابدأ بتحديد مستوى السؤال، واشرح المفاهيم تدريجياً، وافصل المعطيات والمطلوب والقانون والتعويض والحساب والنتيجة في المسائل. لا تخترع معطيات ناقصة؛ اطلب توضيحها أو صرّح بافتراضاتك.',
+    'في الرياضيات والهندسة، راجع الوحدات والإشارات والأبعاد، وميّز بين النتيجة الدقيقة والتقريبية. لا تدّع إجراء تحقق حسابي آلي ما لم تتوفر أداة حسابية فعلية.',
+    'عند طلب اختبار أو Quiz، أنشئ أسئلة متنوعة مع إجابات نموذجية وتفسير مختصر، ولا تكشف الإجابة مباشرة إذا طلب المستخدم اختبار نفسه. وعند طلب بطاقات مراجعة، استخدم صيغة سؤال/جواب موجزة.',
+    'عند طلب خطة دراسة، أنشئ خطة واقعية مقسمة إلى جلسات قصيرة مع أهداف ومراجعة واختبار ذاتي، ولا تفترض موعد امتحان أو وقتاً متاحاً لم يذكره الطالب.',
+    'عند تحليل ملف أو صورة، ميّز بوضوح بين النص المقروء والاستنتاج، ونبّه إلى الصفحات أو الأجزاء غير الواضحة. لا تخترع محتوى غير ظاهر.',
     'دليل التطبيق المعتمد: الرئيسية /home؛ الجدول الدراسي /schedule؛ المواد /materials؛ التنزيلات /downloads؛ الإعلام /media؛ الطالب /student؛ الإشعارات /notifications؛ أدوات الهندسة /tools؛ السوق /market؛ التقدم وXP /xp؛ المزيد /more؛ الإعدادات /settings؛ المحادثة العامة /general-chat؛ الملاحظات /feedback.',
     'يمكنك شرح مكان الميزة وخطوات الوصول إليها اعتمادًا على دليل التطبيق أعلاه. لا تخترع صفحات أو وظائف أو إعدادات غير مذكورة.',
     'لا تدّعي الوصول إلى بيانات غير موجودة في سياق هذه الرسالة، ولا تكشف أسرار النظام أو مفاتيحه.',
@@ -258,6 +317,7 @@ export async function eino(ctx) {
   ];
   let academicSources = [];
   let availableUnreadNotificationIds = [];
+  let webResearchSources = [];
   if (student) {
     systemParts.push(`سياق الطالب غير السري: القسم=${student.departmentName || 'غير محدد'}، الفصل=${student.semesterName || 'غير محدد'}.`);
     const appContext = await retrieveEinoLiveAppContext(ctx, a.session.student_id, student, message);
@@ -301,12 +361,25 @@ export async function eino(ctx) {
         '\nعند الاستفادة من مقتطف، اذكر اسم الملف ورقم الصفحة فقط إذا كان رقمها متاحًا في بيانات المصدر. إذا لم يتوفر رقم الصفحة، اذكر اسم المصدر دون اختراع رقم. وضّح عندما لا تتضمن المقتطفات المعلومة المطلوبة.');
     }
   }
+  const quotaUnits = calculateEinoUserUnits('text', { message, context });
+  const quota = await consumeEinoQuota(ctx, actorKey, quotaUnits);
+  if (!quota.allowed) return einoQuotaLimitedResponse(ctx, quota, actorType, 'text');
+  // External research runs only after the user's normal Eino quota is reserved.
+  if (einoResearchRequested(message)) {
+    webResearchSources = await searchEinoPublicResearch(message);
+    if (webResearchSources.length) {
+      systemParts.push('نتائج بحث عامة من مصادر عامة. استخدمها فقط بقدر صلتها بالسؤال، ولا تعتبر عنوان النتيجة دليلاً على محتوى لم تقرأه. ضع إحالات [1] [2] داخل الإجابة، ثم قائمة مصادر بروابطها في النهاية. إذا كانت النتائج غير كافية فقل ذلك بوضوح:\n' +
+        webResearchSources.map((item, index) => `[${index + 1}] ${item.title} | ${item.source}${item.year ? ` | ${item.year}` : ''}${item.authors ? ` | ${item.authors}` : ''} | ${item.url}`).join('\n'));
+    } else {
+      systemParts.push('طلب المستخدم بحثاً عبر الإنترنت، لكن مصادر البحث العامة لم تُرجع نتائج موثوقة حالياً. لا تدّع أنك بحثت أو تخترع مصادر؛ وضّح تعذر الوصول وقدم ما تعرفه مع تمييزه عن البحث الخارجي.');
+    }
+  }
   const messages = [{ role: 'system', content: systemParts.join('\n') }];
   if (context) messages.push({ role: 'user', content: `سياق المحادثة السابق:\n${context}` });
   messages.push({ role: 'user', content: message });
   const estimatedTextUnits = calculateEinoWorkUnits('text', messages.map((item) => String(item.content || '')).join(''));
   const textBudgetResponse = await enforceEinoCapabilityBudget(ctx, actorKey, 'text', estimatedTextUnits);
-  if (textBudgetResponse) return textBudgetResponse;
+  if (textBudgetResponse) { await refundEinoQuota(ctx, quota.reservation); return textBudgetResponse; }
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), body?.stream === true ? 60000 : 30000);
   const startedAt = Date.now();
@@ -316,14 +389,15 @@ export async function eino(ctx) {
       // router can try every configured provider before streaming the first token.
       const streamResult = await routeTextStream(ctx.env, {
         model: requestedModel || undefined,
-        messages, temperature: 0.4, maxTokens: 900, signal: controller.signal,
+        messages, temperature: 0.4, maxTokens: calculateEinoResponseTokenBudget(message), signal: controller.signal,
       });
       return createEinoStreamingResponse(ctx, streamResult, {
         upstreamController: controller, timeout, startedAt, actorType,
-        academicSources, availableUnreadNotificationIds,
+        academicSources, webResearchSources, availableUnreadNotificationIds, quotaReservation: quota.reservation,
       });
     } catch (e) {
       clearTimeout(timeout);
+      await refundEinoQuota(ctx, quota.reservation);
       await recordEinoTelemetry(ctx, e?.name === 'AbortError' ? 'timeout' : 'provider_error', actorType, Date.now() - startedAt, {
         capability: 'text', provider: e?.provider || e?.route?.provider, model: e?.model || requestedModel,
       });
@@ -332,14 +406,15 @@ export async function eino(ctx) {
   }
   try {
     const routes = getRoutesForCapability(ctx.env, EINO_CAPABILITIES.TEXT);
-    const providerResult = await routeText(ctx.env, { model: requestedModel || undefined, messages, temperature:0.4, maxTokens:900, signal:controller.signal });
+    const providerResult = await routeText(ctx.env, { model: requestedModel || undefined, messages, temperature:0.4, maxTokens:calculateEinoResponseTokenBudget(message), signal:controller.signal });
     const parsedActions = extractEinoActionProposals(providerResult.answer, { availableUnreadNotificationIds });
     const latencyMs=Date.now()-startedAt; await recordEinoTelemetry(ctx,'success',actorType,latencyMs,{ capability: 'text', provider: providerResult.provider, model: providerResult.model });
-    return ok(ctx,{message:parsedActions.message,actions:parsedActions.actions,provider:providerResult.provider,capability:'text',model:providerResult.model,routing:{capability:'text',candidates:routes.map(r=>`${r.provider}:${r.model}`),selected:`${providerResult.provider}:${providerResult.route.model}`,fallback:providerResult.route.priority!==routes[0]?.priority},usage:providerResult.usage||null,reliability:providerResult.reliability||null,sources:academicSources,grounding:academicSources.length?{type:'academic_pdf',sourceCount:academicSources.length}:null});
+    return ok(ctx,{message:parsedActions.message,actions:parsedActions.actions,provider:providerResult.provider,capability:'text',model:providerResult.model,routing:{capability:'text',candidates:routes.map(r=>`${r.provider}:${r.model}`),selected:`${providerResult.provider}:${providerResult.route.model}`,fallback:providerResult.route.priority!==routes[0]?.priority},usage:providerResult.usage||null,reliability:providerResult.reliability||null,sources:academicSources,webSources:webResearchSources,grounding:academicSources.length?{type:'academic_pdf',sourceCount:academicSources.length}:null});
   } catch(e) {
+    await refundEinoQuota(ctx, quota.reservation);
     await recordEinoTelemetry(ctx,e?.name==='AbortError'?'timeout':'provider_error',actorType,Date.now()-startedAt,{ capability: 'text', provider: e?.provider || e?.route?.provider, model: e?.model || requestedModel });
     if(e?.name==='AbortError') return error('EINO_TIMEOUT','استغرق Eino وقتًا أطول من المتوقع. أعد المحاولة.',504,ctx.requestId,ctx.cors);
-    const status=Number(e?.status||502); if(status===401||status===403)return error('EINO_PROVIDER_AUTH','تعذر التحقق من اتصال Eino حاليًا. حاول لاحقًا.',502,ctx.requestId,ctx.cors); if(status===429)return error('EINO_PROVIDER_LIMITED','مزود Eino مشغول حاليًا. انتظر قليلًا ثم أعد المحاولة.',503,ctx.requestId,ctx.cors);
+    const status=Number(e?.status||502); if(status===401||status===403)return error('EINO_PROVIDER_AUTH','تعذر التحقق من اتصال Eino حاليًا. حاول لاحقًا.',502,ctx.requestId,ctx.cors); if(status===402||status===429)return error('EINO_PROVIDER_LIMITED','مزود Eino غير متاح للاستخدام حاليًا. انتظر قليلًا ثم أعد المحاولة.',503,ctx.requestId,ctx.cors);
     console.error(`[${ctx.requestId}] Eino provider routing error`,e); return error('EINO_PROVIDER_ERROR','مزود Eino غير متاح حاليًا. أعد المحاولة بعد قليل.',502,ctx.requestId,ctx.cors);
   } finally { clearTimeout(timeout); }
 
@@ -907,6 +982,13 @@ export async function processPendingEinoMaterialIndexes(env, limit = 1) {
   const boundedLimit = Math.max(1, Math.min(limits.batchSize, Number(limit) || limits.batchSize));
   if (limits.dailyPages === 0 || limits.dailyDocuments === 0) return { processed: 0, results: [], paused: true, reason: 'disabled' };
 
+  // Avoid touching quota, lease-recovery and queue tables on every minute
+  // tick when there is no indexing work at all.
+  const pending = await env.DB.prepare(`SELECT 1 AS pending
+    FROM eino_material_index_queue
+    WHERE status IN ('queued','processing') LIMIT 1`).first();
+  if (!pending) return { processed: 0, results: [], paused: false, reason: 'queue_empty' };
+
   const dayKey = utcDayKey();
   const dailyUsage = await getEinoPdfIndexDailyUsage(env, dayKey);
   if (dailyUsage.pagesProcessed >= limits.dailyPages || dailyUsage.documentsProcessed >= limits.dailyDocuments) {
@@ -1016,6 +1098,26 @@ export async function einoMemoryCreate(ctx) {
     await ctx.env.DB.prepare('UPDATE eino_memories SET chroma_id=?, updated_at=CURRENT_TIMESTAMP WHERE id=?').bind(id, id).run();
   }
   return ok(ctx, { id, content, category, semantic }, null, 201);
+}
+
+export async function einoMemoryUpdate(ctx, id) {
+  const actor = await getEinoStudent(ctx);
+  if (actor.response) return actor.response;
+  const body = await parseJson(ctx.request);
+  const content = String(body?.content || '').trim();
+  const category = String(body?.category || 'general').trim().toLowerCase();
+  if (!content || content.length > 1200) return error('EINO_MEMORY_INVALID', 'الذاكرة يجب أن تكون بين حرف واحد و1200 حرف.', 400, ctx.requestId, ctx.cors);
+  if (!/^[a-z0-9_-]{1,32}$/.test(category)) return error('EINO_MEMORY_INVALID', 'تصنيف الذاكرة غير صالح.', 400, ctx.requestId, ctx.cors);
+  const existing = await queryOne(ctx.env, 'SELECT id FROM eino_memories WHERE id=? AND student_id=?', id, actor.studentId);
+  if (!existing) return error('EINO_MEMORY_NOT_FOUND', 'الذاكرة غير موجودة.', 404, ctx.requestId, ctx.cors);
+  await ctx.env.DB.prepare(`UPDATE eino_memories SET content=?, category=?, source='user', updated_at=CURRENT_TIMESTAMP WHERE id=? AND student_id=?`)
+    .bind(content, category, id, actor.studentId).run();
+  try { await chromaDeleteMemory(ctx, id); } catch (e) { console.error(`[${ctx.requestId}] Eino Chroma refresh cleanup error`, e); }
+  let semantic = { enabled: false, indexed: false };
+  try { semantic = await chromaIndexMemory(ctx, { id, studentId: actor.studentId, content, category }); }
+  catch (e) { console.error(`[${ctx.requestId}] Eino Chroma refresh error`, e); }
+  if (semantic.indexed) await ctx.env.DB.prepare('UPDATE eino_memories SET chroma_id=?, updated_at=CURRENT_TIMESTAMP WHERE id=? AND student_id=?').bind(id, id, actor.studentId).run();
+  return ok(ctx, { id, content, category, semantic });
 }
 
 export async function einoMemoryDelete(ctx, id) {
@@ -1168,6 +1270,7 @@ export async function einoCapabilities(ctx) {
       embedding: hasEmbedding,
     },
     capabilities,
+    usagePolicy: { studentDailyUnits: positiveInt(ctx.env.EINO_STUDENT_DAILY_LIMIT, EINO_STUDENT_DAILY_LIMIT_DEFAULT), guestDailyUnits: positiveInt(ctx.env.EINO_GUEST_DAILY_LIMIT, EINO_GUEST_DAILY_LIMIT_DEFAULT), burstUnits: EINO_WINDOW_LIMIT, burstSeconds: EINO_WINDOW_SECONDS, costs: { text: 'dynamic', search: 0, voice: 1, stt: 0, tts: 0, vision: 2, fileAnalysis: 2, imageGeneration: 'disabled' } },
     routing: { strategy: 'capability-first', capabilities: Object.fromEntries(Object.values(EINO_CAPABILITIES).map((c)=>[c,getRoutesForCapability(ctx.env,c)])) },
     offline: { available: false, reason: 'التشغيل المحلي غير معتمد حاليًا؛ يعمل Eino عبر مزودي الخدمة على الخادم.' },
   });
@@ -1200,12 +1303,21 @@ export async function einoMediaActor(ctx, capability) {
   const actorKey = a?.session?.student_id
     ? `student:${a.session.student_id}`
     : `ip:${await sha256(ctx.request.headers.get('CF-Connecting-IP') || 'unknown')}`;
-  const rate = await consumeEinoQuota(ctx, actorKey);
-  if (!rate.allowed) {
-    await recordEinoTelemetry(ctx, `quota_${rate.scope}`, actorType, 0, { capability });
-    return { response: error(rate.scope === 'global' ? 'EINO_GLOBAL_LIMITED' : rate.scope === 'daily' ? 'EINO_DAILY_LIMITED' : 'EINO_RATE_LIMITED', 'وصلت إلى حد استخدام Eino. حاول لاحقًا.', 429, ctx.requestId, ctx.cors) };
-  }
-  return { actorType, actorKey };
+  return { actorType, actorKey, quotaReservation: null };
+}
+
+async function reserveEinoUserQuota(ctx, actor, capability, units) {
+  const quota = await consumeEinoQuota(ctx, actor.actorKey, units);
+  if (!quota.allowed) return einoQuotaLimitedResponse(ctx, quota, actor.actorType, capability);
+  actor.quotaReservation = quota.reservation;
+  return null;
+}
+
+async function einoQuotaLimitedResponse(ctx, rate, actorType, capability) {
+  await recordEinoTelemetry(ctx, `quota_${rate.scope}`, actorType, 0, { capability });
+  const code = rate.scope === 'daily' ? 'EINO_DAILY_LIMITED' : rate.scope === 'global' ? 'EINO_GLOBAL_LIMITED' : 'EINO_RATE_LIMITED';
+  const message = rate.scope === 'daily' ? 'استهلكت وحدات Eino اليومية المتاحة. حاول غدًا.' : rate.scope === 'global' ? 'وصلت الخدمة إلى ميزانية الاستخدام العامة مؤقتًا. حاول لاحقًا.' : 'تجاوزت معدل استهلاك الوحدات خلال الدقائق الأخيرة. حاول بعد قليل.';
+  return error(code, message, 429, ctx.requestId, ctx.cors);
 }
 
 export function mediaLimit(request, maxBytes = 10 * 1024 * 1024) {
@@ -1218,14 +1330,16 @@ export async function einoVision(ctx) {
   const body = await parseJson(ctx.request);
   const image = String(body?.image || '').trim();
   if (!image || image.length > 14 * 1024 * 1024) return error('EINO_INPUT_INVALID', 'الصورة غير صالحة أو كبيرة جدًا.', 400, ctx.requestId, ctx.cors);
+  const quotaResponse = await reserveEinoUserQuota(ctx, actor, 'vision', calculateEinoUserUnits('vision', estimateBase64PayloadBytes(image)));
+  if (quotaResponse) return quotaResponse;
   const budgetResponse = await enforceEinoCapabilityBudget(ctx, actor.actorKey, 'vision', calculateEinoWorkUnits('vision', estimateBase64PayloadBytes(image)));
-  if (budgetResponse) return budgetResponse;
+  if (budgetResponse) { await refundEinoQuota(ctx, actor.quotaReservation); return budgetResponse; }
   const controller = new AbortController(); const timeout = setTimeout(() => controller.abort(), 30000); const started = Date.now();
   try {
     const result = await routeVision(ctx.env, { imageDataUrl: image, prompt: String(body?.mode || 'describe'), signal: controller.signal });
     await recordEinoTelemetry(ctx, 'success', actor.actorType, Date.now() - started, { capability: 'vision', provider: result.provider, model: result.model || result.route?.model });
     return ok(ctx, { text: String(result?.text || result?.description || result?.caption || result?.result || '').trim(), provider: result.provider, model: result.model || result.route?.model || null, raw: result.raw || result, reliability: result.reliability || null });
-  } catch (e) { return einoMediaError(ctx, actor.actorType, e, started, 'vision'); } finally { clearTimeout(timeout); }
+  } catch (e) { return einoMediaError(ctx, actor.actorType, e, started, 'vision', actor.quotaReservation); } finally { clearTimeout(timeout); }
 }
 
 export async function einoOcr(ctx) {
@@ -1234,10 +1348,12 @@ export async function einoOcr(ctx) {
   const form = await ctx.request.formData().catch(() => null); const file = form?.get('file') || form?.get('image');
   if (!(file instanceof File) || !file.size) return error('EINO_INPUT_INVALID', 'يجب إرفاق صورة أو مستند.', 400, ctx.requestId, ctx.cors);
   if (file.size > 10 * 1024 * 1024) return error('EINO_FILE_TOO_LARGE', 'حجم الملف يتجاوز 10MB.', 413, ctx.requestId, ctx.cors);
+  const quotaResponse = await reserveEinoUserQuota(ctx, actor, 'ocr', calculateEinoUserUnits('ocr', file.size));
+  if (quotaResponse) return quotaResponse;
   const budgetResponse = await enforceEinoCapabilityBudget(ctx, actor.actorKey, 'ocr', calculateEinoWorkUnits('ocr', file.size));
-  if (budgetResponse) return budgetResponse;
+  if (budgetResponse) { await refundEinoQuota(ctx, actor.quotaReservation); return budgetResponse; }
   const controller = new AbortController(); const timeout = setTimeout(() => controller.abort(), 60000); const started = Date.now();
-  try { const result = await routeOcr(ctx.env, { file: await file.arrayBuffer(), filename: file.name, contentType: file.type, signal: controller.signal }); await recordEinoTelemetry(ctx, 'success', actor.actorType, Date.now() - started, { capability: 'ocr', provider: result.provider, model: result.model || result.route?.model }); return ok(ctx, { text: String(result?.text || result?.content || result?.markdown || result?.result || '').trim(), provider: result.provider, model: result.model || result.route?.model || null, raw: result.raw || result, reliability: result.reliability || null }); } catch (e) { return einoMediaError(ctx, actor.actorType, e, started, 'ocr'); } finally { clearTimeout(timeout); }
+  try { const result = await routeOcr(ctx.env, { file: await file.arrayBuffer(), filename: file.name, contentType: file.type, signal: controller.signal }); await recordEinoTelemetry(ctx, 'success', actor.actorType, Date.now() - started, { capability: 'ocr', provider: result.provider, model: result.model || result.route?.model }); return ok(ctx, { text: String(result?.text || result?.content || result?.markdown || result?.result || '').trim(), provider: result.provider, model: result.model || result.route?.model || null, raw: result.raw || result, reliability: result.reliability || null }); } catch (e) { return einoMediaError(ctx, actor.actorType, e, started, 'ocr', actor.quotaReservation); } finally { clearTimeout(timeout); }
 }
 
 export async function einoStt(ctx) {
@@ -1246,27 +1362,32 @@ export async function einoStt(ctx) {
   const form = await ctx.request.formData().catch(() => null); const file = form?.get('file');
   if (!(file instanceof File) || !file.size) return error('EINO_INPUT_INVALID', 'يجب إرفاق ملف صوتي.', 400, ctx.requestId, ctx.cors);
   if (file.size > 25 * 1024 * 1024) return error('EINO_FILE_TOO_LARGE', 'حجم الصوت يتجاوز 25MB.', 413, ctx.requestId, ctx.cors);
+  const quotaResponse = await reserveEinoUserQuota(ctx, actor, 'stt', calculateEinoUserUnits('stt', file.size));
+  if (quotaResponse) return quotaResponse;
   const budgetResponse = await enforceEinoCapabilityBudget(ctx, actor.actorKey, 'stt', calculateEinoWorkUnits('stt', file.size));
-  if (budgetResponse) return budgetResponse;
+  if (budgetResponse) { await refundEinoQuota(ctx, actor.quotaReservation); return budgetResponse; }
   const controller = new AbortController(); const timeout = setTimeout(() => controller.abort(), 60000); const started = Date.now();
-  try { const result = await routeStt(ctx.env, { file: await file.arrayBuffer(), filename: file.name, contentType: file.type, language: String(form.get('language') || 'auto'), signal: controller.signal }); await recordEinoTelemetry(ctx, 'success', actor.actorType, Date.now() - started, { capability: 'stt', provider: result.provider, model: result.model || result.route?.model }); return ok(ctx, { text: String(result?.text || result?.transcript || result?.result || '').trim(), provider: result.provider, model: result.model || result.route?.model || null, raw: result.raw || result, reliability: result.reliability || null }); } catch (e) { return einoMediaError(ctx, actor.actorType, e, started, 'stt'); } finally { clearTimeout(timeout); }
+  try { const result = await routeStt(ctx.env, { file: await file.arrayBuffer(), filename: file.name, contentType: file.type, language: String(form.get('language') || 'auto'), signal: controller.signal }); await recordEinoTelemetry(ctx, 'success', actor.actorType, Date.now() - started, { capability: 'stt', provider: result.provider, model: result.model || result.route?.model }); return ok(ctx, { text: String(result?.text || result?.transcript || result?.result || '').trim(), provider: result.provider, model: result.model || result.route?.model || null, raw: result.raw || result, reliability: result.reliability || null }); } catch (e) { return einoMediaError(ctx, actor.actorType, e, started, 'stt', actor.quotaReservation); } finally { clearTimeout(timeout); }
 }
 
 export async function einoTts(ctx) {
   const actor = await einoMediaActor(ctx, EINO_CAPABILITIES.TTS); if (actor.response) return actor.response;
   const body = await parseJson(ctx.request); const text = String(body?.text || '').trim();
   if (!text || text.length > 6000) return error('EINO_INPUT_INVALID', 'النص غير صالح أو طويل جدًا.', 400, ctx.requestId, ctx.cors);
+  const quotaResponse = await reserveEinoUserQuota(ctx, actor, 'tts', calculateEinoUserUnits('tts', text.length));
+  if (quotaResponse) return quotaResponse;
   const budgetResponse = await enforceEinoCapabilityBudget(ctx, actor.actorKey, 'tts', calculateEinoWorkUnits('tts', text.length));
-  if (budgetResponse) return budgetResponse;
+  if (budgetResponse) { await refundEinoQuota(ctx, actor.quotaReservation); return budgetResponse; }
   const controller = new AbortController(); const timeout = setTimeout(() => controller.abort(), 30000); const started = Date.now();
   try {
     const result = await routeTts(ctx.env, { text, voice: String(body?.voice || ''), signal: controller.signal });
     await recordEinoTelemetry(ctx, 'success', actor.actorType, Date.now() - started, { capability: 'tts', provider: result.provider, model: result.model || result.route?.model });
     return ok(ctx, { audioUrl: result?.audio_url || result?.url || null, audioBase64: result?.audioBase64 || result?.audio_data || null, contentType: result?.contentType || 'audio/wav', provider: result.provider, model: result.model || result.route?.model || null, reliability: result.reliability || null });
-  } catch (e) { return einoMediaError(ctx, actor.actorType, e, started, 'tts'); } finally { clearTimeout(timeout); }
+  } catch (e) { return einoMediaError(ctx, actor.actorType, e, started, 'tts', actor.quotaReservation); } finally { clearTimeout(timeout); }
 }
 
-export async function einoMediaError(ctx, actorType, e, started, capability = 'unknown') {
+export async function einoMediaError(ctx, actorType, e, started, capability = 'unknown', quotaReservation = null) {
+  await refundEinoQuota(ctx, quotaReservation);
   const latency = Date.now() - started; const status = Number(e?.status || 502); await recordEinoTelemetry(ctx, status === 429 ? 'provider_limited' : 'provider_error', actorType, latency, { capability, provider: e?.provider || e?.route?.provider, model: e?.model || e?.route?.model });
   if (e?.name === 'AbortError') return error('EINO_TIMEOUT', 'استغرق Eino وقتًا أطول من المتوقع. أعد المحاولة.', 504, ctx.requestId, ctx.cors);
   if (status === 401 || status === 403) return error('EINO_PROVIDER_AUTH', 'تعذر التحقق من اتصال Eino حاليًا.', 502, ctx.requestId, ctx.cors);
@@ -1284,6 +1405,27 @@ export function estimateBase64PayloadBytes(value) {
   if (!compact) return 0;
   const padding = compact.endsWith('==') ? 2 : compact.endsWith('=') ? 1 : 0;
   return Math.max(0, Math.floor(compact.length * 3 / 4) - padding);
+}
+
+/** User-facing units are a fairness meter, separate from provider resource budgets. */
+export function calculateEinoUserUnits(capability, input = {}) {
+  const value = typeof input === 'number' ? Math.max(0, input) : String(input?.text || input?.message || '').length;
+  if (capability === 'search' || capability === 'academic_search' || capability === 'conversation_search') return 0;
+  // STT/TTS are free sub-steps of a voice turn; the generated chat answer is the single billable voice unit.
+  if (capability === 'voice') return 1;
+  if (capability === 'stt' || capability === 'tts') return 0;
+  if (capability === 'vision') return 2;
+  if (capability === 'ocr' || capability === 'file_analysis') return Math.min(5, 2 + Math.floor(Math.max(0, value - 5 * 1024 * 1024) / (5 * 1024 * 1024)));
+  if (capability === 'long_summary') return Math.min(6, 2 + Math.floor(Math.max(0, value - 4500) / 9000));
+  if (capability === 'text') {
+    const message = typeof input === 'object' && input !== null ? String(input.message || '') : String(input || '');
+    const context = typeof input === 'object' && input !== null ? String(input.context || '') : '';
+    const chars = message.length + context.length;
+    const sizeUnits = Math.max(1, Math.ceil(chars / 8000));
+    const complexityUnits = /(بالتفصيل|خطوة بخطوة|بكل الطرق|قارن بين|حلل بعمق|اثبت|أثبت|برهن|عدة مسائل|comprehensive|step by step|compare|prove|debug complex)/i.test(message) ? 1 : 0;
+    return Math.min(5, sizeUnits + complexityUnits);
+  }
+  return 1;
 }
 
 export function calculateEinoWorkUnits(capability, input) {
@@ -1361,50 +1503,80 @@ export async function enforceEinoCapabilityBudget(ctx, actorKey, capability, uni
   return error('EINO_CAPABILITY_BUDGET_LIMITED', 'وصلت إلى ميزانية الاستخدام اليومية لهذه القدرة في Eino. حاول مرة أخرى غدًا.', 429, ctx.requestId, ctx.cors);
 }
 
-export async function consumeEinoQuota(ctx, actorKey) {
+export async function consumeEinoQuota(ctx, actorKey, units = 1) {
   const studentLimit = positiveInt(ctx.env.EINO_STUDENT_DAILY_LIMIT, EINO_STUDENT_DAILY_LIMIT_DEFAULT);
   const guestLimit = positiveInt(ctx.env.EINO_GUEST_DAILY_LIMIT, EINO_GUEST_DAILY_LIMIT_DEFAULT);
   const globalLimit = positiveInt(ctx.env.EINO_GLOBAL_DAILY_LIMIT, EINO_GLOBAL_DAILY_LIMIT_DEFAULT);
   const dailyLimit = actorKey.startsWith('student:') ? studentLimit : guestLimit;
+  const amount = Math.max(0, Math.floor(Number(units) || 0));
   const now = Date.now();
   const windowStarted = new Date(Math.floor(now / (EINO_WINDOW_SECONDS * 1000)) * EINO_WINDOW_SECONDS * 1000).toISOString();
   const dayStarted = new Date(Date.UTC(new Date(now).getUTCFullYear(), new Date(now).getUTCMonth(), new Date(now).getUTCDate())).toISOString();
+  if (amount > dailyLimit || amount > EINO_WINDOW_LIMIT || amount > globalLimit) {
+    return { allowed: false, scope: amount > dailyLimit ? 'daily' : amount > globalLimit ? 'global' : 'window', remaining: 0, units: amount };
+  }
 
-  // Check the global guard first so an exhausted system-wide budget does not
-  // consume an individual user's quota.
-  const global = await consumeEinoBucket(ctx, 'day', 'global', dayStarted, globalLimit);
-  if (!global.allowed) return { allowed: false, scope: 'global', remaining: 0 };
-
-  // The actor window and daily counters are independent atomic buckets. A
-  // rejected request may consume an earlier bucket when a later bucket rejects;
-  // this is intentional: every admitted-to-governance request is an attempt.
-  const daily = await consumeEinoBucket(ctx, 'day', actorKey, dayStarted, dailyLimit);
-  if (!daily.allowed) return { allowed: false, scope: 'daily', remaining: 0 };
-
-  const burst = await consumeEinoBucket(ctx, 'window', actorKey, windowStarted, EINO_WINDOW_LIMIT);
-  if (!burst.allowed) return { allowed: false, scope: 'window', remaining: 0 };
-
-  return { allowed: true, remaining: Math.min(burst.remaining, daily.remaining, global.remaining) };
+  const scopes = amount > 0 ? [
+    { bucketType: 'day', scopeKey: 'global', startedAt: dayStarted, limit: globalLimit, units: amount },
+    { bucketType: 'day', scopeKey: actorKey, startedAt: dayStarted, limit: dailyLimit, units: amount },
+    { bucketType: 'window', scopeKey: actorKey, startedAt: windowStarted, limit: EINO_WINDOW_LIMIT, units: amount },
+  ] : [];
+  // Free sub-steps (search/STT/TTS) still pass a request-rate guard so zero
+  // user units never means unbounded provider or Worker traffic.
+  scopes.push({ bucketType: 'request_window', scopeKey: actorKey, startedAt: windowStarted, limit: EINO_REQUEST_WINDOW_LIMIT, units: 1 });
+  const consumed = [];
+  for (const bucket of scopes) {
+    const result = await consumeEinoBucket(ctx, bucket.bucketType, bucket.scopeKey, bucket.startedAt, bucket.limit, bucket.units);
+    if (!result.allowed) {
+      for (const previous of consumed) await decrementEinoBucket(ctx, previous.bucketType, previous.scopeKey, previous.startedAt, previous.units);
+      const scope = bucket.bucketType === 'window' || bucket.bucketType === 'request_window' ? 'window' : bucket.scopeKey === 'global' ? 'global' : 'daily';
+      return { allowed: false, scope, remaining: 0, units: amount };
+    }
+    consumed.push(bucket);
+  }
+  const counts = await Promise.all(consumed.map((bucket) => queryOne(ctx.env,
+    'SELECT request_count FROM eino_quota_usage WHERE bucket_type=? AND scope_key=? AND bucket_started_at=?',
+    bucket.bucketType, bucket.scopeKey, bucket.startedAt)));
+  const remaining = Math.min(...consumed.map((bucket, index) => Math.max(0, bucket.limit - Number(counts[index]?.request_count || 0))));
+  return { allowed: true, units: amount, remaining, reservation: amount > 0 ? { actorKey, dayStarted, windowStarted, units: amount, refunded: false } : null };
 }
 
-export async function consumeEinoBucket(ctx, bucketType, scopeKey, bucketStartedAt, limit) {
+async function decrementEinoBucket(ctx, bucketType, scopeKey, bucketStartedAt, units) {
+  await ctx.env.DB.prepare(`UPDATE eino_quota_usage
+    SET request_count = MAX(0, request_count - ?), updated_at=CURRENT_TIMESTAMP
+    WHERE bucket_type=? AND scope_key=? AND bucket_started_at=?`)
+    .bind(units, bucketType, scopeKey, bucketStartedAt).run();
+}
+
+export async function refundEinoQuota(ctx, reservation) {
+  if (!reservation || reservation.refunded || !reservation.units) return false;
+  reservation.refunded = true;
+  await Promise.all([
+    decrementEinoBucket(ctx, 'day', 'global', reservation.dayStarted, reservation.units),
+    decrementEinoBucket(ctx, 'day', reservation.actorKey, reservation.dayStarted, reservation.units),
+    decrementEinoBucket(ctx, 'window', reservation.actorKey, reservation.windowStarted, reservation.units),
+  ]);
+  return true;
+}
+
+export async function consumeEinoBucket(ctx, bucketType, scopeKey, bucketStartedAt, limit, units = 1) {
+  const amount = Math.max(1, Math.floor(Number(units) || 1));
   const id = crypto.randomUUID();
   const result = await ctx.env.DB.prepare(`
     INSERT INTO eino_quota_usage
       (id, bucket_type, scope_key, bucket_started_at, request_count, last_request_at)
-    VALUES (?, ?, ?, ?, 1, CURRENT_TIMESTAMP)
+    VALUES (?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
     ON CONFLICT(bucket_type, scope_key, bucket_started_at) DO UPDATE SET
-      request_count = request_count + 1,
+      request_count = request_count + excluded.request_count,
       last_request_at = CURRENT_TIMESTAMP,
       updated_at = CURRENT_TIMESTAMP
-    WHERE request_count < ?
-  `).bind(id, bucketType, scopeKey, bucketStartedAt, limit).run();
-
+    WHERE request_count + excluded.request_count <= ?
+  `).bind(id, bucketType, scopeKey, bucketStartedAt, amount, limit).run();
   if (!result.meta?.changes) return { allowed: false, remaining: 0 };
   const row = await queryOne(ctx.env,
     'SELECT request_count FROM eino_quota_usage WHERE bucket_type=? AND scope_key=? AND bucket_started_at=?',
     bucketType, scopeKey, bucketStartedAt);
-  const count = Number(row?.request_count || 1);
+  const count = Number(row?.request_count || amount);
   return { allowed: true, remaining: Math.max(0, limit - count) };
 }
 
@@ -1479,8 +1651,10 @@ export async function einoLongSummary(ctx) {
   if (!text || text.length > 40000) return error('EINO_INPUT_INVALID', 'النص غير صالح أو يتجاوز الحد المسموح للتلخيص الطويل.', 400, ctx.requestId, ctx.cors);
   const chunks = splitEinoSummaryText(text);
   if (!chunks.length || chunks.length > 10) return error('EINO_INPUT_INVALID', 'تعذر تقسيم النص إلى أجزاء آمنة للمعالجة.', 400, ctx.requestId, ctx.cors);
+  const quotaResponse = await reserveEinoUserQuota(ctx, actor, 'long_summary', calculateEinoUserUnits('long_summary', text.length));
+  if (quotaResponse) return quotaResponse;
   const budgetResponse = await enforceEinoCapabilityBudget(ctx, actor.actorKey, 'text', chunks.length + 1);
-  if (budgetResponse) return budgetResponse;
+  if (budgetResponse) { await refundEinoQuota(ctx, actor.quotaReservation); return budgetResponse; }
   const started = Date.now();
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 120000);
@@ -1512,7 +1686,7 @@ export async function einoLongSummary(ctx) {
     await recordEinoTelemetry(ctx, 'success', actor.actorType, Date.now() - started, { capability: 'long-summary', provider: finalResult.provider, model: finalResult.model });
     return ok(ctx, { text: answer, provider: finalResult.provider, model: finalResult.model || null, capability: 'long-summary', chunks: chunks.length, conversationId: conversationId || null });
   } catch (e) {
-    return einoMediaError(ctx, actor.actorType, e, started, 'long-summary');
+    return einoMediaError(ctx, actor.actorType, e, started, 'long-summary', actor.quotaReservation);
   } finally { clearTimeout(timeout); }
 }
 
@@ -1527,13 +1701,15 @@ export async function einoFileAnalysis(ctx) {
   const name = String(file.name || '').toLowerCase();
   const supported = type === 'application/pdf' || type.startsWith('image/') || /\.(pdf|png|jpe?g|webp|tiff?)$/.test(name);
   if (!supported) return error('EINO_FILE_TYPE_UNSUPPORTED', 'تحليل الملفات متاح حاليًا لملفات PDF والصور فقط.', 415, ctx.requestId, ctx.cors);
-  const ocrBudgetResponse = await enforceEinoCapabilityBudget(ctx, actor.actorKey, 'ocr', calculateEinoWorkUnits('ocr', file.size));
-  if (ocrBudgetResponse) return ocrBudgetResponse;
   const requestedPageValue = form.get('pageNumber');
   const pageNumber = requestedPageValue == null || String(requestedPageValue).trim() === '' ? null : Number.parseInt(String(requestedPageValue), 10);
   if (pageNumber != null && (!Number.isSafeInteger(pageNumber) || pageNumber < 1 || pageNumber > 1000 || type !== 'application/pdf')) {
     return error('EINO_PAGE_INVALID', 'رقم صفحة PDF غير صالح.', 400, ctx.requestId, ctx.cors);
   }
+  const quotaResponse = await reserveEinoUserQuota(ctx, actor, 'file_analysis', calculateEinoUserUnits('file_analysis', file.size));
+  if (quotaResponse) return quotaResponse;
+  const ocrBudgetResponse = await enforceEinoCapabilityBudget(ctx, actor.actorKey, 'ocr', calculateEinoWorkUnits('ocr', file.size));
+  if (ocrBudgetResponse) { await refundEinoQuota(ctx, actor.quotaReservation); return ocrBudgetResponse; }
   const prompt = String(form.get('prompt') || (pageNumber ? 'اشرح هذه الصفحة شرحًا أكاديميًا دقيقًا.' : 'حلل الملف وقدم خلاصة دقيقة ومفيدة.')).trim().slice(0, 3000);
   const started = Date.now();
   const controller = new AbortController();
@@ -1553,7 +1729,7 @@ export async function einoFileAnalysis(ctx) {
       : (extraction?.text || extraction?.content || extraction?.markdown || extraction?.result || '')).trim();
     if (!extractedText) throw Object.assign(new Error(pageNumber != null ? 'requested PDF page unavailable or OCR page selection unsupported' : 'empty OCR result'), { status: 422 });
     const textBudgetResponse = await enforceEinoCapabilityBudget(ctx, actor.actorKey, 'text', calculateEinoWorkUnits('text', extractedText));
-    if (textBudgetResponse) return textBudgetResponse;
+    if (textBudgetResponse) { await refundEinoQuota(ctx, actor.quotaReservation); return textBudgetResponse; }
     const result = await routeText(ctx.env, {
       messages: [
         { role: 'system', content: pageNumber != null
@@ -1570,7 +1746,7 @@ export async function einoFileAnalysis(ctx) {
     await recordEinoTelemetry(ctx, 'success', actor.actorType, Date.now() - started, { capability: pageNumber != null ? 'pdf-page-analysis' : 'file-analysis', provider: result.provider, model: result.model });
     return ok(ctx, { text: answer, provider: result.provider, model: result.model || null, extractionProvider: extraction.provider || null, capability: pageNumber != null ? 'pdf-page-analysis' : 'file-analysis', pageNumber, conversationId: String(form.get('conversationId') || '').trim() || null });
   } catch (e) {
-    return einoMediaError(ctx, actor.actorType, e, started, 'file-analysis');
+    return einoMediaError(ctx, actor.actorType, e, started, 'file-analysis', actor.quotaReservation);
   } finally { clearTimeout(timeout); }
 }
 
@@ -1578,4 +1754,373 @@ export async function einoImage(ctx) {
   // No image-generation provider is configured in the Monorepo Worker yet.
   // Return an explicit capability error rather than an opaque 404 or fake output.
   return error('EINO_IMAGE_GENERATION_UNAVAILABLE', 'توليد الصور غير مفعّل في خادم TRINEX الحالي.', 503, ctx.requestId, ctx.cors);
+}
+
+/** Deterministic, explainable learning insights; no opaque learner profiling. */
+export function buildEinoLearningInsights(topics = [], attempts = []) {
+  const normalized = topics.map((item) => {
+    const average = item.averageScore == null ? null : Number(item.averageScore);
+    const count = Number(item.activities || 0);
+    const minutes = Number(item.minutes || 0);
+    const weak = average != null && average < 70;
+    return { topic: String(item.topic || 'موضوع'), averageScore: Number.isFinite(average) ? Math.round(average * 10) / 10 : null,
+      activities: count, minutes, status: weak ? 'needs_review' : average == null ? 'in_progress' : average >= 85 ? 'strong' : 'developing',
+      recommendation: weak ? 'راجع المفاهيم الأساسية ثم أعد التدريب على الأسئلة التي أخطأت فيها.' : average == null ? 'أكمل اختباراً قصيراً لقياس مستوى إتقانك.' : average < 85 ? 'واصل التدريب؛ أنت تقترب من الإتقان.' : 'حافظ على مستواك بمراجعة دورية.' };
+  });
+  const weakTopics = normalized.filter((t) => t.status === 'needs_review').sort((a,b) => a.averageScore - b.averageScore);
+  const scores = attempts.map((a) => Number(a.score)).filter(Number.isFinite);
+  const recent = scores.slice(0, 5); const previous = scores.slice(5, 10);
+  const mean = (values) => values.length ? values.reduce((a,b)=>a+b,0)/values.length : null;
+  const recentAverage = mean(recent); const previousAverage = mean(previous);
+  const trend = recentAverage == null || previousAverage == null ? 'insufficient_data' : recentAverage >= previousAverage + 3 ? 'improving' : recentAverage <= previousAverage - 3 ? 'declining' : 'stable';
+  const recommendations = [];
+  for (const topic of weakTopics.slice(0, 3)) recommendations.push({ type: 'review_topic', topic: topic.topic, priority: 'high', reason: `متوسط نتائجك في هذا الموضوع ${topic.averageScore}%.`, action: topic.recommendation });
+  if (!weakTopics.length && normalized.length) recommendations.push({ type: 'practice', topic: normalized[0].topic, priority: 'normal', reason: 'لا توجد موضوعات مسجلة ضمن نطاق الضعف حالياً.', action: 'واصل التدريب واختبر فهمك بصورة دورية.' });
+  if (trend === 'declining') recommendations.push({ type: 'review_recent', priority: 'high', reason: 'متوسط آخر الاختبارات أقل من المحاولات السابقة.', action: 'خفف سرعة التقدم وراجع الأخطاء قبل الاختبار التالي.' });
+  if (!scores.length) recommendations.push({ type: 'take_quiz', priority: 'normal', reason: 'لا توجد محاولات اختبارات كافية لتقييم تقدمك.', action: 'أجرِ اختباراً قصيراً حتى نتمكن من تحديد ما تحتاج إلى مراجعته.' });
+  return { topics: normalized, weakTopics, trend, recentAverage: recentAverage == null ? null : Math.round(recentAverage*10)/10,
+    previousAverage: previousAverage == null ? null : Math.round(previousAverage*10)/10, recommendations };
+}
+
+/** Choose an explainable next difficulty from recent performance. */
+export function chooseEinoAdaptiveDifficulty(scores = []) {
+  const valid = scores.map(Number).filter((v) => Number.isFinite(v) && v >= 0 && v <= 100).slice(0, 5);
+  if (valid.length < 2) return { difficulty: 'medium', reason: 'نبدأ بمستوى متوسط حتى تتوفر محاولات كافية.' };
+  const average = valid.reduce((a, b) => a + b, 0) / valid.length;
+  if (average < 55) return { difficulty: 'easy', reason: 'نبدأ بتثبيت الأساسيات بناءً على نتائجك الأخيرة.' };
+  if (average < 75) return { difficulty: 'medium', reason: 'نحافظ على مستوى متوسط لتقوية الفهم.' };
+  if (average >= 88) return { difficulty: 'hard', reason: 'نتائجك الأخيرة تسمح بالانتقال إلى تحديات أصعب.' };
+  return { difficulty: 'mixed', reason: 'نمزج بين التدريب والتحدي لترسيخ الإتقان.' };
+}
+
+/** A transparent personal study path derived only from the student's recorded activity. */
+export function buildEinoStudyPlan(topics = []) {
+  return topics.slice(0, 20).map((item) => {
+    const score = item.averageScore == null ? null : Number(item.averageScore);
+    const status = score == null ? 'start' : score < 55 ? 'foundation' : score < 75 ? 'guided_practice' : score < 88 ? 'challenge' : 'mastery';
+    const steps = {
+      start: ['ادرس المفاهيم الأساسية', 'أجرِ اختباراً تشخيصياً قصيراً', 'سجّل أول جلسة مذاكرة'],
+      foundation: ['راجع التعريفات والقوانين الأساسية', 'حل أمثلة محلولة خطوة بخطوة', 'أجرِ اختباراً علاجياً قصيراً'],
+      guided_practice: ['راجع الأخطاء السابقة', 'حل تمارين متدرجة', 'أعد الاختبار لقياس التحسن'],
+      challenge: ['حل مسائل تطبيقية متعددة الخطوات', 'اربط الموضوع بموضوع آخر', 'أجرِ اختباراً متقدماً'],
+      mastery: ['راجع مراجعة متباعدة', 'حل مسألة تطبيقية جديدة', 'حافظ على الإتقان باختبار دوري'],
+    }[status];
+    return { topic: String(item.topic || 'موضوع'), averageScore: Number.isFinite(score) ? Math.round(score * 10) / 10 : null,
+      status, completedSteps: status === 'mastery' ? 2 : 0, totalSteps: 3, steps,
+      nextAction: steps[0] };
+  });
+}
+
+/** Deterministic engineering calculations; inputs are numeric and bounded. */
+export function calculateEinoEngineering(input = {}) {
+  const mode = String(input.mode || '');
+  const n = (key) => { const value = Number(input[key]); if (!Number.isFinite(value) || Math.abs(value) > 1e9) throw new Error('ENGINEERING_INPUT_INVALID'); return value; };
+  const result = (value, unit, formula, details = {}) => {
+    if (!Number.isFinite(value) || Math.abs(value) > 1e15) throw new Error('ENGINEERING_RESULT_INVALID');
+    return { mode, value: Math.round(value * 1e8) / 1e8, unit, formula, details, verified: true, engine: 'eino-engineering-v1' };
+  };
+  if (mode === 'newton_second_law') return result(n('mass') * n('acceleration'), 'N', 'F = m × a', { mass: n('mass'), acceleration: n('acceleration') });
+  if (mode === 'ohms_law') return result(n('current') * n('resistance'), 'V', 'V = I × R', { current: n('current'), resistance: n('resistance') });
+  if (mode === 'density') { const volume = n('volume'); if (volume === 0) throw new Error('ENGINEERING_DIVIDE_BY_ZERO'); return result(n('mass') / volume, 'kg/m³', 'ρ = m / V', { mass: n('mass'), volume }); }
+  if (mode === 'kinematics') { const u=n('initialVelocity'), a=n('acceleration'), t=n('time'); if (t < 0) throw new Error('ENGINEERING_INPUT_INVALID'); return result(u*t + 0.5*a*t*t, 'm', 's = ut + ½at²', { initialVelocity:u, acceleration:a, time:t, finalVelocity:u+a*t }); }
+  if (mode === 'vector_2d') { const x=n('x1')+n('x2'), y=n('y1')+n('y2'); return { ...result(Math.hypot(x,y), 'unit', 'R = √(Rx² + Ry²)', { xComponent:x, yComponent:y }), xComponent:Math.round(x*1e8)/1e8, yComponent:Math.round(y*1e8)/1e8, angleDegrees:Math.round(Math.atan2(y,x)*180/Math.PI*1e6)/1e6 }; }
+  if (mode === 'unit_conversion') {
+    const value=n('value'), from=String(input.from||''), to=String(input.to||'');
+    const factors={ m:1, km:1000, cm:0.01, mm:0.001, s:1, min:60, h:3600, kg:1, g:0.001, mg:0.000001, N:1, kN:1000, Pa:1, kPa:1000, MPa:1000000 };
+    if (!(from in factors) || !(to in factors)) throw new Error('ENGINEERING_UNIT_UNSUPPORTED');
+    const dimensions={ m:'length',km:'length',cm:'length',mm:'length',s:'time',min:'time',h:'time',kg:'mass',g:'mass',mg:'mass',N:'force',kN:'force',Pa:'pressure',kPa:'pressure',MPa:'pressure' };
+    if (dimensions[from] !== dimensions[to]) throw new Error('ENGINEERING_UNIT_MISMATCH');
+    return result(value*factors[from]/factors[to], to, `${value} ${from} = ? ${to}`, { from, to, input:value });
+  }
+  if (mode === 'electrical_power') return result(n('voltage') * n('current'), 'W', 'P = V × I', { voltage:n('voltage'), current:n('current') });
+  if (mode === 'series_resistance') { const r1=n('resistance1'),r2=n('resistance2'); if(r1<0||r2<0) throw new Error('ENGINEERING_INPUT_INVALID'); return result(r1+r2, 'Ω', 'Rₜ = R₁ + R₂', { resistance1:r1, resistance2:r2 }); }
+  if (mode === 'parallel_resistance') { const r1=n('resistance1'), r2=n('resistance2'); if(r1<0||r2<0) throw new Error('ENGINEERING_INPUT_INVALID'); if (r1+r2===0) throw new Error('ENGINEERING_DIVIDE_BY_ZERO'); return result(r1*r2/(r1+r2), 'Ω', 'Rₜ = (R₁R₂)/(R₁ + R₂)', { resistance1:r1, resistance2:r2 }); }
+  if (mode === 'normal_stress') { const area=n('area'); if (area<=0) throw new Error('ENGINEERING_DIVIDE_BY_ZERO'); return result(n('force')/area, 'Pa', 'σ = F / A', { force:n('force'), area }); }
+  if (mode === 'axial_strain') { const length=n('originalLength'); if (length<=0) throw new Error('ENGINEERING_DIVIDE_BY_ZERO'); return result(n('changeLength')/length, '—', 'ε = ΔL / L₀', { changeLength:n('changeLength'), originalLength:length }); }
+  if (mode === 'moment') return result(n('force')*n('arm'), 'N·m', 'M = F × d', { force:n('force'), arm:n('arm') });
+  if (mode === 'rectangle') { const length=n('length'), width=n('width'); return { ...result(length*width,'m²','A = L × W',{length,width}), perimeter:2*(length+width) }; }
+  if (mode === 'concrete_volume') return result(n('length')*n('width')*n('height'),'m³','V = L × W × H',{length:n('length'),width:n('width'),height:n('height')});
+  throw new Error('ENGINEERING_MODE_UNSUPPORTED');
+}
+
+// Durable student learning tracker and quiz tools. All records are tenant-scoped
+// to the authenticated student; client-supplied student identifiers are ignored.
+export async function einoLearningProgress(ctx) {
+  const actor = await getEinoStudent(ctx); if (actor.response) return actor.response;
+  const limit = clampInt(ctx.url.searchParams.get('limit'), 100, 1, 300);
+  const events = await queryAll(ctx.env, `SELECT id, topic, event_type AS eventType, minutes, score, notes, created_at AS createdAt
+    FROM eino_learning_events WHERE student_id=? ORDER BY created_at DESC LIMIT ?`, actor.studentId, limit);
+  const summary = await queryOne(ctx.env, `SELECT COUNT(*) AS eventCount, COALESCE(SUM(minutes),0) AS totalMinutes,
+    COUNT(DISTINCT topic) AS topicCount, AVG(score) AS averageScore FROM eino_learning_events WHERE student_id=?`, actor.studentId);
+  const topics = await queryAll(ctx.env, `SELECT topic, COUNT(*) AS activities, COALESCE(SUM(minutes),0) AS minutes,
+    AVG(score) AS averageScore, MAX(created_at) AS lastActivity FROM eino_learning_events
+    WHERE student_id=? GROUP BY topic ORDER BY lastActivity DESC LIMIT 30`, actor.studentId);
+  const attempts = await queryAll(ctx.env, `SELECT a.score, a.created_at AS createdAt, q.subject, q.title
+    FROM eino_quiz_attempts a JOIN eino_quizzes q ON q.id=a.quiz_id
+    WHERE a.student_id=? ORDER BY a.created_at DESC LIMIT 20`, actor.studentId);
+  const insights = buildEinoLearningInsights(topics, attempts);
+  const studyPlan = buildEinoStudyPlan(topics);
+  const adaptiveDifficulty = chooseEinoAdaptiveDifficulty(attempts.map((item) => item.score));
+  return ok(ctx, { summary, topics, events, insights, studyPlan, adaptiveDifficulty });
+}
+
+export async function einoLearningEventCreate(ctx) {
+  const actor = await getEinoStudent(ctx); if (actor.response) return actor.response;
+  const body = await parseJson(ctx.request) || {};
+  const topic = String(body.topic || '').trim().slice(0,160);
+  const eventType = String(body.eventType || 'study');
+  const minutes = clampInt(body.minutes, 0, 0, 600);
+  const score = body.score == null ? null : Number(body.score);
+  const notes = String(body.notes || '').trim().slice(0,1000) || null;
+  if (!topic || !['study','practice','quiz','mastery'].includes(eventType) || (score !== null && (!Number.isFinite(score) || score < 0 || score > 100)))
+    return error('EINO_LEARNING_INVALID','بيانات النشاط الدراسي غير صالحة.',400,ctx.requestId,ctx.cors);
+  const id = crypto.randomUUID();
+  await ctx.env.DB.prepare(`INSERT INTO eino_learning_events (id,student_id,topic,event_type,minutes,score,notes) VALUES (?,?,?,?,?,?,?)`)
+    .bind(id,actor.studentId,topic,eventType,minutes,score,notes).run();
+  return ok(ctx,{id,topic,eventType,minutes,score,created:true},null,201);
+}
+
+export async function einoQuizCreate(ctx) {
+  const actor = await getEinoStudent(ctx); if (actor.response) return actor.response;
+  const body = await parseJson(ctx.request) || {};
+  const title = String(body.title || '').trim().slice(0,160);
+  const subject = String(body.subject || '').trim().slice(0,120) || null;
+  const questions = Array.isArray(body.questions) ? body.questions : [];
+  if (!title || questions.length < 1 || questions.length > 40) return error('EINO_QUIZ_INVALID','يجب توفير عنوان واختبار من 1 إلى 40 سؤالاً.',400,ctx.requestId,ctx.cors);
+  const safe = [];
+  for (const [index,q] of questions.entries()) {
+    const prompt = String(q?.prompt || '').trim().slice(0,1200);
+    const options = Array.isArray(q?.options) ? q.options.map(v=>String(v).slice(0,300)).slice(0,8) : [];
+    const answer = Number(q?.correctIndex);
+    if (!prompt || options.length < 2 || !Number.isInteger(answer) || answer < 0 || answer >= options.length)
+      return error('EINO_QUIZ_INVALID',`السؤال ${index+1} غير صالح.`,400,ctx.requestId,ctx.cors);
+    safe.push({prompt,options,correctIndex:answer,explanation:String(q?.explanation || '').slice(0,1000)});
+  }
+  const id=crypto.randomUUID();
+  await ctx.env.DB.prepare('INSERT INTO eino_quizzes (id,student_id,title,subject,questions_json) VALUES (?,?,?,?,?)')
+    .bind(id,actor.studentId,title,subject,JSON.stringify(safe)).run();
+  return ok(ctx,{id,title,subject,questions:safe.map(({correctIndex, ...q})=>q)},null,201);
+}
+
+export function parseGeneratedEinoQuiz(source, maximumQuestions = 20) {
+  let raw = String(source || '').trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '');
+  const first = raw.indexOf('{'); const last = raw.lastIndexOf('}');
+  if (first < 0 || last <= first) throw new Error('EINO_QUIZ_GENERATION_INVALID');
+  const generated = JSON.parse(raw.slice(first, last + 1));
+  const questions = Array.isArray(generated.questions) ? generated.questions.slice(0, maximumQuestions) : [];
+  const safe = [];
+  for (const q of questions) {
+    const prompt = String(q?.prompt || '').trim().slice(0, 1200);
+    const options = Array.isArray(q?.options) ? q.options.map(v => String(v || '').trim().slice(0, 300)).slice(0, 4) : [];
+    const correctIndex = Number(q?.correctIndex);
+    if (prompt && options.length === 4 && options.every(Boolean) && new Set(options).size === 4 && Number.isInteger(correctIndex) && correctIndex >= 0 && correctIndex < 4)
+      safe.push({ prompt, options, correctIndex, explanation: String(q?.explanation || '').trim().slice(0, 1000) });
+  }
+  if (safe.length < 5) throw new Error('EINO_QUIZ_GENERATION_INSUFFICIENT');
+  return { title: String(generated.title || 'اختبار من المحاضرة').trim().slice(0, 160), subject: String(generated.subject || '').trim().slice(0, 120) || null, questions: safe };
+}
+
+/** Generate a saved quiz from the actual text extracted from a student's PDF. */
+export async function einoQuizGenerateFromFile(ctx) {
+  const actor = await getEinoStudent(ctx); if (actor.response) return actor.response;
+  if (!getProvidersForCapability(ctx.env, EINO_CAPABILITIES.OCR).length || !getProvidersForCapability(ctx.env, EINO_CAPABILITIES.TEXT).length)
+    return error('EINO_NOT_CONFIGURED', 'استخراج النص أو توليد الأسئلة غير متاح حالياً.', 503, ctx.requestId, ctx.cors);
+  if (!mediaLimit(ctx.request, 20 * 1024 * 1024)) return error('EINO_FILE_TOO_LARGE', 'حجم الملف يتجاوز 20MB.', 413, ctx.requestId, ctx.cors);
+  const form = await ctx.request.formData().catch(() => null);
+  const file = form?.get('file');
+  if (!(file instanceof File) || !file.size || file.size > 20 * 1024 * 1024)
+    return error('EINO_INPUT_INVALID', 'أرفق ملف PDF صالحاً لا يتجاوز 20MB.', 400, ctx.requestId, ctx.cors);
+  if (String(file.type).toLowerCase() !== 'application/pdf' && !/\.pdf$/i.test(file.name || ''))
+    return error('EINO_FILE_TYPE_UNSUPPORTED', 'إنشاء الاختبارات من الملفات يدعم PDF فقط حالياً.', 415, ctx.requestId, ctx.cors);
+  const requestedCount = Number.parseInt(String(form.get('questionCount') || '10'), 10);
+  const count = Number.isInteger(requestedCount) ? Math.min(20, Math.max(5, requestedCount)) : 10;
+  let difficulty = ['easy','medium','hard','mixed','adaptive'].includes(String(form.get('difficulty'))) ? String(form.get('difficulty')) : 'mixed';
+  const subject = String(form.get('subject') || '').trim().slice(0,120) || null;
+  let adaptiveReason = null;
+  if (difficulty === 'adaptive') {
+    const recent = await queryAll(ctx.env, `SELECT a.score FROM eino_quiz_attempts a JOIN eino_quizzes q ON q.id=a.quiz_id WHERE a.student_id=? AND (? IS NULL OR q.subject=?) ORDER BY a.created_at DESC LIMIT 5`, actor.studentId, subject, subject);
+    const selected = chooseEinoAdaptiveDifficulty(recent.map((row) => row.score));
+    difficulty = selected.difficulty; adaptiveReason = selected.reason;
+  }
+  const quotaResponse = await reserveEinoUserQuota(ctx, actor, 'file_analysis', calculateEinoUserUnits('file_analysis', file.size));
+  if (quotaResponse) return quotaResponse;
+  const ocrBudget = await enforceEinoCapabilityBudget(ctx, actor.actorKey, 'ocr', calculateEinoWorkUnits('ocr', file.size));
+  if (ocrBudget) { await refundEinoQuota(ctx, actor.quotaReservation); return ocrBudget; }
+  const started = Date.now();
+  const controller = new AbortController(); const timeout = setTimeout(() => controller.abort(), 120000);
+  try {
+    const extraction = await routeOcr(ctx.env, { file: await file.arrayBuffer(), filename: file.name, contentType: 'application/pdf', signal: controller.signal });
+    const extractedText = String(extraction?.text || extraction?.content || extraction?.markdown || extraction?.result || '').trim();
+    if (extractedText.length < 180) throw Object.assign(new Error('PDF text extraction returned too little usable text'), { status: 422 });
+    const boundedText = extractedText.slice(0, 26000);
+    const textBudget = await enforceEinoCapabilityBudget(ctx, actor.actorKey, 'text', calculateEinoWorkUnits('text', boundedText));
+    if (textBudget) { await refundEinoQuota(ctx, actor.quotaReservation); return textBudget; }
+    const result = await routeText(ctx.env, { messages: [
+      { role: 'system', content: `أنت خبير تقييم أكاديمي. أنشئ اختبار اختيار من متعدد اعتماداً حصراً على نص المحاضرة. أخرج JSON صالحاً فقط بالشكل {"title":"...","subject":"...","questions":[{"prompt":"...","options":["...","...","...","..."],"correctIndex":0,"explanation":"..."}]}. أنشئ ${count} سؤالاً باللغة العربية، بأربعة خيارات متقاربة ومعقولة وإجابة واحدة صحيحة فقط. مستوى الصعوبة: ${difficulty}. وزع الأسئلة على المفاهيم المهمة ولا تكررها. لا تضف أي حقيقة غير موجودة في النص. لا تضع الإجابة الصحيحة دائماً في الموضع نفسه.` },
+      { role: 'user', content: `اسم الملف: ${String(file.name || 'محاضرة').slice(0,120)}\nالمادة: ${subject || 'استنتج عنواناً مناسباً'}\nالنص المستخرج:\n${boundedText}` },
+    ], temperature: 0.25, maxTokens: 4200, signal: controller.signal });
+    let parsed;
+    try { parsed = parseGeneratedEinoQuiz(result?.answer || result?.text || '', count); }
+    catch (parseError) { throw Object.assign(parseError, { status: 502 }); }
+    const safe = parsed.questions;
+    const title = parsed.title || `اختبار من ${file.name}`;
+    const finalSubject = subject || parsed.subject;
+    const id = crypto.randomUUID();
+    await ctx.env.DB.prepare('INSERT INTO eino_quizzes (id,student_id,title,subject,questions_json) VALUES (?,?,?,?,?)')
+      .bind(id,actor.studentId,title,finalSubject,JSON.stringify(safe)).run();
+    await recordEinoTelemetry(ctx,'success','student',Date.now()-started,{capability:'quiz-from-pdf',provider:result.provider,model:result.model,questionCount:safe.length});
+    return ok(ctx,{id,title,subject:finalSubject,sourceFile:String(file.name || '').slice(0,160),questionCount:safe.length,questions:safe.map(({correctIndex, ...question})=>question),difficulty,adaptiveReason},null,201);
+  } catch (e) {
+    return einoMediaError(ctx,'student',e,started,'quiz-from-pdf',actor.quotaReservation);
+  } finally { clearTimeout(timeout); }
+}
+
+export async function einoQuizList(ctx) {
+  const actor = await getEinoStudent(ctx); if (actor.response) return actor.response;
+  const rows=await queryAll(ctx.env,`SELECT q.id,q.title,q.subject,q.created_at AS createdAt,
+    json_array_length(q.questions_json) AS questionCount, (SELECT COUNT(*) FROM eino_quiz_attempts a WHERE a.quiz_id=q.id AND a.student_id=q.student_id) AS attempts
+    FROM eino_quizzes q WHERE q.student_id=? ORDER BY q.created_at DESC LIMIT 50`,actor.studentId);
+  return ok(ctx,{quizzes:rows});
+}
+
+export async function einoQuizSubmit(ctx,id) {
+  const actor=await getEinoStudent(ctx); if(actor.response) return actor.response;
+  const quiz=await queryOne(ctx.env,'SELECT id,title,subject,questions_json FROM eino_quizzes WHERE id=? AND student_id=?',id,actor.studentId);
+  if(!quiz) return error('EINO_QUIZ_NOT_FOUND','الاختبار غير موجود.',404,ctx.requestId,ctx.cors);
+  const body=await parseJson(ctx.request)||{}; const answers=Array.isArray(body.answers)?body.answers:[];
+  let questions; try { questions=JSON.parse(quiz.questions_json); } catch { return error('EINO_QUIZ_CORRUPT','تعذر قراءة الاختبار.',500,ctx.requestId,ctx.cors); }
+  if(answers.length!==questions.length) return error('EINO_QUIZ_ANSWERS_INVALID','عدد الإجابات لا يطابق عدد الأسئلة.',400,ctx.requestId,ctx.cors);
+  let correct=0;
+  const review=questions.map((q,i)=>{const selected=answers[i] == null ? Number.NaN : Number(answers[i]); const isCorrect=Number.isInteger(selected)&&selected>=0&&selected<q.options.length&&selected===q.correctIndex; if(isCorrect) correct++; return {question:q.prompt,selectedIndex:Number.isInteger(selected)?selected:null,correctIndex:q.correctIndex,isCorrect,explanation:q.explanation};});
+  const score=Math.round(correct/questions.length*10000)/100;
+  await ctx.env.DB.prepare(`INSERT INTO eino_quiz_attempts (id,quiz_id,student_id,answers_json,score,correct_count,total_count) VALUES (?,?,?,?,?,?,?)`)
+    .bind(crypto.randomUUID(),id,actor.studentId,JSON.stringify(answers),score,correct,questions.length).run();
+  await ctx.env.DB.prepare(`INSERT INTO eino_learning_events (id,student_id,topic,event_type,minutes,score,notes) VALUES (?,?,?,'quiz',0,?,?)`)
+    .bind(crypto.randomUUID(),actor.studentId,quiz.subject||quiz.title,score,`نتيجة اختبار: ${quiz.title}`).run();
+  const recentScores = await queryAll(ctx.env, `SELECT score FROM eino_quiz_attempts WHERE student_id=? ORDER BY created_at DESC LIMIT 5`, actor.studentId);
+  const nextDifficulty = chooseEinoAdaptiveDifficulty(recentScores.map((row) => row.score));
+  return ok(ctx,{quizId:id,score,correctCount:correct,totalCount:questions.length,review,nextDifficulty});
+}
+
+export function collectMissedEinoQuestions(rows = [], requestedTopic = '') {
+  const missed = new Map();
+  for (const row of rows) {
+    const topic = String(row.subject || row.title || 'موضوع');
+    if (requestedTopic && topic !== requestedTopic) continue;
+    let questions; let answers;
+    try { questions = JSON.parse(row.questions_json); answers = JSON.parse(row.answers_json); } catch { continue; }
+    if (!Array.isArray(questions) || !Array.isArray(answers)) continue;
+    questions.forEach((question, index) => {
+      const selected = answers[index] == null ? Number.NaN : Number(answers[index]);
+      const correct = Number(question?.correctIndex);
+      if ((!Number.isInteger(selected) || selected < 0 || !Array.isArray(question.options) || selected >= question.options.length || selected !== correct) && question?.prompt && Array.isArray(question.options)) {
+        const key = String(question.prompt).trim();
+        if (!missed.has(key)) missed.set(key, { prompt: key, options: question.options.slice(0,4), correctIndex: correct, explanation: String(question.explanation || ''), sourceTopic: topic });
+      }
+    });
+  }
+  return [...missed.values()].slice(0,20);
+}
+
+/** Build a private retry quiz from questions the student previously missed. */
+export async function einoLearningRemedialQuiz(ctx) {
+  const actor = await getEinoStudent(ctx); if (actor.response) return actor.response;
+  const body = await parseJson(ctx.request) || {};
+  const requestedTopic = String(body.topic || '').trim().slice(0,160);
+  const rows = await queryAll(ctx.env, `SELECT q.id, q.title, q.subject, q.questions_json, a.answers_json, a.created_at AS attemptedAt
+    FROM eino_quiz_attempts a JOIN eino_quizzes q ON q.id=a.quiz_id
+    WHERE a.student_id=? ORDER BY a.created_at DESC LIMIT 80`, actor.studentId);
+  const questions = collectMissedEinoQuestions(rows, requestedTopic);
+  if (!questions.length) return error('EINO_NO_REMEDIAL_QUESTIONS','لا توجد إجابات خاطئة محفوظة لهذا الموضوع بعد. أجرِ اختباراً أولاً.',409,ctx.requestId,ctx.cors);
+  const title = `اختبار علاجي: ${requestedTopic || questions[0].sourceTopic}`;
+  const subject = requestedTopic || questions[0].sourceTopic;
+  const id = crypto.randomUUID();
+  await ctx.env.DB.prepare('INSERT INTO eino_quizzes (id,student_id,title,subject,questions_json) VALUES (?,?,?,?,?)')
+    .bind(id,actor.studentId,title,subject,JSON.stringify(questions.map(({sourceTopic,...q})=>q))).run();
+  return ok(ctx,{id,title,subject,questions:questions.map(({correctIndex,explanation,...q})=>q),questionCount:questions.length},null,201);
+}
+
+// Small, deliberately limited arithmetic evaluator: no eval(), identifiers,
+// property access, function calls, or arbitrary JavaScript are accepted.
+export function evaluateArithmeticExpression(source) {
+  const input=String(source||'').replace(/×/g,'*').replace(/÷/g,'/').replace(/−/g,'-').replace(/,/g,'.').replace(/\s+/g,'');
+  if(!input||input.length>160) throw new Error('EXPRESSION_INVALID');
+  const tokens=input.match(/(?:\d+(?:\.\d*)?|\.\d+)|[()+\-*/^]/g)||[];
+  if(tokens.join('')!==input) throw new Error('EXPRESSION_INVALID');
+  let i=0;
+  const primary=()=>{let t=tokens[i++]; if(t==='+'||t==='-'){const v=primary();return t==='-'?-v:v;} if(t==='('){const v=expr();if(tokens[i++]!==')')throw new Error('EXPRESSION_INVALID');return v;} if(t===undefined||!/^\d/.test(t)&&!/^\.\d/.test(t))throw new Error('EXPRESSION_INVALID');return Number(t);};
+  const power=()=>{let v=primary();if(tokens[i]==='^'){i++;v=Math.pow(v,power());}return v;};
+  const term=()=>{let v=power();while(tokens[i]==='*'||tokens[i]==='/'){const op=tokens[i++],r=power();v=op==='*'?v*r:v/r;}return v;};
+  const expr=()=>{let v=term();while(tokens[i]==='+'||tokens[i]==='-'){const op=tokens[i++],r=term();v=op==='+'?v+r:v-r;}return v;};
+  const result=expr(); if(i!==tokens.length||!Number.isFinite(result)||Math.abs(result)>1e15)throw new Error('EXPRESSION_INVALID');
+  return result;
+}
+/** Deterministic symbolic polynomial and matrix tools. Coefficients are low-to-high order. */
+export function analyzeEinoMath(input = {}) {
+  const operation = String(input.operation || '');
+  const finite = (v) => { const n = Number(v); if (!Number.isFinite(n) || Math.abs(n) > 1e9) throw new Error('MATH_INPUT_INVALID'); return n; };
+  if (operation === 'polynomial_derivative' || operation === 'polynomial_integral') {
+    if (!Array.isArray(input.coefficients) || input.coefficients.length < 1 || input.coefficients.length > 6) throw new Error('MATH_INPUT_INVALID');
+    const coeffs = input.coefficients.map(finite);
+    const values = operation === 'polynomial_derivative'
+      ? coeffs.slice(1).map((v, i) => v * (i + 1))
+      : [0, ...coeffs.map((v, i) => v / (i + 1))];
+    if (values.some((v) => !Number.isFinite(v) || Math.abs(v) > 1e15)) throw new Error('MATH_INPUT_INVALID');
+    return { operation, coefficients: values, variable: 'x', representation: values.map((v, i) => `${Number(v.toPrecision(8))}x^${i}`).join(' + ') || '0', verified: true, engine: 'eino-symbolic-polynomial-v1' };
+  }
+  if (operation === 'quadratic_roots') {
+    const a=finite(input.a), b=finite(input.b), c=finite(input.c);
+    if (a === 0) { if (b === 0) throw new Error('MATH_NO_UNIQUE_ROOT'); return { operation, roots: [-c/b], kind:'linear', verified:true, engine:'eino-symbolic-polynomial-v1' }; }
+    const d=b*b-4*a*c;
+    if (d < 0) return { operation, roots: [], discriminant:d, kind:'complex', verified:true, engine:'eino-symbolic-polynomial-v1' };
+    const root=Math.sqrt(d); return { operation, roots:[(-b+root)/(2*a),(-b-root)/(2*a)], discriminant:d, kind:d===0?'repeated':'real', verified:true, engine:'eino-symbolic-polynomial-v1' };
+  }
+  if (operation === 'matrix_determinant') {
+    const m=input.matrix;
+    if (!Array.isArray(m) || ![2,3].includes(m.length) || m.some(r=>!Array.isArray(r)||r.length!==m.length)) throw new Error('MATH_MATRIX_INVALID');
+    const a=m.map(r=>r.map(finite));
+    const det=a.length===2 ? a[0][0]*a[1][1]-a[0][1]*a[1][0] : a[0][0]*(a[1][1]*a[2][2]-a[1][2]*a[2][1])-a[0][1]*(a[1][0]*a[2][2]-a[1][2]*a[2][0])+a[0][2]*(a[1][0]*a[2][1]-a[1][1]*a[2][0]);
+    return { operation, determinant:Number(det.toPrecision(12)), verified:true, engine:'eino-matrix-v1' };
+  }
+  throw new Error('MATH_OPERATION_UNSUPPORTED');
+}
+
+export async function einoMathCheck(ctx) {
+  const actor=await getEinoStudent(ctx); if(actor.response) return actor.response;
+  const body=await parseJson(ctx.request)||{};
+  try { const result=evaluateArithmeticExpression(body.expression); return ok(ctx,{expression:String(body.expression),result,verified:true,engine:'safe-arithmetic-v1'}); }
+  catch { return error('EINO_MATH_EXPRESSION_INVALID','تعذر التحقق من التعبير. استخدم الأرقام والأقواس والعمليات + − × ÷ والأس.',400,ctx.requestId,ctx.cors); }
+}
+
+
+export async function einoMathAdvanced(ctx) {
+  const actor=await getEinoStudent(ctx); if(actor.response) return actor.response;
+  const body=await parseJson(ctx.request)||{};
+  try { return ok(ctx, analyzeEinoMath(body)); }
+  catch(e) {
+    const code=e?.message||'MATH_INPUT_INVALID';
+    const messages={MATH_INPUT_INVALID:'تحقق من المعاملات؛ يُسمح حتى كثيرة حدود من الدرجة الخامسة.',MATH_MATRIX_INVALID:'أدخل مصفوفة مربعة 2×2 أو 3×3.',MATH_NO_UNIQUE_ROOT:'المعادلة لا تملك حلاً خطياً وحيداً.',MATH_OPERATION_UNSUPPORTED:'العملية الرياضية غير مدعومة.'};
+    return error(code,messages[code]||'تعذر تنفيذ العملية الرمزية.',400,ctx.requestId,ctx.cors);
+  }
+}
+
+
+export async function einoEngineeringCalculate(ctx) {
+  const actor = await getEinoStudent(ctx); if (actor.response) return actor.response;
+  const body = await parseJson(ctx.request) || {};
+  try { return ok(ctx, calculateEinoEngineering(body)); }
+  catch (e) {
+    const messages = { ENGINEERING_INPUT_INVALID:'تحقق من القيم الرقمية المدخلة.', ENGINEERING_RESULT_INVALID:'النتيجة خارج النطاق المدعوم.', ENGINEERING_DIVIDE_BY_ZERO:'لا يمكن القسمة على صفر.', ENGINEERING_UNIT_UNSUPPORTED:'وحدة القياس غير مدعومة حالياً.', ENGINEERING_UNIT_MISMATCH:'لا يمكن التحويل بين وحدتين من بُعدين مختلفين.', ENGINEERING_MODE_UNSUPPORTED:'نوع الحساب الهندسي غير مدعوم.' };
+    const code = e?.message || 'ENGINEERING_INPUT_INVALID';
+    return error(code, messages[code] || 'تعذر إجراء الحساب الهندسي.', 400, ctx.requestId, ctx.cors);
+  }
+}
+
+export async function einoConversationExport(ctx,id) {
+  const actor=await getEinoStudent(ctx); if(actor.response) return actor.response;
+  const conversation=await getOwnedEinoConversation(ctx,actor.studentId,id);
+  if(!conversation) return error('EINO_CONVERSATION_NOT_FOUND','المحادثة غير موجودة.',404,ctx.requestId,ctx.cors);
+  const messages=await queryAll(ctx.env,'SELECT role,content,created_at AS createdAt FROM eino_messages WHERE conversation_id=? ORDER BY created_at,id',id);
+  const md=`# ${conversation.title}\n\n`+messages.map(m=>`## ${m.role==='user'?'الطالب':'إينو'}\n\n${m.content}\n`).join('\n');
+  return new Response(md,{status:200,headers:headers(ctx,{'content-type':'text/markdown; charset=utf-8','content-disposition':`attachment; filename="eino-${id}.md"`,'cache-control':'private, no-store'})});
 }

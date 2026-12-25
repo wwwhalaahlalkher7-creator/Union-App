@@ -1,14 +1,16 @@
-import { getRoutesForCapability, EINO_CAPABILITIES } from './registry.js';
+import { getRoutesForCapability, EINO_CAPABILITIES, classifyEinoTask } from './registry.js';
 import { freeAiChat, freeAiChatStream } from './free_ai.js';
 import { freeAiVision, freeAiOcr, freeAiStt, freeAiTts } from './free_ai_media.js';
 import { mistralChat, mistralVision, mistralOcr, mistralStt, mistralTts } from './mistral.js';
 import { openAiCompatibleChatStream } from './generic_openai.js';
 import { groqChat, groqVision, groqStt, groqTts } from './groq.js';
+import { geminiChat, geminiChatStream } from './gemini.js';
 
 const CIRCUIT_FAILURE_THRESHOLD = 3;
 const CIRCUIT_COOLDOWN_MS = 30_000;
 const MAX_PROVIDER_ATTEMPTS = 2;
 const RETRYABLE = new Set([408, 409, 425, 429, 500, 502, 503, 504]);
+const FAILOVER_STATUSES = new Set([401, 402, 403, 404, ...RETRYABLE]);
 const circuitState = new Map();
 
 function argsForFree(env, model) { return { baseUrl: env.FREE_AI_BASE_URL, apiKey: env.FREE_AI_API_KEY, model }; }
@@ -57,10 +59,41 @@ function backoffMs(attempt, error) {
 }
 
 function retryable(error) { return RETRYABLE.has(Number(error?.status || 0)) || error?.name === 'AbortError'; }
+function failoverEligible(error) { return error?.code === 'PROVIDER_BUDGET_EXHAUSTED' || FAILOVER_STATUSES.has(Number(error?.status || 0)) || error?.name === 'AbortError'; }
+
+function providerBudgetLimit(env, provider) {
+  const key = `EINO_PROVIDER_${String(provider).toUpperCase().replace(/[^A-Z0-9]/g, '_')}_DAILY_REQUEST_LIMIT`;
+  if (env[key] == null || String(env[key]).trim() === '') return null;
+  const limit = Number(env[key]);
+  return Number.isSafeInteger(limit) && limit >= 0 ? limit : 0;
+}
+
+async function reserveProviderBudget(env, route, capability) {
+  const limit = providerBudgetLimit(env, route.provider);
+  if (limit == null) return;
+  if (!env.DB?.prepare) {
+    const error = new Error('Provider budget storage is unavailable');
+    error.status = 503; error.code = 'PROVIDER_BUDGET_STORAGE_UNAVAILABLE'; throw error;
+  }
+  const day = new Date().toISOString().slice(0, 10);
+  const row = await env.DB.prepare(`
+    INSERT INTO eino_provider_budget_usage (bucket_day, provider, capability, request_count, updated_at)
+    SELECT ?, ?, ?, 1, CURRENT_TIMESTAMP WHERE ? > 0
+    ON CONFLICT(bucket_day, provider, capability) DO UPDATE SET
+      request_count = request_count + 1, updated_at = CURRENT_TIMESTAMP
+    WHERE request_count < ?
+    RETURNING request_count
+  `).bind(day, route.provider, capability, limit, limit).first();
+  if (!row) {
+    const error = new Error(`Daily provider budget exhausted for ${route.provider}/${capability}`);
+    error.status = 429; error.code = 'PROVIDER_BUDGET_EXHAUSTED'; error.provider = route.provider;
+    throw error;
+  }
+}
 
 async function sleep(ms) { if (ms > 0) await new Promise((resolve) => setTimeout(resolve, ms)); }
 
-async function runRoute(route, operation) {
+async function runRoute(env, route, capability, operation) {
   if (circuitOpen(route)) {
     const error = new Error(`Circuit open for ${keyFor(route)}`);
     error.status = 503; error.code = 'CIRCUIT_OPEN';
@@ -69,6 +102,7 @@ async function runRoute(route, operation) {
   let last;
   for (let attempt = 0; attempt < MAX_PROVIDER_ATTEMPTS; attempt += 1) {
     try {
+      await reserveProviderBudget(env, route, capability);
       const result = await operation();
       recordSuccess(route);
       return normalizeResult(result, route);
@@ -78,7 +112,7 @@ async function runRoute(route, operation) {
       await sleep(backoffMs(attempt, error));
     }
   }
-  recordFailure(route);
+  if (last?.code !== 'PROVIDER_BUDGET_EXHAUSTED' && last?.code !== 'PROVIDER_BUDGET_STORAGE_UNAVAILABLE') recordFailure(route);
   throw last || new Error(`Provider failed: ${keyFor(route)}`);
 }
 
@@ -93,8 +127,8 @@ function normalizeResult(result, route) {
   };
 }
 
-async function routeCapability(env, capability, requestedModel, operationFactory, label, routeFilter = () => true) {
-  const allRoutes = getRoutesForCapability(env, capability);
+async function routeCapability(env, capability, requestedModel, operationFactory, label, routeFilter = () => true, options = {}) {
+  const allRoutes = getRoutesForCapability(env, capability, options);
   const routes = (requestedModel ? allRoutes.filter((route) => route.model === requestedModel) : allRoutes).filter(routeFilter);
   if (!routes.length) {
     const error = new Error(requestedModel ? `Requested ${label} model is not configured: ${requestedModel}` : `No ${label} provider configured`);
@@ -105,7 +139,7 @@ async function routeCapability(env, capability, requestedModel, operationFactory
   let skipped = 0;
   for (const route of routes) {
     try {
-      const result = await runRoute(route, operationFactory(route));
+      const result = await runRoute(env, route, capability, operationFactory(route));
       result.reliability = {
         provider: route.provider,
         model: route.model,
@@ -116,19 +150,22 @@ async function routeCapability(env, capability, requestedModel, operationFactory
       return result;
     } catch (error) {
       last = error;
-      if (error?.code === 'CIRCUIT_OPEN') { skipped += 1; continue; }
-      if (!retryable(error)) break;
+      if (error?.code === 'CIRCUIT_OPEN' || error?.code === 'PROVIDER_BUDGET_EXHAUSTED') { skipped += 1; continue; }
+      if (!failoverEligible(error)) break;
     }
   }
   throw last || new Error(`All ${label} providers failed`);
 }
 
 export async function routeText(env, args) {
+  const task = classifyEinoTask(args?.messages);
+  const options = { task, dataClassification: args?.dataClassification };
   return routeCapability(env, EINO_CAPABILITIES.TEXT, String(args?.model || '').trim(), (route) => async () => {
     if (route.provider === 'mistral') return mistralChat({ baseUrl: mistralTextBaseUrl(env), apiKey: env.MISTRAL_API_KEY, model: route.model, ...args });
     if (route.provider === 'groq') return groqChat({ baseUrl: groqTextBaseUrl(env), apiKey: env.GROQ_API_KEY, model: route.model, ...args });
+    if (route.provider === 'gemini') return geminiChat({ baseUrl: env.EINO_GEMINI_BASE_URL, apiKey: env.GEMINI_API_KEY || env.EINO_GEMINI_API_KEY, model: route.model, ...args });
     return freeAiChat({ ...argsForFree(env, route.model), ...args });
-  }, 'text');
+  }, 'text', () => true, options);
 }
 
 
@@ -139,7 +176,8 @@ export async function routeText(env, args) {
  */
 export async function routeTextStream(env, args) {
   const requestedModel = String(args?.model || '').trim();
-  const allRoutes = getRoutesForCapability(env, EINO_CAPABILITIES.TEXT);
+  const task = classifyEinoTask(args?.messages);
+  const allRoutes = getRoutesForCapability(env, EINO_CAPABILITIES.TEXT, { task, dataClassification: args?.dataClassification });
   const routes = requestedModel ? allRoutes.filter((route) => route.model === requestedModel) : allRoutes;
   if (!routes.length) {
     const error = new Error(requestedModel ? `Requested text model is not configured: ${requestedModel}` : 'No text provider configured');
@@ -153,11 +191,14 @@ export async function routeTextStream(env, args) {
     if (circuitOpen(route)) { skipped += 1; continue; }
     for (let attempt = 0; attempt < MAX_PROVIDER_ATTEMPTS; attempt += 1) {
       try {
+        await reserveProviderBudget(env, route, EINO_CAPABILITIES.TEXT);
         let stream;
         if (route.provider === 'mistral') {
           stream = await openAiCompatibleChatStream({ provider: 'mistral', baseUrl: mistralTextBaseUrl(env), apiKey: env.MISTRAL_API_KEY, model: route.model, ...args });
         } else if (route.provider === 'groq') {
           stream = await openAiCompatibleChatStream({ provider: 'groq', baseUrl: groqTextBaseUrl(env), apiKey: env.GROQ_API_KEY, model: route.model, ...args });
+        } else if (route.provider === 'gemini') {
+          stream = await geminiChatStream({ baseUrl: env.EINO_GEMINI_BASE_URL, apiKey: env.GEMINI_API_KEY || env.EINO_GEMINI_API_KEY, model: route.model, ...args });
         } else {
           stream = await freeAiChatStream({ baseUrl: env.FREE_AI_BASE_URL, apiKey: env.FREE_AI_API_KEY, model: route.model, ...args });
         }
@@ -198,8 +239,9 @@ export async function routeTextStream(env, args) {
         await sleep(backoffMs(attempt, error));
       }
     }
-    if (last && !retryable(last)) break;
-    recordFailure(route);
+    if (last?.code === 'PROVIDER_BUDGET_EXHAUSTED') { skipped += 1; continue; }
+    if (last && !failoverEligible(last)) break;
+    if (last?.code !== 'PROVIDER_BUDGET_STORAGE_UNAVAILABLE') recordFailure(route);
   }
   throw last || Object.assign(new Error('All text streaming providers are unavailable'), { status: 503 });
 }
