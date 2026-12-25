@@ -9,7 +9,7 @@ cd "$ROOT_DIR/services/api"
 
 : "${CLOUDFLARE_API_TOKEN:?Missing CLOUDFLARE_API_TOKEN}"
 : "${CLOUDFLARE_ACCOUNT_ID:?Missing CLOUDFLARE_ACCOUNT_ID}"
-: "${GH_TOKEN:?Missing GH_TOKEN (needs repository Actions: read permission)}"
+: "${GH_TOKEN:?Missing GH_TOKEN (set GH_SECRETS_READ_TOKEN with repository Secrets: read permission)}"
 : "${GITHUB_REPOSITORY:?Missing GITHUB_REPOSITORY}"
 
 MANIFEST="$ROOT_DIR/ci/cloudflare-secrets.json"

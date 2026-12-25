@@ -65,6 +65,9 @@ if 'PRODUCTION_APP_VERSION: ${{ steps.published_app.outputs.app_version }}' not 
     raise SystemExit('CI must pass the published version to the backend deployment')
 if 'bash ci/deploy_backend.sh' not in ci:
     raise SystemExit('CI must use the shared backend deployment script')
+deploy_step = ci.split('      - name: Deploy backend on main (preserve published app version)', 1)[-1]
+if 'GH_TOKEN: ${{ secrets.GH_SECRETS_READ_TOKEN }}' not in deploy_step:
+    raise SystemExit('Backend deploy secret sync must use GH_SECRETS_READ_TOKEN')
 
 # Runtime secret sync is explicitly allowlisted and independently scheduled so
 # GitHub secret additions/removals are reconciled without a backend deployment.
@@ -76,8 +79,8 @@ if not all(path.exists() for path in (secret_manifest, secret_sync, secret_workf
 secret_workflow = secret_workflow_path.read_text(encoding='utf-8')
 if "cron: '*/15 * * * *'" not in secret_workflow or 'workflow_dispatch:' not in secret_workflow:
     raise SystemExit('Cloudflare secret sync must run on a schedule and support manual dispatch')
-if 'actions: read' not in secret_workflow or 'GH_TOKEN: ${{ github.token }}' not in secret_workflow:
-    raise SystemExit('Cloudflare secret sync requires read-only GitHub Actions secret-name access')
+if 'GH_TOKEN: ${{ secrets.GH_SECRETS_READ_TOKEN }}' not in secret_workflow:
+    raise SystemExit('Cloudflare secret sync requires a dedicated GitHub token with repository Secrets: read permission')
 secret_sync_text = secret_sync.read_text(encoding='utf-8')
 if 'repos/${GITHUB_REPOSITORY}/actions/secrets' not in secret_sync_text or 'managed_secrets' not in secret_sync_text:
     raise SystemExit('Secret sync must compare GitHub secret names against the explicit allowlist')
