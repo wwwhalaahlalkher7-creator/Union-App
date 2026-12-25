@@ -53,6 +53,22 @@ try {
   const publicParts = []; for await (const part of publicStream.chunks) publicParts.push(part);
   assert.deepEqual(publicParts, ['Public stream']);
 
+  // Failed private routes retain sanitized diagnostics and never fall through
+  // to providers that are not approved for private student content.
+  resetProviderCircuitState();
+  let privateFailure;
+  try {
+    await routeTextStream({
+      AI: { async run() { throw Object.assign(new Error('model unavailable'), { status: 404, code: 'MODEL_NOT_FOUND' }); } },
+      FREE_AI_BASE_URL: 'https://free.example/v1', FREE_AI_API_KEY: 'free-key',
+      OPENROUTER_API_KEY: 'or-key', EINO_OPENROUTER_FREE_ONLY: 'true',
+    }, { dataClassification: 'private', messages: [{ role: 'user', content: 'private routing test' }] });
+  } catch (error) { privateFailure = error; }
+  assert.ok(privateFailure, 'private request should fail when its approved provider fails');
+  assert.deepEqual(privateFailure.routing.candidates, ['cloudflare:@cf/zai-org/glm-4.7-flash']);
+  assert.equal(privateFailure.routing.failures[0].provider, 'cloudflare');
+  assert.equal(privateFailure.routing.failures[0].status, 404);
+
   // The handler leaves model selection unset and explicitly marks student chat private.
   const einoSource = readFileSync(new URL('../services/api/src/eino.js', import.meta.url), 'utf8');
   assert.match(einoSource, /routeTextStream\(ctx\.env,\s*\{\s*model:\s*requestedModel\s*\|\|\s*undefined,\s*dataClassification:\s*'private'/s);

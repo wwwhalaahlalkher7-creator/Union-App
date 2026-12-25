@@ -44,7 +44,9 @@ export async function cloudflareChatStream(env, { model, messages, temperature =
   try {
     stream = await env.AI.run(model, { messages, temperature, max_tokens: maxTokens, stream: true });
   } catch (cause) { throw normalizeAiError(cause); }
-  if (!(stream instanceof ReadableStream)) throw providerError(502, 'stream unavailable');
+  // Use the stream protocol rather than instanceof: Workers runtime bindings
+  // can return streams created in another realm, for which instanceof may fail.
+  if (!stream || typeof stream.getReader !== 'function') throw providerError(502, 'stream unavailable');
   return openAiResponseChunks(new Response(stream, {
     headers: { 'content-type': 'text/event-stream; charset=utf-8' },
   }), 'cloudflare', model);

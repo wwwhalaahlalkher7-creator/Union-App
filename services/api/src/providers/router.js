@@ -56,6 +56,27 @@ function backoffMs(attempt, error) {
 }
 
 function retryable(error) { return RETRYABLE.has(Number(error?.status || 0)) || error?.name === 'AbortError'; }
+
+function safeProviderFailure(route, error, attempt) {
+  return {
+    provider: route.provider,
+    model: route.model,
+    status: Number(error?.status || 0) || null,
+    code: String(error?.code || '').slice(0, 80) || null,
+    name: String(error?.name || 'Error').slice(0, 40),
+    attempt,
+  };
+}
+
+function attachRoutingDiagnostics(error, failures, routes, skipped) {
+  const result = error instanceof Error ? error : new Error('All Eino providers failed');
+  result.routing = {
+    candidates: routes.map((route) => `${route.provider}:${route.model}`),
+    skippedCircuits: skipped,
+    failures: failures.slice(-12),
+  };
+  return result;
+}
 function failoverEligible(error, capability) {
   const status = Number(error?.status || 0);
   // OCR content/format rejections are provider-specific: another OCR engine may
@@ -191,6 +212,7 @@ export async function routeTextStream(env, args) {
 
   let last;
   let skipped = 0;
+  const failures = [];
   for (const route of routes) {
     if (circuitOpen(route)) { skipped += 1; continue; }
     for (let attempt = 0; attempt < MAX_PROVIDER_ATTEMPTS; attempt += 1) {
@@ -241,6 +263,7 @@ export async function routeTextStream(env, args) {
         return { provider: route.provider, model: route.model, route, reliability, chunks };
       } catch (error) {
         last = error;
+        failures.push(safeProviderFailure(route, error, attempt + 1));
         if (!retryable(error) || attempt === MAX_PROVIDER_ATTEMPTS - 1) break;
         await sleep(backoffMs(attempt, error));
       }
@@ -249,7 +272,7 @@ export async function routeTextStream(env, args) {
     if (last && !failoverEligible(last, EINO_CAPABILITIES.TEXT)) break;
     if (last?.code !== 'PROVIDER_BUDGET_STORAGE_UNAVAILABLE') recordFailure(route);
   }
-  throw last || Object.assign(new Error('All text streaming providers are unavailable'), { status: 503 });
+  throw attachRoutingDiagnostics(last || Object.assign(new Error('All text streaming providers are unavailable'), { status: 503 }), failures, routes, skipped);
 }
 
 export async function routeVision(env, args) {

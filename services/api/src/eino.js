@@ -198,10 +198,16 @@ function createEinoStreamingResponse(ctx, streamResult, {
 function einoProviderErrorResponse(ctx, e, actorType, startedAt, requestedModel) {
   const status = Number(e?.status || 502);
   if (e?.name === 'AbortError') return error('EINO_TIMEOUT', 'استغرق Eino وقتًا أطول من المتوقع. أعد المحاولة.', 504, ctx.requestId, ctx.cors);
-  if (status === 401 || status === 403) return error('EINO_PROVIDER_AUTH', 'تعذر التحقق من اتصال Eino حاليًا. حاول لاحقًا.', 502, ctx.requestId, ctx.cors);
-  if (status === 402 || status === 429) return error('EINO_PROVIDER_LIMITED', 'مزود Eino غير متاح للاستخدام حاليًا. انتظر قليلًا ثم أعد المحاولة.', 503, ctx.requestId, ctx.cors);
-  console.error(`[${ctx.requestId}] Eino provider routing error`, { provider: e?.provider || null, model: e?.model || requestedModel || null, status, code: e?.code || null, name: e?.name || 'Error', message: String(e?.message || 'Unknown provider error').slice(0, 600), body: typeof e?.body === 'string' ? e.body.slice(0, 600) : undefined });
-  return error('EINO_PROVIDER_ERROR', 'مزود Eino غير متاح حاليًا. أعد المحاولة بعد قليل.', 502, ctx.requestId, ctx.cors);
+  if (status === 401 || status === 403) {
+    console.error(`[${ctx.requestId}] Eino provider authentication failure`, { provider: e?.provider || null, model: e?.model || requestedModel || null, status, code: e?.code || null, routing: e?.routing || null });
+    return error('EINO_PROVIDER_AUTH', 'تعذر التحقق من اتصال أحد مزودي Eino حاليًا. حاول لاحقًا.', 502, ctx.requestId, ctx.cors);
+  }
+  if (status === 402 || status === 429) {
+    console.warn(`[${ctx.requestId}] Eino provider capacity limit`, { provider: e?.provider || null, model: e?.model || requestedModel || null, status, code: e?.code || null, routing: e?.routing || null });
+    return error('EINO_PROVIDER_LIMITED', 'مزود Eino غير متاح للاستخدام حاليًا. انتظر قليلًا ثم أعد المحاولة.', 503, ctx.requestId, ctx.cors);
+  }
+  console.error(`[${ctx.requestId}] Eino provider routing error`, { provider: e?.provider || null, model: e?.model || requestedModel || null, status, code: e?.code || null, name: e?.name || 'Error', message: String(e?.message || 'Unknown provider error').slice(0, 600), routing: e?.routing || null, body: typeof e?.body === 'string' ? e.body.slice(0, 300) : undefined });
+  return error('EINO_PROVIDER_ERROR', 'تعذر الاتصال بمزودي إينو حاليًا. تتم حماية بيانات محادثتك، لذا لم يتم تحويلها إلى مزود غير معتمد للبيانات الخاصة. أعد المحاولة بعد قليل.', 502, ctx.requestId, ctx.cors);
 }
 
 /** Compact redundant whitespace without altering code, equations, or wording. */
