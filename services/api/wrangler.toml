@@ -47,11 +47,6 @@ APP_UPDATE_URL = "https://ush-eng.great-site.net/download.html"
 APP_RELEASE_NOTES = "TRINEX 2.1.0 — تحسين تجربة الدخول والتنقل والقراءة والبلاغات.\nتوحيد مظهر الرسائل ومؤشر الاتصال والثيم واللغة وتحسين التخزين المؤقت للوسائط.\nقصر مزامنة المواد الدراسية على ملفات PDF المدعومة وإرفاق الصور بالبلاغات."
 API_VERSION = "v1"
 CF_ANALYTICS_SCRIPT_NAME = "leo-association-api"
-# Optional self-hosted Chroma. Keep empty until a Chroma server is provisioned.
-CHROMA_BASE_URL = ""
-CHROMA_TENANT = ""
-CHROMA_DATABASE = ""
-CHROMA_COLLECTION_ID = ""
 EINO_TEXT_MODEL = "auto"
 EINO_GROQ_BASE_URL = "https://api.groq.com/openai/v1"
 EINO_CLOUDFLARE_AI_ENABLED = "true"
@@ -65,10 +60,6 @@ EINO_GROQ_TEXT_MODEL = "openai/gpt-oss-120b"
 EINO_GROQ_VISION_MODEL = "qwen/qwen3.8-27b"
 EINO_GROQ_STT_MODEL = "whisper-large-v3-turbo"
 EINO_GROQ_TTS_MODEL = "canopylabs/orpheus-arabic-saudi"
-EINO_EMBEDDING_BASE_URL = ""
-EINO_EMBEDDING_MODEL = ""
-# Optional JSON model catalog. Keep empty to use the safe metadata-only fallback.
-EINO_MODEL_CATALOG_JSON = ""
 # Google Apps Script adapter URLs are injected at deploy time by GitHub Actions.
 # They are intentionally not stored in this repository configuration.
 # Browser clients allowed to call the API. Android/native clients do not use CORS.
@@ -85,6 +76,8 @@ migrations_dir = "migrations"
 
 # Secrets are intentionally not stored in this file.
 # Optional real Worker metrics use a dedicated read-only Account Analytics API token.
+# Unconfigured optional integrations (Chroma, embeddings, model catalog) are omitted
+# rather than stored as empty text variables to conserve the Workers Free 64-variable quota.
 # Production secrets are synchronized from GitHub Actions via `wrangler secret put`.
 # GOOGLE_APPS_SCRIPT_DRIVE_TOKEN is a Worker secret; it must match TRINEX Drive -> API_TOKEN.
 # GOOGLE_APPS_SCRIPT_GMAIL_TOKEN is a Worker secret; it must match TRINEX Gmail -> EMAIL_API_TOKEN.

@@ -2,6 +2,7 @@
 """Check CI/release workflow references stay aligned with the repository layout."""
 from pathlib import Path
 import re
+import tomllib
 
 ROOT = Path(__file__).resolve().parents[1]
 ci = (ROOT / '.github/workflows/ci.yml').read_text(encoding='utf-8')
@@ -87,7 +88,15 @@ if 'repos/${GITHUB_REPOSITORY}/actions/secrets' not in secret_sync_text or 'mana
 if 'wrangler secret delete' not in secret_sync_text or 'wrangler secret put' not in secret_sync_text:
     raise SystemExit('Secret sync must support both upload and deletion')
 if 'bash "$ROOT_DIR/ci/sync_cloudflare_secrets.sh"' not in deploy_script:
-    raise SystemExit('Backend deployment must reconcile managed secrets before deploying')
+    raise SystemExit('Backend deployment must reconcile managed secrets')
+worker_config = tomllib.loads((ROOT / 'services/api/wrangler.toml').read_text(encoding='utf-8'))
+worker_vars = worker_config.get('vars', {})
+if len(worker_vars) > 48:
+    raise SystemExit(f'Worker text vars ({len(worker_vars)}) leave too little room under the Workers Free 64-variable limit')
+worker_deploy_position = deploy_script.find('npx wrangler deploy')
+worker_secret_sync_position = deploy_script.find('bash "$ROOT_DIR/ci/sync_cloudflare_secrets.sh"')
+if min(worker_deploy_position, worker_secret_sync_position) < 0 or worker_deploy_position > worker_secret_sync_position:
+    raise SystemExit('Backend deployment must apply the reduced Worker variable configuration before syncing secrets')
 ci_resolve_position = ci.find('Resolve latest published app version')
 ci_deploy_position = ci.find('Deploy backend on main (preserve published app version)')
 ci_verify_position = ci.find('Verify production API and preserved app version')
