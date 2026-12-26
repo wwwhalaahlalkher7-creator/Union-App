@@ -121,7 +121,7 @@ class MaterialBackgroundDownloadService {
       if (!_transferListeners.containsKey(transfer.taskId)) {
         void updateProgress() {
           final progress = transfer.progressNotifier.value;
-          if (progress >= 0) {
+          if (progress != null && progress >= 0) {
             MaterialDownloadRuntime.instance.update(materialId, progress: progress);
           }
         }
@@ -141,13 +141,13 @@ class MaterialBackgroundDownloadService {
           materialId: materialId,
           title: metadata['title']?.toString() ?? task.displayName,
           ownerKey: ownerKey,
-          progress: transfer.progressNotifier.value.clamp(0.0, 1.0).toDouble(),
+          progress: (transfer.progressNotifier.value ?? 0.0).clamp(0.0, 1.0).toDouble(),
           totalBytes: int.tryParse(metadata['expectedBytes']?.toString() ?? ''),
         );
       }
       MaterialDownloadRuntime.instance.update(
         materialId,
-        progress: transfer.progressNotifier.value.clamp(0.0, 1.0).toDouble(),
+        progress: (transfer.progressNotifier.value ?? 0.0).clamp(0.0, 1.0).toDouble(),
       );
       if (transfer.statusNotifier.value == TaskStatus.paused &&
           !MaterialDownloadRuntime.instance.isPaused(materialId)) {
@@ -206,7 +206,9 @@ class MaterialBackgroundDownloadService {
   }) async {
     if (tap.notificationType != NotificationType.complete ||
         ownerHashFor(ownerKey) != tap.ownerHash ||
-        MaterialDownloadRuntime.instance.isActive(tap.materialId)) return false;
+        MaterialDownloadRuntime.instance.isActive(tap.materialId)) {
+      return false;
+    }
     await initialize();
     final store = DownloadedMaterialsStore();
     final existing = await store.findByMaterialId(ownerKey: ownerKey, materialId: tap.materialId);
@@ -273,10 +275,10 @@ class MaterialBackgroundDownloadService {
       supportsByteRanges = response.statusCode == 206 &&
           RegExp(r'^bytes 0-0/\d+$', caseSensitive: false).hasMatch(contentRange.trim());
       resumeValidator = response.headers['etag'];
-      if (resumeValidator != null && resumeValidator!.trimLeft().startsWith('W/')) {
+      if (resumeValidator != null && resumeValidator.trimLeft().startsWith('W/')) {
         resumeValidator = null;
       }
-      if (resumeValidator == null || resumeValidator!.isEmpty) {
+      if (resumeValidator == null || resumeValidator.isEmpty) {
         resumeValidator = response.headers['last-modified'];
       }
       if (response.statusCode == 206) {
@@ -321,7 +323,9 @@ class MaterialBackgroundDownloadService {
     final transfer = existingTransfer ?? await FileDownloader().transfers.getOrStart(task);
     void reportProgress() {
       final value = transfer.progressNotifier.value;
-      if (value >= 0) onProgress?.call(value.clamp(0.0, 1.0).toDouble());
+      if (value != null && value >= 0) {
+        onProgress?.call(value.clamp(0.0, 1.0).toDouble());
+      }
     }
     transfer.progressNotifier.addListener(reportProgress);
     try {

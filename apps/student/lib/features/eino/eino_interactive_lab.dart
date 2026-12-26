@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Lightweight educational visualizations. These are demonstrations, not design tools.
 class EinoInteractiveLab extends StatefulWidget {
@@ -93,7 +93,7 @@ class _EinoInteractiveLabState extends State<EinoInteractiveLab> {
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       const Text('جمالون مثلثي تعليمي بحمل رأسي متماثل في المنتصف', style: TextStyle(fontWeight: FontWeight.w700)),
       const SizedBox(height: 12),
-      SizedBox(height: 240, child: CustomPaint(painter: const _TrussPainter(), child: const SizedBox.expand())),
+      const SizedBox(height: 240, child: CustomPaint(painter: _TrussPainter(), child: SizedBox.expand())),
       _slider('الحمل المركزي (kN)', _load, 1, 40, (v) => setState(() => _load = v)),
       Card(child: Padding(padding: const EdgeInsets.all(12), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Text('رد الفعل عند A: ${reaction.toStringAsFixed(2)} kN'),

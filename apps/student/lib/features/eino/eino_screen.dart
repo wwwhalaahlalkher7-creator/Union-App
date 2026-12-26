@@ -72,7 +72,6 @@ class _EinoScreenState extends State<EinoScreen> with WidgetsBindingObserver {
   final List<EinoConversation> _history = [];
   String? _conversationId;
   final Set<String> _executedActionKeys = <String>{};
-  String _historyQuery = '';
   double _pullToNewChat = 0;
   bool _pullTriggered = false;
   bool _networkUnavailable = false;
@@ -418,8 +417,7 @@ class _EinoScreenState extends State<EinoScreen> with WidgetsBindingObserver {
         if (historyText.isNotEmpty) 'سياق المحادثة السابق:\n$historyText',
       ].join('\n');
 
-      try {
-        if (_loggedIn && _conversationId != null) {
+      if (_loggedIn && _conversationId != null) {
           // Authenticated turns run in the durable Worker queue. Closing the app
           // no longer cancels provider generation or loses the final answer.
           final backgroundStop = Completer<void>();
@@ -444,9 +442,9 @@ class _EinoScreenState extends State<EinoScreen> with WidgetsBindingObserver {
           _backgroundRequestKey = null;
           _backgroundRequestId = null;
           serverPersistedTurn = true;
-        } else {
+      } else {
         try {
-        final streamCompleted = Completer<void>();
+          final streamCompleted = Completer<void>();
         _chatStreamCompleter = streamCompleted;
         _chatStreamSubscription = _repository.chatStream(
           prompt: prompt,
@@ -521,7 +519,7 @@ class _EinoScreenState extends State<EinoScreen> with WidgetsBindingObserver {
       if (guidedNavigation != null) {
         final action = guidedNavigation;
         WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (mounted && action != null) _executeSuggestedAction(action);
+          if (mounted) _executeSuggestedAction(action);
         });
       }
     } catch (onlineError) {
@@ -993,7 +991,7 @@ class _EinoScreenState extends State<EinoScreen> with WidgetsBindingObserver {
     }
   }
 
-  Future<void> _openLearningHub() async {
+  Future<void> openLearningHub() async {
     if (!_loggedIn) {
       AppFeedback.show(context, message: 'سجّل الدخول لاستخدام أدوات التعلم وحفظ تقدمك.', type: AppFeedbackType.info);
       return;
@@ -1034,7 +1032,7 @@ class _EinoScreenState extends State<EinoScreen> with WidgetsBindingObserver {
             if (loading) const LinearProgressIndicator(),
             if (error != null) Text(error!, style: const TextStyle(color: Colors.red)),
             Wrap(spacing: 8, runSpacing: 8, children: [
-              _learningStat('ساعات الدراسة', '${((num.tryParse('${summary['totalMinutes']}') ?? 0) / 60).toStringAsFixed(1)}', Icons.schedule),
+              _learningStat('ساعات الدراسة', ((num.tryParse('${summary['totalMinutes']}') ?? 0) / 60).toStringAsFixed(1), Icons.schedule),
               _learningStat('الموضوعات', '${summary['topicCount'] ?? 0}', Icons.menu_book_outlined),
               _learningStat('الأنشطة', '${summary['eventCount'] ?? 0}', Icons.insights_outlined),
               _learningStat('متوسط النتائج', summary['averageScore'] == null ? '—' : '${(num.tryParse('${summary['averageScore']}') ?? 0).toStringAsFixed(1)}%', Icons.trending_up),
@@ -1083,7 +1081,7 @@ class _EinoScreenState extends State<EinoScreen> with WidgetsBindingObserver {
             const Text('الموضوعات الأخيرة', style: TextStyle(fontWeight: FontWeight.w800)),
             const SizedBox(height: 5),
             Expanded(child: topics.isEmpty ? const Center(child: Text('لم تسجل أنشطة دراسية بعد. ابدأ بتسجيل أول جلسة مذاكرة.')) : ListView.separated(
-              itemCount: topics.length, separatorBuilder: (_, __) => const Divider(height: 1),
+              itemCount: topics.length, separatorBuilder: (_, _) => const Divider(height: 1),
               itemBuilder: (_, i) { final item = topics[i]; final score = item['averageScore']; return ListTile(dense: true, contentPadding: EdgeInsets.zero,
                 leading: const Icon(Icons.auto_stories_outlined), title: Text('${item['topic'] ?? 'موضوع'}'),
                 subtitle: Text('${item['activities'] ?? 0} نشاط • ${item['minutes'] ?? 0} دقيقة'),
@@ -1334,6 +1332,7 @@ class _EinoScreenState extends State<EinoScreen> with WidgetsBindingObserver {
     final bytes = file.bytes;
     if (bytes == null || bytes.isEmpty) return;
     if (bytes.length > 20 * 1024 * 1024) {
+      if (!mounted) return;
       AppFeedback.show(context, message: 'حجم المحاضرة يتجاوز الحد المسموح (20MB).', type: AppFeedbackType.warning);
       return;
     }
@@ -1503,7 +1502,7 @@ class _EinoScreenState extends State<EinoScreen> with WidgetsBindingObserver {
     );
   }
 
-  Future<void> _manageMemories() async {
+  Future<void> manageMemories() async {
     if (!await AppDependencies.instance.authStorage.isLoggedIn || !mounted) return;
     var memories = <EinoMemory>[];
     var loading = true;

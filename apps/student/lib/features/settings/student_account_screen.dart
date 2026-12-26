@@ -39,8 +39,31 @@ class _StudentAccountScreenState extends State<StudentAccountScreen> {
   bool _passwordTourStarted = false;
   final ValueNotifier<String> _passwordTourNarration = ValueNotifier<String>('');
 
-  @override void initState(){super.initState(); _load();}
-  @override void dispose(){_currentPassword.dispose();_newPassword.dispose();_confirmPassword.dispose();_passwordTourNarration.dispose();super.dispose();}
+  @override void initState(){
+    super.initState();
+    ShowcaseView.register(
+      enableAutoScroll: true,
+      disableBarrierInteraction: true,
+      blurValue: 0,
+      onStart: (index, key) {
+        final messages = _passwordTourMessages(Localizations.localeOf(context).languageCode);
+        final step = (index ?? 0).clamp(0, messages.length - 1);
+        _passwordTourNarration.value = messages[step];
+      },
+      onFinish: () => _passwordTourNarration.value = '',
+      onDismiss: (_) => _passwordTourNarration.value = '',
+      globalFloatingActionWidget: (_) => FloatingActionWidget(
+        left: 16,
+        bottom: 16,
+        child: ValueListenableBuilder<String>(
+          valueListenable: _passwordTourNarration,
+          builder: (context, text, _) => text.isEmpty ? const SizedBox.shrink() : EinoTourCoachBubble(text: text),
+        ),
+      ),
+    );
+    _load();
+  }
+  @override void dispose(){ShowcaseView.get().unregister();_currentPassword.dispose();_newPassword.dispose();_confirmPassword.dispose();_passwordTourNarration.dispose();super.dispose();}
 
   Future<void> _load() async {
     try {
@@ -103,41 +126,19 @@ class _StudentAccountScreenState extends State<StudentAccountScreen> {
   @override Widget build(BuildContext context){
     final l10n=AppLocalizations.of(context);
     if(_loading)return const Scaffold(body:Center(child:CircularProgressIndicator()));
-    final tourMessages = _passwordTourMessages(Localizations.localeOf(context).languageCode);
-    return ShowCaseWidget(
-      enableAutoScroll: true,
-      disableBarrierInteraction: true,
-      blurValue: 0,
-      onStart: (index, key) {
-        final step = (index ?? 0).clamp(0, tourMessages.length - 1);
-        _passwordTourNarration.value = tourMessages[step];
-      },
-      onFinish: () => _passwordTourNarration.value = '',
-      onDismiss: (_) => _passwordTourNarration.value = '',
-      globalFloatingActionWidget: (_) => FloatingActionWidget(
-        left: 16,
-        bottom: 16,
-        child: ValueListenableBuilder<String>(
-          valueListenable: _passwordTourNarration,
-          builder: (context, text, _) => text.isEmpty
-              ? const SizedBox.shrink()
-              : EinoTourCoachBubble(text: text),
-        ),
-      ),
-      builder: (showcaseContext) {
-        if (widget.passwordTour && !_passwordTourStarted) {
-          _passwordTourStarted = true;
-          WidgetsBinding.instance.addPostFrameCallback((_) {
-            if (!mounted) return;
-            ShowCaseWidget.of(showcaseContext).startShowCase([
-              _passwordCurrentShowcaseKey,
-              _passwordNewShowcaseKey,
-              _passwordConfirmShowcaseKey,
-              _passwordSaveShowcaseKey,
-            ]);
-          });
-        }
-        return ScreenPrivacy(
+    if (widget.passwordTour && !_passwordTourStarted) {
+      _passwordTourStarted = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        ShowcaseView.get().startShowCase([
+          _passwordCurrentShowcaseKey,
+          _passwordNewShowcaseKey,
+          _passwordConfirmShowcaseKey,
+          _passwordSaveShowcaseKey,
+        ]);
+      });
+    }
+    return ScreenPrivacy(
       enabled: !_hideCurrent || !_hideNew || !_hideConfirm,
       child: Scaffold(
       appBar:AppBar(title:Text(l10n.t('accountSettings'))),
@@ -207,8 +208,6 @@ class _StudentAccountScreenState extends State<StudentAccountScreen> {
         ]))),
       ]),
       ),
-        );
-      },
     );
   }
 

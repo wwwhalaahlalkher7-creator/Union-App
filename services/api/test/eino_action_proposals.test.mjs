@@ -5,13 +5,14 @@ import { extractEinoActionProposals } from '../src/eino.js';
 test('allows the password settings destination and preserves its guided-tour flag', () => {
   const result = extractEinoActionProposals(
     'سأفتح إعدادات الحساب. <EINO_ACTIONS>{"actions":[{"type":"navigate","target":"account-settings","guide":true}]}</EINO_ACTIONS>',
+    { userMessage: 'أبغى أغير كلمة السر' },
   );
   assert.equal(result.message, 'سأفتح إعدادات الحساب.');
   assert.deepEqual(result.actions, [{
     type: 'navigate',
     target: 'account-settings',
     guide: true,
-    label: 'إعدادات الحساب',
+    label: 'فتح إعدادات الحساب وبدء شرح تغيير كلمة المرور',
   }]);
 });
 

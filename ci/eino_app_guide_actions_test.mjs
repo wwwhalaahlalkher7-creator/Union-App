@@ -205,7 +205,8 @@ console.log('Eino app-guide registry consistency: passed');
   const shell = await readFile(new URL('../apps/student/lib/shared/widgets/trinex_shell.dart', import.meta.url), 'utf8');
   const tourHost = await readFile(new URL('../apps/student/lib/shared/widgets/eino_feature_tour_host.dart', import.meta.url), 'utf8');
   assert.match(shell, /EinoFeatureTourHost\(featureId: widget\.featureTourId/);
-  assert.match(tourHost, /ShowCaseWidget\(/);
+  assert.match(tourHost, /ShowcaseView\.register\(/);
+  assert.match(tourHost, /ShowcaseView\.get\(\)\.startShowCase\(/);
   assert.match(tourHost, /Showcase\(/);
   assert.match(tourHost, /Timer\.periodic/);
   assert.match(tourHost, /EinoFace\(size: 48/);
@@ -230,7 +231,7 @@ console.log('Eino in-conversation guided tour UI contract: passed');
   assert.match(targets, /case 'schedule':[\s\S]*einoScheduleViewKey[\s\S]*einoSchedulePeriodKey[\s\S]*einoScheduleDaysKey[\s\S]*einoScheduleLecturesKey/);
   assert.match(targets, /case 'materials':[\s\S]*einoMaterialsSemesterKey[\s\S]*einoMaterialsSearchKey[\s\S]*einoMaterialsListKey/);
   assert.match(targets, /case 'downloads':[\s\S]*einoDownloadsActiveKey[\s\S]*einoDownloadsListKey/);
-  assert.match(host, /configuredSteps\.where\(\(step\) => step\.key\.currentContext != null\)/);
+  assert.match(host, /configuredSteps\.where\(\(step\) => ShowcaseView\.get\(\)\.isTargetRendered\(step\.key\)\)/);
   assert.match(host, /_activeSteps\.map\(\(step\) => step\.key\)/);
   for (const key of ['einoScheduleViewKey', 'einoSchedulePeriodKey', 'einoScheduleDaysKey', 'einoScheduleLecturesKey']) {
     assert.ok(schedule.includes(`key: ${key}`), `Schedule must attach real Showcase target ${key}`);

@@ -322,9 +322,13 @@ class EinoRepository {
   }
 
   Future<void> recordLearningEvent({required String topic, String eventType = 'study', int minutes = 0, double? score, String? notes}) async {
+    final normalizedNotes = notes?.trim();
     await _client.postJson('/api/v1/eino/learning/events', body: {
-      'topic': topic, 'eventType': eventType, 'minutes': minutes,
-      if (score != null) 'score': score, if (notes != null && notes.trim().isNotEmpty) 'notes': notes.trim(),
+      'topic': topic,
+      'eventType': eventType,
+      'minutes': minutes,
+      'score': ?score,
+      'notes': ?(normalizedNotes?.isNotEmpty == true ? normalizedNotes : null),
     });
   }
 
@@ -337,7 +341,7 @@ class EinoRepository {
 
   Future<Map<String, dynamic>> createQuiz({required String title, String? subject, required List<Map<String, dynamic>> questions}) async {
     final response = await _client.postJson('/api/v1/eino/quizzes', body: {
-      'title': title, if (subject != null) 'subject': subject, 'questions': questions,
+      'title': title, 'subject': ?subject, 'questions': questions,
     });
     final data = response['data'];
     if (data is Map) return Map<String, dynamic>.from(data);

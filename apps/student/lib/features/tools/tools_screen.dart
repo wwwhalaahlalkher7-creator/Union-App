@@ -32,24 +32,28 @@ class _ToolsScreenState extends State<ToolsScreen> with SingleTickerProviderStat
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
+    final tabs = TabBar(
+      controller: _tabController,
+      isScrollable: true,
+      tabAlignment: TabAlignment.start,
+      tabs: [
+        Tab(icon: const Icon(Icons.straighten_rounded), text: l10n.t('unitConverter')),
+        Tab(icon: const Icon(Icons.palette_outlined), text: l10n.t('resistorCalculator')),
+        Tab(icon: const Icon(Icons.menu_book_rounded), text: l10n.t('engineeringReferences')),
+        Tab(icon: const Icon(Icons.school_outlined), text: l10n.t('specialtyTools')),
+      ],
+    );
 
     return Scaffold(
       appBar: AppBar(
         title: Text(l10n.t('toolsTitle')),
-        bottom: Showcase(
-          key: einoToolsTabsKey,
-          title: 'اختيار الأداة',
-          description: 'اختر نوع الأداة الهندسية من علامات التبويب.',
-          child: TabBar(
-            controller: _tabController,
-            isScrollable: true,
-            tabAlignment: TabAlignment.start,
-            tabs: [
-              Tab(icon: const Icon(Icons.straighten_rounded), text: l10n.t('unitConverter')),
-              Tab(icon: const Icon(Icons.palette_outlined), text: l10n.t('resistorCalculator')),
-              Tab(icon: const Icon(Icons.menu_book_rounded), text: l10n.t('engineeringReferences')),
-              Tab(icon: const Icon(Icons.school_outlined), text: l10n.t('specialtyTools')),
-            ],
+        bottom: PreferredSize(
+          preferredSize: tabs.preferredSize,
+          child: Showcase(
+            key: einoToolsTabsKey,
+            title: 'اختيار الأداة',
+            description: 'اختر نوع الأداة الهندسية من علامات التبويب.',
+            child: tabs,
           ),
         ),
       ),

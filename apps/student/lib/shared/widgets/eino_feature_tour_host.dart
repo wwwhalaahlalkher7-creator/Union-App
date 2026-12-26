@@ -43,6 +43,35 @@ class _EinoFeatureTourHostState extends State<EinoFeatureTourHost> {
   };
 
   @override
+  void initState() {
+    super.initState();
+    if (_guides.containsKey(widget.featureId)) {
+      ShowcaseView.register(
+        enableAutoScroll: true,
+        disableBarrierInteraction: true,
+        blurValue: 1,
+        onStart: (index, _) {
+          final guide = _guides[widget.featureId];
+          if (guide == null) return;
+          final steps = _activeSteps;
+          final current = (index ?? 0).clamp(0, (steps.isEmpty ? 1 : steps.length) - 1);
+          _narration.value = steps.isEmpty ? guide.$2 : steps[current].message;
+        },
+        onFinish: () => _narration.value = '',
+        onDismiss: (_) => _narration.value = '',
+        globalFloatingActionWidget: (_) => FloatingActionWidget(
+          left: 16,
+          bottom: 18,
+          child: ValueListenableBuilder<String>(
+            valueListenable: _narration,
+            builder: (context, text, _) => text.isEmpty ? const SizedBox.shrink() : _EinoStreamingCoach(text: text),
+          ),
+        ),
+      );
+    }
+  }
+
+  @override
   void didUpdateWidget(covariant EinoFeatureTourHost oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.featureId != widget.featureId) _started = false;
@@ -50,6 +79,7 @@ class _EinoFeatureTourHostState extends State<EinoFeatureTourHost> {
 
   @override
   void dispose() {
+    if (_guides.containsKey(widget.featureId)) ShowcaseView.get().unregister();
     _narration.dispose();
     super.dispose();
   }
@@ -59,60 +89,38 @@ class _EinoFeatureTourHostState extends State<EinoFeatureTourHost> {
     final guide = _guides[widget.featureId];
     if (guide == null) return widget.child;
     _steps = einoTourStepsFor(widget.featureId);
-    return ShowCaseWidget(
-      enableAutoScroll: true,
-      disableBarrierInteraction: true,
-      blurValue: 1,
-      onStart: (index, _) {
-        final steps = _activeSteps;
-        final current = (index ?? 0).clamp(0, (steps.isEmpty ? 1 : steps.length) - 1);
-        _narration.value = steps.isEmpty ? guide.$2 : steps[current].message;
-      },
-      onFinish: () => _narration.value = '',
-      onDismiss: (_) => _narration.value = '',
-      globalFloatingActionWidget: (_) => FloatingActionWidget(
-        left: 16,
-        bottom: 18,
-        child: ValueListenableBuilder<String>(
-          valueListenable: _narration,
-          builder: (context, text, _) => text.isEmpty ? const SizedBox.shrink() : _EinoStreamingCoach(text: text),
-        ),
-      ),
-      builder: (showcaseContext) {
-        if (!_started) {
-          _started = true;
-          void startWhenTargetsAreReady(int attemptsLeft) {
-            WidgetsBinding.instance.addPostFrameCallback((_) {
-              if (!mounted || !showcaseContext.mounted) return;
-              final configuredSteps = _steps;
-              _activeSteps = configuredSteps == null
-                  ? const []
-                  : configuredSteps.where((step) => step.key.currentContext != null).toList(growable: false);
-              if (configuredSteps != null && _activeSteps.isEmpty) {
-                if (attemptsLeft > 0) {
-                  Future<void>.delayed(const Duration(milliseconds: 150), () {
-                    if (mounted) startWhenTargetsAreReady(attemptsLeft - 1);
-                  });
-                }
-                return;
-              }
-              final keys = configuredSteps == null
-                  ? [_focusKey]
-                  : _activeSteps.map((step) => step.key).toList(growable: false);
-              ShowCaseWidget.of(showcaseContext).startShowCase(keys);
-            });
+    if (!_started) {
+      _started = true;
+      void startWhenTargetsAreReady(int attemptsLeft) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted) return;
+          final configuredSteps = _steps;
+          _activeSteps = configuredSteps == null
+              ? const []
+              : configuredSteps.where((step) => ShowcaseView.get().isTargetRendered(step.key)).toList(growable: false);
+          if (configuredSteps != null && _activeSteps.isEmpty) {
+            if (attemptsLeft > 0) {
+              Future<void>.delayed(const Duration(milliseconds: 150), () {
+                if (mounted) startWhenTargetsAreReady(attemptsLeft - 1);
+              });
+            }
+            return;
           }
-          startWhenTargetsAreReady(24);
-        }
-        if (_steps != null) return widget.child;
-        return Showcase(
-          key: _focusKey,
-          title: guide.$1,
-          description: 'دعني أشرح لك هذا القسم.',
-          targetPadding: const EdgeInsets.all(8),
-          child: widget.child,
-        );
-      },
+          final keys = configuredSteps == null
+              ? [_focusKey]
+              : _activeSteps.map((step) => step.key).toList(growable: false);
+          ShowcaseView.get().startShowCase(keys);
+        });
+      }
+      startWhenTargetsAreReady(24);
+    }
+    if (_steps != null) return widget.child;
+    return Showcase(
+      key: _focusKey,
+      title: guide.$1,
+      description: 'دعني أشرح لك هذا القسم.',
+      targetPadding: const EdgeInsets.all(8),
+      child: widget.child,
     );
   }
 }

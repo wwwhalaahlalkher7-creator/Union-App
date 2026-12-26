@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
+import 'package:http/http.dart' as http;
 import 'package:pdfrx/pdfrx.dart';
 import 'package:showcaseview/showcaseview.dart';
 import 'package:path_provider/path_provider.dart';
