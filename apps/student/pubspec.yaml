@@ -32,7 +32,7 @@ dependencies:
   path_provider: ^2.1.5
   pdfrx: ^2.6.5
   latext: ^0.5.1
-  sensors_plus: ^6.1.2
+  sensors_plus: ^7.1.1
   skeletonizer: ^3.0.0
   showcaseview: ^5.1.0
   background_downloader: ^9.8.1
