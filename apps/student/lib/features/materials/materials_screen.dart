@@ -194,6 +194,24 @@ class _MaterialsScreenState extends State<MaterialsScreen> {
   }
 
   Future<void> _toggleDownloadPause(String materialId) async {
+    final ownerKey = _downloadOwnerKey;
+    if (ownerKey == null) return;
+    final pausedBefore = MaterialDownloadRuntime.instance.isPaused(materialId);
+    final changed = await MaterialBackgroundDownloadService.instance.setPaused(
+      ownerKey: ownerKey,
+      materialId: materialId,
+      paused: !pausedBefore,
+    );
+    if (!changed) {
+      if (mounted) {
+        AppFeedback.show(
+          context,
+          message: 'تعذر تغيير حالة التنزيل حاليًا.',
+          type: AppFeedbackType.warning,
+        );
+      }
+      return;
+    }
     await MaterialDownloadRuntime.instance.togglePause(materialId);
     if (!mounted) return;
     final paused = MaterialDownloadRuntime.instance.isPaused(materialId);

@@ -15,11 +15,12 @@ assert.doesNotMatch(downloads, /help_outline_rounded|ShowCaseWidget\(/, 'downloa
 assert.match(account, /globalFloatingActionWidget:/, 'password tour must show Eino coach bubble above the showcase overlay');
 assert.match(account, /EinoTourCoachBubble\(text: text\)/, 'tour narration must be streamed in the Eino bubble');
 assert.match(account, /EinoFace\(size: 48, talking:/, 'Eino face must accompany the narration');
-assert.match(account, /ShowCaseWidget\.of\(showcaseContext\)\.startShowCase\(/, 'password showcase must start when Eino navigates to the screen');
+assert.match(account, /ShowcaseView\.register\(/, 'password tour must register the current ShowcaseView API');
+assert.match(account, /ShowcaseView\.get\(\)\.startShowCase\(/, 'password showcase must start when Eino navigates to the screen');
 assert.match(guide, /action\.type == 'navigate' && action\.guide/, 'Eino must automatically follow guided navigation for all allow-listed screens');
 assert.match(guide, /action\.type == 'show_feature_guide'/, 'feature guide proposals must launch their destination tour rather than a detached dialog');
 assert.match(shell, /EinoFeatureTourHost\(featureId: widget\.featureTourId/, 'the shell must host tours on supported screens');
-assert.match(tourHost, /ShowCaseWidget\(/);
+assert.match(tourHost, /ShowcaseView\.register\(/);
 assert.match(tourHost, /Showcase\(/);
 assert.match(tourHost, /Timer\.periodic/);
 assert.match(tourHost, /EinoFace\(size: 48/);
