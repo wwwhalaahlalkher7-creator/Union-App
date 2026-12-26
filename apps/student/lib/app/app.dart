@@ -23,6 +23,7 @@ import '../core/update/update_service.dart';
 import '../core/update/update_info.dart';
 import '../core/startup_preloader.dart';
 import '../core/notifications/push_notification_service.dart';
+import '../data/repositories/material_background_download_service.dart';
 import 'router.dart';
 
 class TrinexApp extends StatefulWidget {
@@ -53,6 +54,7 @@ class _TrinexAppState extends State<TrinexApp> with WidgetsBindingObserver {
   late final GoRouter _router;
   final GlobalKey _appScreenCaptureKey = GlobalKey();
   StreamSubscription<AccelerometerEvent>? _shakeSubscription;
+  StreamSubscription<MaterialDownloadNotificationTap>? _materialDownloadTapSubscription;
   bool _feedbackOpening = false;
   bool _shakeReady = false;
   bool _gravityInitialized = false;
@@ -77,8 +79,22 @@ class _TrinexAppState extends State<TrinexApp> with WidgetsBindingObserver {
       initialLocation: widget.initialLocationOverride ?? '/splash',
     );
     _router.routeInformationProvider.addListener(_trackCurrentRoute);
+    _materialDownloadTapSubscription = MaterialBackgroundDownloadService.instance.notificationTaps.listen(_handleMaterialDownloadNotificationTap);
 
     if (widget.enableStartupUpdateCheck) _checkForUpdate();
+  }
+
+
+  Future<void> _handleMaterialDownloadNotificationTap(MaterialDownloadNotificationTap tap) async {
+    try {
+      final profile = await AppDependencies.instance.authStorage.profile;
+      final ownerKey = (profile?['studentId'] ?? profile?['studentNumber'] ?? 'guest').toString();
+      if (MaterialBackgroundDownloadService.instance.ownerHashFor(ownerKey) != tap.ownerHash) return;
+      await MaterialBackgroundDownloadService.instance.finalizeCompletedTask(tap: tap, ownerKey: ownerKey);
+      _router.go('/downloads?materialId=${Uri.encodeComponent(tap.materialId)}');
+    } catch (_) {
+      // A notification from a previous signed-in account must never cross account boundaries.
+    }
   }
 
   @override
@@ -398,6 +414,7 @@ class _TrinexAppState extends State<TrinexApp> with WidgetsBindingObserver {
     WidgetsBinding.instance.removeObserver(this);
     _stopShakeDetection();
     _router.routeInformationProvider.removeListener(_trackCurrentRoute);
+    _materialDownloadTapSubscription?.cancel();
     AppDependencies.instance.dispose();
     _router.dispose();
     super.dispose();

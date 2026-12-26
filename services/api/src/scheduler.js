@@ -1,6 +1,7 @@
 import { DurableObject } from 'cloudflare:workers';
 import { logEvent } from './core.js';
 import { dispatchPushNotifications } from './notification_dispatch.js';
+import { processPendingEinoJobs } from './eino_jobs.js';
 
 const RESCHEDULE_PATH = '/reschedule';
 const RETRY_DELAY_MS = 60_000;
@@ -43,7 +44,8 @@ export class TrinexScheduler extends DurableObject {
 
       await this.materializeDueAnnouncements();
       const dispatch = await dispatchPushNotifications(this.env, 40);
-      logEvent('info', 'scheduler_alarm_completed', { component: 'scheduler', processed: dispatch.processed, delivered: dispatch.delivered, retried: dispatch.retried, disabled: dispatch.disabled });
+      const einoJobs = await processPendingEinoJobs(this.env, 1);
+      logEvent('info', 'scheduler_alarm_completed', { component: 'scheduler', processed: dispatch.processed, delivered: dispatch.delivered, retried: dispatch.retried, disabled: dispatch.disabled, einoJobs: einoJobs.processed });
       await this.scheduleNextAlarm();
     } catch (error) {
       logEvent('error', 'scheduler_alarm_failed', { component: 'scheduler', errorName: error?.name || 'Error' });
@@ -135,6 +137,18 @@ export class TrinexScheduler extends DurableObject {
              AND NOT EXISTS (
                SELECT 1 FROM notification_schedule_runs sr WHERE sr.announcement_id=a.id
              )
+          UNION ALL
+          SELECT created_at AS due_at
+            FROM eino_generation_jobs
+           WHERE status='pending'
+          UNION ALL
+          SELECT lease_until AS due_at
+            FROM eino_generation_jobs
+           WHERE status='running' AND lease_until IS NOT NULL
+          UNION ALL
+          SELECT completed_at AS due_at
+            FROM eino_generation_jobs
+           WHERE status='completed' AND completion_push_sent_at IS NULL AND completion_push_attempts < 5
           UNION ALL
           SELECT q.scheduled_at AS due_at
             FROM notification_dispatch_queue q

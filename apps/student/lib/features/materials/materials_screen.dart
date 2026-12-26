@@ -3,8 +3,8 @@ import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
-import 'package:http/http.dart' as http;
 import 'package:pdfrx/pdfrx.dart';
+import 'package:showcaseview/showcaseview.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -20,6 +20,7 @@ import '../../data/models/student_profile.dart';
 import '../../data/repositories/progress_repository.dart';
 import '../../data/repositories/downloaded_materials_store.dart';
 import '../../data/repositories/material_download_runtime.dart';
+import '../../data/repositories/material_background_download_service.dart';
 import '../../core/di/app_dependencies.dart';
 import '../../shared/widgets/app_card.dart';
 import '../../shared/widgets/login_required_card.dart';
@@ -29,6 +30,8 @@ import '../../shared/widgets/responsive_content.dart';
 import '../../shared/widgets/list_skeleton.dart';
 import '../../shared/widgets/app_feedback.dart';
 import '../../shared/widgets/eino_navigation_scope.dart';
+import '../../shared/widgets/lightweight_entry.dart';
+import '../../shared/widgets/eino_tour_targets.dart';
 
 part 'material_row.dart';
 part 'pdf_material_viewer.dart';
@@ -56,6 +59,11 @@ class _MaterialsScreenState extends State<MaterialsScreen> {
   Future<List<MaterialItem>>? _examFuture;
   Future<ProgressSnapshot>? _progressFuture;
   final Set<String> _downloadingIds = <String>{};
+  final Map<int, GlobalKey> _materialGroupTourKeys = <int, GlobalKey>{};
+
+  GlobalKey _tourKeyForMaterialGroup(int index) => index == 0
+      ? einoMaterialsListKey
+      : _materialGroupTourKeys.putIfAbsent(index, () => GlobalKey(debugLabel: 'eino-material-group-$index'));
   final DownloadedMaterialsStore _downloadStore = DownloadedMaterialsStore();
   final Map<String, DownloadedMaterial> _downloadedMaterials = <String, DownloadedMaterial>{};
   final Map<String, DownloadActionPhase> _downloadPhases = <String, DownloadActionPhase>{};
@@ -464,17 +472,6 @@ class _MaterialsScreenState extends State<MaterialsScreen> {
     return false;
   }
 
-  ({int start, int? total})? _parseContentRange(String? value) {
-    if (value == null) return null;
-    final match = RegExp(r'^bytes\s+(\d+)-(\d+)/(\d+|\*)$', caseSensitive: false)
-        .firstMatch(value.trim());
-    if (match == null) return null;
-    return (
-      start: int.parse(match.group(1)!),
-      total: match.group(3) == '*' ? null : int.tryParse(match.group(3)!),
-    );
-  }
-
   Future<void> _downloadSemesterMaterials(List<MaterialItem> allMaterials) async {
     if (_batchDownloading || _examMode) return;
     final l10n = AppLocalizations.of(context);
@@ -657,7 +654,6 @@ class _MaterialsScreenState extends State<MaterialsScreen> {
       _downloadProgress[material.id] = 0.0;
     });
 
-    final client = http.Client();
     String? startedOwnerKey;
     try {
       final ownerKey = await _currentOwnerKey();
@@ -670,188 +666,50 @@ class _MaterialsScreenState extends State<MaterialsScreen> {
         progress: 0,
       );
       final token = await AppDependencies.instance.authStorage.accessToken;
-      if (token == null || token.isEmpty) throw Exception(l10n.t('loginToOpenMaterial'));
+      if (token == null || token.isEmpty) {
+        throw Exception(l10n.t('loginToOpenMaterial'));
+      }
       if ((material.mimeType ?? '').toLowerCase() != 'application/pdf') {
         throw Exception(l10n.t('notPdf'));
       }
       final wifiOnly = await DownloadPreferences.wifiOnly;
-      final connectedToWifi = wifiOnly ? await DownloadPreferences.isWifiConnected() : true;
+      final connectedToWifi = wifiOnly
+          ? await DownloadPreferences.isWifiConnected()
+          : true;
       if (wifiOnly && !connectedToWifi) {
         throw Exception(l10n.t('batchDownloadWifiBlocked'));
-      }
-
-      final partialFile = await _downloadStore.partialFile(
-        ownerKey: ownerKey,
-        materialId: material.id,
-      );
-      var partialMetadata = await _downloadStore.readPartialMetadata(
-        ownerKey: ownerKey,
-        materialId: material.id,
-      );
-      if (await partialFile.exists()) {
-        final storedSourceVersion = partialMetadata?['sourceModifiedAt']?.toString();
-        final currentSourceVersion = material.modifiedAt;
-        final versionChanged = storedSourceVersion != currentSourceVersion;
-        final metadataMissing = partialMetadata == null;
-        final hasValidator = (partialMetadata?['etag']?.toString().isNotEmpty ?? false) ||
-            (partialMetadata?['lastModified']?.toString().isNotEmpty ?? false);
-        final cannotSafelyResume = !hasValidator;
-        final partialInvalid = !await _downloadStore.isResumablePartial(partialFile);
-        if (versionChanged || metadataMissing || cannotSafelyResume || partialInvalid) {
-          await partialFile.delete();
-          await _downloadStore.clearPartialMetadata(ownerKey: ownerKey, materialId: material.id);
-          partialMetadata = null;
-        }
-      } else if (partialMetadata != null) {
-        await _downloadStore.clearPartialMetadata(ownerKey: ownerKey, materialId: material.id);
-        partialMetadata = null;
-      }
-      var offset = await partialFile.exists() ? await partialFile.length() : 0;
-      if (offset > 0 && material.size != null && material.size! > 0) {
-        final ratio = (offset / material.size!).clamp(0.0, 1.0).toDouble();
-        MaterialDownloadRuntime.instance.update(material.id, progress: ratio, totalBytes: material.size);
-        if (mounted) setState(() => _downloadProgress[material.id] = ratio);
       }
 
       final uri = Uri.parse(
         '${AppConstants.apiBaseUrl}/api/v1/materials/${Uri.encodeComponent(material.id)}/file',
       );
-      Future<http.StreamedResponse> sendRequest(int startAt) async {
-        final request = http.Request('GET', uri)
-          ..headers['Authorization'] = 'Bearer $token'
-          ..headers['Accept'] = 'application/pdf';
-        if (startAt > 0) {
-          request.headers['Range'] = 'bytes=$startAt-';
-          final validator = partialMetadata?['etag']?.toString();
-          final lastModified = partialMetadata?['lastModified']?.toString();
-          if (validator != null && validator.isNotEmpty) {
-            request.headers['If-Range'] = validator;
-          } else if (lastModified != null && lastModified.isNotEmpty) {
-            request.headers['If-Range'] = lastModified;
-          }
-        }
-        return client.send(request).timeout(const Duration(minutes: 3));
-      }
-
-      var response = await sendRequest(offset);
-      if (response.statusCode == 416 && offset > 0) {
-        await response.stream.drain();
-        if (await partialFile.exists()) await partialFile.delete();
-        await _downloadStore.clearPartialMetadata(ownerKey: ownerKey, materialId: material.id);
-        partialMetadata = null;
-        offset = 0;
-        response = await sendRequest(0);
-      }
-
-      if (response.statusCode != 200 && response.statusCode != 206) {
-        await response.stream.drain();
-        throw Exception(l10n.t('downloadHttpError', {'status': '${response.statusCode}'}));
-      }
-
-      if (response.statusCode == 206) {
-        final range = _parseContentRange(response.headers['content-range']);
-        if (range == null || range.start != offset) {
-          await response.stream.drain();
-          if (await partialFile.exists()) await partialFile.delete();
-          await _downloadStore.clearPartialMetadata(ownerKey: ownerKey, materialId: material.id);
-          partialMetadata = null;
-          offset = 0;
-          response = await sendRequest(0);
-          if (response.statusCode != 200 && response.statusCode != 206) {
-            await response.stream.drain();
-            throw Exception(l10n.t('downloadResumeError'));
-          }
-          if (response.statusCode == 206) {
-            final retryRange = _parseContentRange(response.headers['content-range']);
-            if (retryRange == null || retryRange.start != 0) {
-              await response.stream.drain();
-              throw Exception(l10n.t('downloadRangeError'));
-            }
-          }
-        }
-      } else if (offset > 0) {
-        // The server ignored Range or If-Range detected a newer source version.
-        await partialFile.writeAsBytes(const <int>[], flush: true);
-        offset = 0;
-      }
-
-      final nextPartialMetadata = <String, dynamic>{
-        'sourceModifiedAt': material.modifiedAt,
-        'etag': response.headers['etag'] ?? partialMetadata?['etag'],
-        'lastModified': response.headers['last-modified'] ?? partialMetadata?['lastModified'],
-      };
-      await _downloadStore.writePartialMetadata(
+      final temporaryFile = await MaterialBackgroundDownloadService.instance.download(
+        url: uri.toString(),
+        accessToken: token,
         ownerKey: ownerKey,
         materialId: material.id,
-        metadata: nextPartialMetadata,
+        title: material.name,
+        requiresWifi: wifiOnly,
+        sourceModifiedAt: material.modifiedAt,
+        expectedBytes: material.size,
+        onProgress: (progress) {
+          MaterialDownloadRuntime.instance.update(material.id, progress: progress, totalBytes: material.size);
+          if (mounted) setState(() => _downloadProgress[material.id] = progress);
+        },
       );
-      partialMetadata = nextPartialMetadata;
-
-      final contentType = (response.headers['content-type'] ?? '').toLowerCase();
-      if (contentType.isNotEmpty &&
-          !contentType.contains('application/pdf') &&
-          !contentType.contains('application/octet-stream')) {
-        await response.stream.drain();
-        throw Exception(l10n.t('downloadContentTypeError'));
-      }
-
-      final contentRange = _parseContentRange(response.headers['content-range']);
-      final encoded = (response.headers['content-encoding'] ?? '').toLowerCase();
-      final canTrustLength = encoded.isEmpty || encoded == 'identity';
-      final expectedTotal = response.statusCode == 206
-          ? (contentRange?.total ?? material.size)
-          : (canTrustLength ? (response.contentLength ?? material.size) : null);
-      final output = await partialFile.open(
-        mode: offset > 0 ? FileMode.append : FileMode.write,
-      );
-      var receivedThisRequest = 0;
-      var lastShownPercent = -1;
-      try {
-        await for (final chunk in response.stream) {
-          await MaterialDownloadRuntime.instance.waitUntilResumed(material.id);
-          await output.writeFrom(chunk);
-          receivedThisRequest += chunk.length;
-          final currentBytes = offset + receivedThisRequest;
-          final totalBytes = expectedTotal ?? material.size;
-          if (totalBytes != null && totalBytes > 0) {
-            final ratio = (currentBytes / totalBytes).clamp(0.0, 1.0).toDouble();
-            final shownPercent = (ratio * 100).round();
-            if (shownPercent != lastShownPercent) {
-              lastShownPercent = shownPercent;
-              // Runtime progress survives page navigation; only widget-local
-              // rendering is conditional on this MaterialsScreen still mounted.
-              MaterialDownloadRuntime.instance.update(material.id, progress: ratio, totalBytes: totalBytes);
-              if (mounted) setState(() => _downloadProgress[material.id] = ratio);
-            }
-          } else if (mounted && _downloadProgress[material.id] != null) {
-            setState(() => _downloadProgress[material.id] = null);
-          }
-        }
-        await output.flush();
-      } finally {
-        await output.close();
-      }
-
-      final finalLength = await partialFile.length();
-      if (expectedTotal != null && finalLength != expectedTotal) {
-        if (finalLength > expectedTotal && await partialFile.exists()) {
-          await partialFile.delete();
-        }
-        throw Exception(l10n.t('downloadIncomplete'));
-      }
-      if (!await _downloadStore.isValidPdfFile(partialFile)) {
-        if (expectedTotal != null && finalLength >= expectedTotal && await partialFile.exists()) {
-          await partialFile.delete();
-          await _downloadStore.clearPartialMetadata(ownerKey: ownerKey, materialId: material.id);
-        }
+      if (!await _downloadStore.isValidPdfFile(temporaryFile)) {
         throw Exception(l10n.t('downloadCorrupt'));
+      }
+      final actualLength = await temporaryFile.length();
+      if (material.size != null && material.size! > 0 && actualLength != material.size) {
+        throw Exception(l10n.t('downloadIncomplete'));
       }
 
       final saved = await _downloadStore.saveCompletedFile(
         ownerKey: ownerKey,
         materialId: material.id,
         title: material.name,
-        temporaryFile: partialFile,
+        temporaryFile: temporaryFile,
         sourceModifiedAt: material.modifiedAt,
         sourceSizeBytes: material.size,
         exportToPublicDownloads: await DownloadPreferences.exportToPublicDownloads,
@@ -873,7 +731,9 @@ class _MaterialsScreenState extends State<MaterialsScreen> {
         final message = saved.savedToPublicDownloads
             ? l10n.t('downloadSavedPublic', {'name': material.name})
             : l10n.t('downloadSavedOffline', {'name': material.name});
-        if (mounted) AppFeedback.show(context, message: message, type: AppFeedbackType.success);
+        if (mounted) {
+          AppFeedback.show(context, message: message, type: AppFeedbackType.success);
+        }
       }
     } catch (e) {
       MaterialDownloadRuntime.instance.finish(material.id);
@@ -894,16 +754,13 @@ class _MaterialsScreenState extends State<MaterialsScreen> {
         _downloadProgress.remove(material.id);
       });
       if (showFeedback && mounted) {
-        final message = e is Exception && e.toString().contains('HTTP')
+        final message = e.toString().replaceFirst('Exception: ', '').isNotEmpty
             ? e.toString().replaceFirst('Exception: ', '')
-            : e.toString().replaceFirst('Exception: ', '').isNotEmpty
-                ? e.toString().replaceFirst('Exception: ', '')
-                : l10n.t('downloadFailed');
+            : l10n.t('downloadFailed');
         AppFeedback.show(context, message: message, type: AppFeedbackType.error);
       }
     } finally {
       MaterialDownloadRuntime.instance.finish(material.id);
-      client.close();
       if (mounted) {
         setState(() {
           _downloadingIds.remove(material.id);
@@ -1039,7 +896,11 @@ class _MaterialsScreenState extends State<MaterialsScreen> {
                                   Expanded(
                                     child: Padding(
                                       padding: const EdgeInsetsDirectional.only(end: 58),
-                                      child: DropdownButtonFormField<String>(
+                                      child: Showcase(
+                                        key: einoMaterialsSemesterKey,
+                                        title: 'الفصل الدراسي',
+                                        description: 'اختر الفصل الذي تريد استعراض مواده.',
+                                        child: DropdownButtonFormField<String>(
                                         initialValue: _semesterId,
                                         isExpanded: true,
                                         alignment: Alignment.centerRight,
@@ -1064,7 +925,7 @@ class _MaterialsScreenState extends State<MaterialsScreen> {
                                           contentPadding: const EdgeInsetsDirectional.fromSTEB(14, 14, 10, 14),
                                           border: OutlineInputBorder(borderRadius: BorderRadius.circular(16)),
                                         ),
-                                      ),
+                                      )),
                                     ),
                                   )
                                 else
@@ -1079,7 +940,11 @@ class _MaterialsScreenState extends State<MaterialsScreen> {
                             top: 3,
                             width: _searchExpanded ? width : 48,
                             height: 48,
-                            child: AnimatedContainer(
+                            child: Showcase(
+                              key: einoMaterialsSearchKey,
+                              title: 'البحث',
+                              description: 'افتح البحث واكتب اسم المادة أو الملف.',
+                              child: AnimatedContainer(
                               duration: const Duration(milliseconds: 250),
                               curve: Curves.easeInOutCubic,
                               decoration: BoxDecoration(
@@ -1132,7 +997,7 @@ class _MaterialsScreenState extends State<MaterialsScreen> {
                                       },
                                       icon: const Icon(Icons.search_rounded),
                                     ),
-                            ),
+                            )),
                           ),
                         ],
                       ),
@@ -1223,22 +1088,28 @@ class _MaterialsScreenState extends State<MaterialsScreen> {
                   ),
                 )
               else
-                for (final entry in groups.entries)
-                  Padding(
-                    padding:
-                        const EdgeInsets.only(bottom: 9),
-                    child: AppCard(
+                for (var groupIndex = 0; groupIndex < groups.entries.length; groupIndex++)
+                  LightweightEntry(
+                    key: ValueKey('materials-group-${groups.entries.elementAt(groupIndex).key}'),
+                    order: groupIndex,
+                    child: Padding(
+                    padding: const EdgeInsets.only(bottom: 9),
+                    child: Showcase(
+                      key: _tourKeyForMaterialGroup(groupIndex),
+                      title: 'المواد والملفات',
+                      description: 'افتح مجموعة المادة لعرض الملفات المتاحة.',
+                      child: AppCard(
                       padding: EdgeInsets.zero,
                       child: ExpansionTile(
                         title: Text(
-                          groupTitles[entry.key] ?? entry.key,
+                          groupTitles[groups.entries.elementAt(groupIndex).key] ?? groups.entries.elementAt(groupIndex).key,
                           style: const TextStyle(
                             fontWeight: FontWeight.w800,
                             fontSize: 13,
                           ),
                         ),
                         subtitle: Text(
-                          l10n.t('filesCount', {'count': '${entry.value.length}'}),
+                          l10n.t('filesCount', {'count': '${groups.entries.elementAt(groupIndex).value.length}'}),
                           style: TextStyle(
                             color:
                                 context.colors.onSurfaceVariant,
@@ -1246,21 +1117,21 @@ class _MaterialsScreenState extends State<MaterialsScreen> {
                           ),
                         ),
                         children: [
-                          if (!_examMode && !entry.key.startsWith('name:'))
+                          if (!_examMode && !groups.entries.elementAt(groupIndex).key.startsWith('name:'))
                             Align(
                               alignment: AlignmentDirectional.centerEnd,
                               child: Padding(
                                 padding: const EdgeInsetsDirectional.fromSTEB(12, 0, 12, 8),
                                 child: TextButton.icon(
                                   onPressed: () => context.push(
-                                    '/materials/subject/${Uri.encodeComponent(entry.key)}?semesterId=${Uri.encodeComponent(_semesterId ?? '')}',
+                                    '/materials/subject/${Uri.encodeComponent(groups.entries.elementAt(groupIndex).key)}?semesterId=${Uri.encodeComponent(_semesterId ?? '')}',
                                   ),
                                   icon: const Icon(Icons.open_in_new_rounded, size: 17),
                                   label: Text(l10n.t('openSubjectPage')),
                                 ),
                               ),
                             ),
-                          for (final material in entry.value)
+                          for (final material in groups.entries.elementAt(groupIndex).value)
                             _MaterialRow(
                               material: material,
                               updateAvailable: _isMaterialUpdateAvailable(
@@ -1286,9 +1157,9 @@ class _MaterialsScreenState extends State<MaterialsScreen> {
                             ),
                         ],
                       ),
-                    ),
+                    )),
                   ),
-            ],
+                  ),            ],
           );
         },
       ),

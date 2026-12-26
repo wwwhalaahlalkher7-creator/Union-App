@@ -1,5 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
+import 'package:showcaseview/showcaseview.dart';
+
+import '../../shared/widgets/eino_tour_targets.dart';
 import 'package:flutter/foundation.dart' show defaultTargetPlatform, kIsWeb;
 import 'package:url_launcher/url_launcher.dart';
 
@@ -393,16 +396,25 @@ class _SettingsScreenState extends State<SettingsScreen>
                               Expanded(
                                 child: SizedBox(
                                   height: 56,
-                                  child: SettingsLanguageSelector(
-                                    current: languageCode,
-                                    onChanged: (locale) {
-                                      if (locale != null) _changeLanguage(locale);
-                                    },
+                                  child: Showcase(
+                                    key: einoSettingsLanguageKey,
+                                    title: 'لغة التطبيق',
+                                    description: 'غيّر لغة واجهة التطبيق من هذه القائمة.',
+                                    child: SettingsLanguageSelector(
+                                      current: languageCode,
+                                      onChanged: (locale) {
+                                        if (locale != null) _changeLanguage(locale);
+                                      },
+                                    ),
                                   ),
                                 ),
                               ),
                               const SizedBox(width: 10),
-                              Tooltip(
+                              Showcase(
+                                key: einoSettingsThemeKey,
+                                title: 'المظهر',
+                                description: 'اضغط هنا للتبديل بين الوضع الفاتح والداكن.',
+                                child: Tooltip(
                                 message: _selectedThemeMode == ThemeMode.dark ? l10n.t('light') : l10n.t('dark'),
                                 child: Material(
                                   color: context.colors.primaryContainer,
@@ -433,6 +445,7 @@ class _SettingsScreenState extends State<SettingsScreen>
                                     ),
                                   ),
                                 ),
+                              ),
                               ),
                             ],
                           ),
@@ -507,10 +520,15 @@ class _SettingsScreenState extends State<SettingsScreen>
                         children: [
                           Text(l10n.t('notificationPreferencesHelp'), style: TextStyle(color: context.colors.onSurfaceVariant)),
                           const SizedBox(height: 10),
-                          OutlinedButton.icon(
+                          Showcase(
+                            key: einoSettingsNotificationsKey,
+                            title: 'تفضيلات الإشعارات',
+                            description: 'افتح صفحة التحكم بأنواع الإشعارات والتذكير بالمحاضرات.',
+                            child: OutlinedButton.icon(
                             onPressed: () => context.push('/notification-preferences'),
                             icon: const Icon(Icons.tune_rounded),
                             label: Text(l10n.t('manageNotificationPreferences')),
+                          ),
                           ),
                         ],
                       ),
@@ -579,6 +597,74 @@ class _SettingsScreenState extends State<SettingsScreen>
             ),
           ],
         ),
+            if (_changingLanguage)
+              const Positioned.fill(
+                child: _SettingsLanguageSkeleton(),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Full-page loading surface used while MaterialApp's localized subtree is
+/// rebuilding. It replaces the visible settings content instead of allowing
+/// labels in different sections to switch at different moments.
+class _SettingsLanguageSkeleton extends StatelessWidget {
+  const _SettingsLanguageSkeleton();
+
+  @override
+  Widget build(BuildContext context) {
+    final surface = Theme.of(context).scaffoldBackgroundColor;
+    return Material(
+      color: surface,
+      child: SafeArea(
+        child: ListView(
+          physics: const NeverScrollableScrollPhysics(),
+          padding: const EdgeInsets.fromLTRB(16, 14, 16, 30),
+          children: [
+            const responsive.ShimmerBox(width: 150, height: 25, radius: 8),
+            const SizedBox(height: 9),
+            const responsive.ShimmerBox(width: 220, height: 12, radius: 6),
+            const SizedBox(height: 22),
+            for (var section = 0; section < 5; section++) ...[
+              Container(
+                padding: const EdgeInsets.all(16),
+                decoration: BoxDecoration(
+                  color: Theme.of(context).colorScheme.surfaceContainerLow,
+                  borderRadius: BorderRadius.circular(18),
+                  border: Border.all(color: Theme.of(context).colorScheme.outlineVariant.withValues(alpha: .35)),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    const responsive.ShimmerBox(width: 118, height: 15, radius: 7),
+                    const SizedBox(height: 16),
+                    if (section == 0)
+                      const Wrap(
+                        spacing: 12,
+                        runSpacing: 12,
+                        children: [
+                          responsive.ShimmerBox(width: 42, height: 42, radius: 22),
+                          responsive.ShimmerBox(width: 42, height: 42, radius: 22),
+                          responsive.ShimmerBox(width: 42, height: 42, radius: 22),
+                          responsive.ShimmerBox(width: 42, height: 42, radius: 22),
+                          responsive.ShimmerBox(width: 42, height: 42, radius: 22),
+                        ],
+                      )
+                    else ...[
+                      const responsive.ShimmerBox(width: double.infinity, height: 46, radius: 13),
+                      if (section > 1) ...[
+                        const SizedBox(height: 12),
+                        const responsive.ShimmerBox(width: double.infinity, height: 15, radius: 7),
+                      ],
+                    ],
+                  ],
+                ),
+              ),
+              const SizedBox(height: 12),
+            ],
           ],
         ),
       ),

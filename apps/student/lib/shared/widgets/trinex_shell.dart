@@ -15,17 +15,20 @@ import '../utils/navigation_visibility_policy.dart';
 import '../../features/onboarding/guided_tour_overlay.dart';
 import '../../core/notifications/push_notification_service.dart';
 import 'offline_banner.dart';
+import 'eino_feature_tour_host.dart';
 import '../../data/models/notification_item.dart';
 
 class TrinexShell extends StatefulWidget {
   const TrinexShell({
     required this.location,
     required this.child,
+    this.featureTourId,
     super.key,
   });
 
   final String location;
   final Widget child;
+  final String? featureTourId;
 
   @override
   State<TrinexShell> createState() => _TrinexShellState();
@@ -49,6 +52,7 @@ class _TrinexShellState extends State<TrinexShell>
   bool _einoVisible = false;
   int _unreadNotifications = 0;
   StreamSubscription<void>? _notificationSubscription;
+  StreamSubscription<String>? _einoCompletionSubscription;
   int? _guidedTourStep;
   bool _guidedTourActionRunning = false;
   bool _guidedTourCheckRunning = false;
@@ -303,6 +307,11 @@ class _TrinexShellState extends State<TrinexShell>
     EinoImmersiveSurfaces.activeCount.addListener(_handleImmersiveSurfaceChange);
     guidedTourReplaySignal.addListener(_handleGuidedTourReplayRequest);
     _notificationSubscription = PushNotificationService.instance.notificationArrived.listen((_) => _handleNotificationArrived());
+    _einoCompletionSubscription = PushNotificationService.instance.einoConversationOpened.listen(_openEinoCompletionConversation);
+    final pendingEinoConversation = PushNotificationService.instance.takePendingEinoConversationId();
+    if (pendingEinoConversation != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _openEinoCompletionConversation(pendingEinoConversation));
+    }
     _einoVisible = !_readingMode && !_hideFloatingEino;
     FocusManager.instance.addListener(_handleFocusChange);
     _refreshUnreadNotifications();
@@ -501,6 +510,11 @@ class _TrinexShellState extends State<TrinexShell>
     setState(() => _unreadNotifications += 1);
   }
 
+  void _openEinoCompletionConversation(String conversationId) {
+    if (!mounted || conversationId.trim().isEmpty) return;
+    GoRouter.of(context).go('/eino?conversationId=${Uri.encodeQueryComponent(conversationId)}');
+  }
+
   Future<void> _refreshUnreadNotifications() async {
     try {
       final items = await AppDependencies.instance.notifications.list();
@@ -531,6 +545,7 @@ class _TrinexShellState extends State<TrinexShell>
     _einoMotionTimer?.cancel();
     _einoAutoHideTimer?.cancel();
     _notificationSubscription?.cancel();
+    _einoCompletionSubscription?.cancel();
     FocusManager.instance.removeListener(_handleFocusChange);
     _pulseIdleTimer?.cancel();
     _pulse.dispose();
@@ -605,7 +620,7 @@ class _TrinexShellState extends State<TrinexShell>
                                     sourceContext: sourceContext,
                                     source: source,
                                   ),
-                                  child: widget.child,
+                                  child: EinoFeatureTourHost(featureId: widget.featureTourId, child: widget.child),
                                 ),
                               ),
                             ),

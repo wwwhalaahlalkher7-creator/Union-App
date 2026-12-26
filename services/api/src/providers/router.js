@@ -137,9 +137,24 @@ async function reserveProviderBudget(env, route, capability) {
   }
 }
 
-async function sleep(ms) { if (ms > 0) await new Promise((resolve) => setTimeout(resolve, ms)); }
+function throwIfAborted(signal) {
+  if (signal?.aborted) throw signal.reason || new DOMException('The operation was aborted', 'AbortError');
+}
 
-async function runRoute(env, route, capability, operation) {
+async function sleep(ms, signal) {
+  if (ms <= 0) return;
+  throwIfAborted(signal);
+  await new Promise((resolve, reject) => {
+    const timer = setTimeout(done, ms);
+    function done() { signal?.removeEventListener('abort', abort); resolve(); }
+    function abort() { clearTimeout(timer); signal?.removeEventListener('abort', abort); reject(signal.reason || new DOMException('The operation was aborted', 'AbortError')); }
+    signal?.addEventListener('abort', abort, { once: true });
+    if (signal?.aborted) abort();
+  });
+}
+
+async function runRoute(env, route, capability, operation, signal) {
+  throwIfAborted(signal);
   if (circuitOpen(route)) {
     const error = new Error(`Circuit open for ${keyFor(route)}`);
     error.status = 503; error.code = 'CIRCUIT_OPEN';
@@ -148,14 +163,17 @@ async function runRoute(env, route, capability, operation) {
   let last;
   for (let attempt = 0; attempt < MAX_PROVIDER_ATTEMPTS; attempt += 1) {
     try {
+      throwIfAborted(signal);
       await reserveProviderBudget(env, route, capability);
+      throwIfAborted(signal);
       const result = await operation();
+      throwIfAborted(signal);
       recordSuccess(route);
       return normalizeResult(result, route);
     } catch (error) {
       last = error;
-      if (!retryable(error) || attempt === MAX_PROVIDER_ATTEMPTS - 1) break;
-      await sleep(backoffMs(attempt, error));
+      if (signal?.aborted || error?.name === 'AbortError' || !retryable(error) || attempt === MAX_PROVIDER_ATTEMPTS - 1) break;
+      await sleep(backoffMs(attempt, error), signal);
     }
   }
   if (last?.code !== 'PROVIDER_BUDGET_EXHAUSTED' && last?.code !== 'PROVIDER_BUDGET_STORAGE_UNAVAILABLE') recordFailure(route);
@@ -185,7 +203,7 @@ async function routeCapability(env, capability, requestedModel, operationFactory
   let skipped = 0;
   for (const route of routes) {
     try {
-      const result = await runRoute(env, route, capability, operationFactory(route));
+      const result = await runRoute(env, route, capability, operationFactory(route), options.signal);
       result.reliability = {
         provider: route.provider,
         model: route.model,
@@ -196,6 +214,7 @@ async function routeCapability(env, capability, requestedModel, operationFactory
       return result;
     } catch (error) {
       last = error;
+      if (options.signal?.aborted || error?.name === 'AbortError') throw error;
       if (error?.code === 'CIRCUIT_OPEN' || error?.code === 'PROVIDER_BUDGET_EXHAUSTED') { skipped += 1; continue; }
       if (!failoverEligible(error, capability)) break;
     }
@@ -205,7 +224,7 @@ async function routeCapability(env, capability, requestedModel, operationFactory
 
 export async function routeText(env, args) {
   const task = classifyEinoTask(args?.messages);
-  const options = { task, dataClassification: args?.dataClassification };
+  const options = { task, dataClassification: args?.dataClassification, signal: args?.signal };
   return routeCapability(env, EINO_CAPABILITIES.TEXT, String(args?.model || '').trim(), (route) => async () => {
     if (route.provider === 'cloudflare') return cloudflareChat(env, routedProviderArgs(route, args));
     if (route.provider === 'openrouter') return openRouterChat(routedProviderArgs(route, args, { apiKey: env.OPENROUTER_API_KEY || env.EINO_OPENROUTER_API_KEY }));
@@ -235,11 +254,15 @@ export async function routeTextStream(env, args) {
   let last;
   let skipped = 0;
   const failures = [];
+  throwIfAborted(args?.signal);
   for (const route of routes) {
+    throwIfAborted(args?.signal);
     if (circuitOpen(route)) { skipped += 1; continue; }
     for (let attempt = 0; attempt < MAX_PROVIDER_ATTEMPTS; attempt += 1) {
       try {
+        throwIfAborted(args?.signal);
         await reserveProviderBudget(env, route, EINO_CAPABILITIES.TEXT);
+        throwIfAborted(args?.signal);
         let stream;
         if (route.provider === 'cloudflare') {
           stream = await cloudflareChatStream(env, routedProviderArgs(route, args));
@@ -256,6 +279,7 @@ export async function routeTextStream(env, args) {
         // Prime the stream before returning HTTP 200, allowing fallback while
         // errors can still be represented by a normal JSON API error response.
         const first = await iterator.next();
+        throwIfAborted(args?.signal);
         if (first.done || typeof first.value !== 'string' || !first.value) {
           const empty = new Error(`Empty text stream from ${route.provider}`);
           empty.provider = route.provider; empty.status = 502;
@@ -272,6 +296,7 @@ export async function routeTextStream(env, args) {
           yield first.value;
           try {
             while (true) {
+              throwIfAborted(args?.signal);
               const next = await iterator.next();
               if (next.done) break;
               if (typeof next.value === 'string' && next.value) yield next.value;
@@ -286,10 +311,11 @@ export async function routeTextStream(env, args) {
       } catch (error) {
         last = error;
         failures.push(safeProviderFailure(route, error, attempt + 1));
-        if (!retryable(error) || attempt === MAX_PROVIDER_ATTEMPTS - 1) break;
-        await sleep(backoffMs(attempt, error));
+        if (args?.signal?.aborted || error?.name === 'AbortError' || !retryable(error) || attempt === MAX_PROVIDER_ATTEMPTS - 1) break;
+        await sleep(backoffMs(attempt, error), args?.signal);
       }
     }
+    if (args?.signal?.aborted || last?.name === 'AbortError') throw last;
     if (last?.code === 'PROVIDER_BUDGET_EXHAUSTED') { skipped += 1; continue; }
     if (last && !failoverEligible(last, EINO_CAPABILITIES.TEXT)) break;
     if (last?.code !== 'PROVIDER_BUDGET_STORAGE_UNAVAILABLE') recordFailure(route);

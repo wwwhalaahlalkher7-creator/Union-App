@@ -127,7 +127,11 @@ class _UnitConverterTabState extends State<_UnitConverterTab> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              TextField(
+              Showcase(
+                key: einoToolsInputKey,
+                title: 'إدخال القيمة',
+                description: 'أدخل القيمة المراد تحويلها.',
+                child: TextField(
                 controller: _inputController,
                 keyboardType: const TextInputType.numberWithOptions(decimal: true),
                 onChanged: (_) => _recalculate(),
@@ -135,6 +139,7 @@ class _UnitConverterTabState extends State<_UnitConverterTab> {
                   labelText: l10n.t('value'),
                   border: OutlineInputBorder(borderRadius: BorderRadius.circular(10.8)),
                 ),
+              ),
               ),
               const SizedBox(height: 16),
 

@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
+import 'package:showcaseview/showcaseview.dart';
 
 import '../../shared/widgets/trinex_refresh.dart';
 import '../../core/di/app_dependencies.dart';
@@ -12,6 +13,7 @@ import '../../data/models/student_profile.dart';
 import '../../data/repositories/general_chat_repository.dart';
 import '../../shared/widgets/app_card.dart';
 import '../../shared/widgets/app_feedback.dart';
+import '../../shared/widgets/eino_tour_targets.dart';
 
 class GeneralChatScreen extends StatefulWidget {
   const GeneralChatScreen({this.highlightMessageId, super.key});
@@ -579,7 +581,11 @@ class _GeneralChatScreenState extends State<GeneralChatScreen> with TickerProvid
               if (_replyingTo != null) _buildReplyComposerPreview(context, _replyingTo!),
               Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
               Expanded(
-                child: TextField(
+                child: Showcase(
+                  key: einoChatComposerKey,
+                  title: 'كتابة رسالة',
+                  description: 'اكتب رسالتك هنا ثم اضغط زر الإرسال.',
+                  child: TextField(
                   controller: _composer,
                   focusNode: _focusNode,
                   minLines: 1,
@@ -596,6 +602,7 @@ class _GeneralChatScreenState extends State<GeneralChatScreen> with TickerProvid
                     border: OutlineInputBorder(borderRadius: BorderRadius.circular(24), borderSide: BorderSide.none),
                   ),
                   onSubmitted: (_) {},
+                ),
                 ),
               ),
               const SizedBox(width: 8),
@@ -668,10 +675,15 @@ class _GeneralChatScreenState extends State<GeneralChatScreen> with TickerProvid
     }
     return TrinexRefresh(
       onRefresh: () => _refreshMessages(),
-      child: ListView(
+      child: Showcase(
+        key: einoChatTimelineKey,
+        title: 'المحادثة العامة',
+        description: 'هنا تظهر رسائل الطلاب ويمكنك فتح خيارات الرسالة بالضغط المطوّل.',
+        child: ListView(
         controller: _scrollController,
         padding: const EdgeInsets.fromLTRB(12, 8, 12, 16),
         children: _buildTimelineChildren(context),
+      ),
       ),
     );
   }

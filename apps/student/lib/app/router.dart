@@ -81,7 +81,7 @@ GoRouter buildRouter({
       ),
     ),
     GoRoute(path: '/forgot-password', builder: (_, state) => ForgotPasswordScreen(initialStudentNumber: state.uri.queryParameters['studentNumber'])),
-    ShellRoute(builder: (context, state, child) => TrinexShell(location: state.uri.path, child: child), routes: [
+    ShellRoute(builder: (context, state, child) => TrinexShell(location: state.uri.path, featureTourId: state.uri.queryParameters['tour'], child: child), routes: [
       GoRoute(path: '/home', builder: (_, _) => const HomeScreen()),
       GoRoute(path: '/student', builder: (_, _) => const StudentScreen()),
       GoRoute(path: '/schedule', builder: (_, _) => const ScheduleScreen()),
@@ -94,7 +94,9 @@ GoRouter buildRouter({
         subjectId: state.pathParameters['subjectId'] ?? '',
         semesterId: state.uri.queryParameters['semesterId'],
       )),
-      GoRoute(path: '/downloads', builder: (_, _) => const DownloadsScreen()),
+      GoRoute(path: '/downloads', builder: (_, state) => DownloadsScreen(
+        focusMaterialId: state.uri.queryParameters['materialId'],
+      )),
       GoRoute(path: '/feedback', builder: (_, state) {
         final extra = state.extra is Map ? state.extra! as Map : const <Object?, Object?>{};
         return FeedbackScreen(
@@ -163,6 +165,7 @@ GoRouter buildRouter({
             source: state.uri.queryParameters['from'] ?? 'home',
             animatedEntrance: animated,
             initialPrompt: extraOrigin is Map ? extraOrigin['initialPrompt']?.toString() : null,
+            initialConversationId: state.uri.queryParameters['conversationId'],
           ),
           transitionsBuilder: (context, animation, secondaryAnimation, child) {
             if (!animated) return child;

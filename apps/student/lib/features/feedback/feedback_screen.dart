@@ -3,12 +3,14 @@ import 'dart:typed_data';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:showcaseview/showcaseview.dart';
 
 import '../../core/di/app_dependencies.dart';
 import '../../core/storage/app_preferences.dart';
 import '../../data/repositories/feedback_repository.dart';
 import '../../shared/widgets/app_card.dart';
 import '../../shared/widgets/app_feedback.dart';
+import '../../shared/widgets/eino_tour_targets.dart';
 
 class FeedbackScreen extends StatefulWidget {
   const FeedbackScreen({
@@ -179,7 +181,11 @@ class _FeedbackScreenState extends State<FeedbackScreen> {
         ])),
         const SizedBox(height: 12),
         Form(key: _formKey, child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          DropdownButtonFormField<String>(
+          Showcase(
+            key: einoFeedbackCategoryKey,
+            title: 'نوع الرسالة',
+            description: 'اختر نوع الاقتراح أو المشكلة التي تريد إرسالها.',
+            child: DropdownButtonFormField<String>(
             initialValue: _category,
             decoration: const InputDecoration(labelText: 'نوع الرسالة'),
             items: const [
@@ -190,6 +196,7 @@ class _FeedbackScreenState extends State<FeedbackScreen> {
             ],
             onChanged: _sending ? null : (value) { if (value != null) setState(() => _category = value); },
           ),
+          ),
           const SizedBox(height: 12),
           TextFormField(
             controller: _titleController,
@@ -199,13 +206,18 @@ class _FeedbackScreenState extends State<FeedbackScreen> {
             validator: (value) => (value ?? '').trim().length < 3 ? 'أدخل عنوانًا واضحًا.' : null,
           ),
           const SizedBox(height: 8),
-          TextFormField(
+          Showcase(
+            key: einoFeedbackDetailsKey,
+            title: 'تفاصيل البلاغ',
+            description: 'اشرح المشكلة أو الاقتراح هنا. العنوان موجود في الحقل السابق.',
+            child: TextFormField(
             controller: _detailsController,
             minLines: 5,
             maxLines: 9,
             maxLength: 3000,
             decoration: const InputDecoration(labelText: 'التفاصيل', hintText: 'اشرح الفكرة أو خطوات ظهور المشكلة.'),
             validator: (value) => (value ?? '').trim().length < 10 ? 'اكتب تفاصيل لا تقل عن 10 أحرف.' : null,
+          ),
           ),
           const SizedBox(height: 12),
           AppCard(
@@ -251,12 +263,17 @@ class _FeedbackScreenState extends State<FeedbackScreen> {
             ]),
           ),
           const SizedBox(height: 14),
-          FilledButton.icon(
+          Showcase(
+            key: einoFeedbackSubmitKey,
+            title: 'إرسال للإدارة',
+            description: 'هذا الزر يرسل البلاغ بنفسك إلى الإدارة؛ إينو لا ترسله نيابةً عنك.',
+            child: FilledButton.icon(
             onPressed: _sending ? null : _submit,
             icon: _sending
                 ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
                 : const Icon(Icons.send_rounded),
             label: Text(_sending ? 'جارٍ الإرسال...' : 'إرسال إلى الإدارة'),
+          ),
           ),
         ])),
       ],

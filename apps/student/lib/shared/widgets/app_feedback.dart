@@ -162,6 +162,7 @@ class _AppFeedbackToastState extends State<_AppFeedbackToast>
   Duration _remaining = Duration.zero;
   DateTime? _timerStartedAt;
   bool? _keyboardWasVisible;
+  double _dismissDrag = 0;
 
   @override
   void initState() {
@@ -211,6 +212,25 @@ class _AppFeedbackToastState extends State<_AppFeedbackToast>
     if (mounted) widget.onDismiss();
   }
 
+  void _onHorizontalDragUpdate(DragUpdateDetails details, bool rtl) {
+    // The toast exits in the reverse direction of its entrance: RTL to the
+    // right, LTR to the left. Ignore movement in the opposite direction.
+    final delta = details.primaryDelta ?? 0;
+    final towardEntrance = rtl ? delta > 0 : delta < 0;
+    if (!towardEntrance) return;
+    setState(() => _dismissDrag = (_dismissDrag + delta).clamp(0, 180));
+  }
+
+  void _onHorizontalDragEnd(DragEndDetails details, bool rtl) {
+    final velocity = details.primaryVelocity ?? 0;
+    final towardEntrance = rtl ? velocity > 0 : velocity < 0;
+    if (_dismissDrag >= 48 || (towardEntrance && velocity.abs() >= 420)) {
+      _dismiss();
+    } else {
+      setState(() => _dismissDrag = 0);
+    }
+  }
+
   @override
   void dispose() {
     _timer?.cancel();
@@ -229,54 +249,62 @@ class _AppFeedbackToastState extends State<_AppFeedbackToast>
       child: SafeArea(
         child: Material(
           color: Colors.transparent,
-          child: SlideTransition(
-            position: Tween<Offset>(
-              begin: Offset(rtl ? 1.15 : -1.15, 0),
-              end: Offset.zero,
-            ).animate(CurvedAnimation(parent: _controller, curve: Curves.easeOutCubic)),
-            child: FadeTransition(
-              opacity: CurvedAnimation(parent: _controller, curve: Curves.easeOut),
-              child: ConstrainedBox(
-                constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * .84),
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    color: widget.background,
-                    borderRadius: BorderRadius.circular(17),
-                    border: Border.all(color: widget.foreground.withValues(alpha: .10)),
-                    boxShadow: [
-                      BoxShadow(color: Colors.black.withValues(alpha: .16), blurRadius: 20, offset: const Offset(0, 7)),
-                    ],
-                  ),
-                  child: Padding(
-                    padding: const EdgeInsetsDirectional.fromSTEB(13, 11, 14, 11),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        if (widget.icon == null)
-                          SizedBox(width: 19, height: 19, child: CircularProgressIndicator(strokeWidth: 2, color: widget.foreground))
-                        else
-                          Icon(widget.icon, color: widget.foreground, size: 21),
-                        const SizedBox(width: 9),
-                        Flexible(
-                          child: Text(
-                            widget.message,
-                            maxLines: 4,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(color: widget.foreground, fontWeight: FontWeight.w700, height: 1.3),
-                          ),
-                        ),
-                        if (widget.actionLabel != null && widget.onAction != null) ...[
-                          const SizedBox(width: 8),
-                          TextButton(
-                            onPressed: () {
-                              widget.onAction?.call();
-                              _timer?.cancel();
-                              _controller.reverse().then((_) { if (mounted) widget.onDismiss(); });
-                            },
-                            child: Text(widget.actionLabel!, style: TextStyle(color: widget.foreground)),
-                          ),
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onHorizontalDragUpdate: (details) => _onHorizontalDragUpdate(details, rtl),
+            onHorizontalDragEnd: (details) => _onHorizontalDragEnd(details, rtl),
+            child: Transform.translate(
+              offset: Offset(rtl ? _dismissDrag : -_dismissDrag, 0),
+              child: SlideTransition(
+                position: Tween<Offset>(
+                  begin: Offset(rtl ? 1.15 : -1.15, 0),
+                  end: Offset.zero,
+                ).animate(CurvedAnimation(parent: _controller, curve: Curves.easeOutCubic)),
+                child: FadeTransition(
+                  opacity: CurvedAnimation(parent: _controller, curve: Curves.easeOut),
+                  child: ConstrainedBox(
+                    constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * .84),
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: widget.background,
+                        borderRadius: BorderRadius.circular(17),
+                        border: Border.all(color: widget.foreground.withValues(alpha: .10)),
+                        boxShadow: [
+                          BoxShadow(color: Colors.black.withValues(alpha: .16), blurRadius: 20, offset: const Offset(0, 7)),
                         ],
-                      ],
+                      ),
+                      child: Padding(
+                        padding: const EdgeInsetsDirectional.fromSTEB(13, 11, 14, 11),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            if (widget.icon == null)
+                              SizedBox(width: 19, height: 19, child: CircularProgressIndicator(strokeWidth: 2, color: widget.foreground))
+                            else
+                              Icon(widget.icon, color: widget.foreground, size: 21),
+                            const SizedBox(width: 9),
+                            Flexible(
+                              child: Text(
+                                widget.message,
+                                maxLines: 4,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(color: widget.foreground, fontWeight: FontWeight.w700, height: 1.3),
+                              ),
+                            ),
+                            if (widget.actionLabel != null && widget.onAction != null) ...[
+                              const SizedBox(width: 8),
+                              TextButton(
+                                onPressed: () {
+                                  widget.onAction?.call();
+                                  _timer?.cancel();
+                                  _controller.reverse().then((_) { if (mounted) widget.onDismiss(); });
+                                },
+                                child: Text(widget.actionLabel!, style: TextStyle(color: widget.foreground)),
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
                     ),
                   ),
                 ),

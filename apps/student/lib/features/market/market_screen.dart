@@ -1,4 +1,6 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:showcaseview/showcaseview.dart';
+import '../../shared/widgets/eino_tour_targets.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/di/app_dependencies.dart';
@@ -125,7 +127,11 @@ class _MarketScreenState extends State<MarketScreen> {
                   style: TextStyle(color: colors.onSurfaceVariant),
                 ),
                 const SizedBox(height: 14),
-                TextField(
+                Showcase(
+                  key: einoMarketSearchKey,
+                  title: 'البحث في السوق',
+                  description: 'ابحث عن عرض أو خدمة منشورة.',
+                  child: TextField(
                   onChanged: (value) => setState(() => _query = value),
                   decoration: InputDecoration(
                     prefixIcon: const Icon(Icons.search_rounded),
@@ -134,9 +140,14 @@ class _MarketScreenState extends State<MarketScreen> {
                     filled: true,
                   ),
                 ),
+                ),
                 if (categories.isNotEmpty) ...[
                   const SizedBox(height: 10),
-                  SingleChildScrollView(
+                  Showcase(
+                    key: einoMarketFiltersKey,
+                    title: 'تصنيفات السوق',
+                    description: 'اختر تصنيفًا لتصفية العروض.',
+                    child: SingleChildScrollView(
                     scrollDirection: Axis.horizontal,
                     child: Row(
                       children: [
@@ -160,6 +171,7 @@ class _MarketScreenState extends State<MarketScreen> {
                       ],
                     ),
                   ),
+                  ),
                 ],
                 const SizedBox(height: 12),
                 if (visible.isEmpty)
@@ -175,24 +187,45 @@ class _MarketScreenState extends State<MarketScreen> {
                     action: _tr('تحديث', 'Refresh', 'Actualiser'),
                     onTap: _refresh,
                   ),
-                for (final item in visible)
+                for (var itemIndex = 0; itemIndex < visible.length; itemIndex++)
                   Padding(
                     padding: const EdgeInsets.only(bottom: 12),
-                    child: _MarketItemCard(
-                      title: _text(item, 'titleAr', 'titleEn', 'titleFr'),
-                      description: _text(item, 'descriptionAr', 'descriptionEn', 'descriptionFr'),
-                      price: (item['priceLabel'] ?? '').toString(),
-                      category: (item['category'] ?? '').toString(),
-                      imageUrl: (item['imageUrl'] ?? '').toString(),
-                      department: _text(item, 'departmentNameAr', 'departmentNameEn', 'departmentNameFr'),
-                      contactUrl: (item['contactUrl'] ?? '').toString(),
-                      contactLabel: _tr('التفاصيل / التواصل', 'Details / Contact', 'Détails / Contact'),
-                      onContact: () => _open(
-                        item['contactUrl']?.toString() ?? '',
-                        context,
-                        _tr('رابط التواصل غير متاح.', 'Contact link is not available.', 'Lien de contact indisponible.'),
-                      ),
-                    ),
+                    child: itemIndex == 0
+                        ? Showcase(
+                            key: einoMarketItemsKey,
+                            title: 'العروض المنشورة',
+                            description: 'راجع تفاصيل العرض قبل التواصل.',
+                            child: _MarketItemCard(
+                              title: _text(visible[itemIndex], 'titleAr', 'titleEn', 'titleFr'),
+                              description: _text(visible[itemIndex], 'descriptionAr', 'descriptionEn', 'descriptionFr'),
+                              price: (visible[itemIndex]['priceLabel'] ?? '').toString(),
+                              category: (visible[itemIndex]['category'] ?? '').toString(),
+                              imageUrl: (visible[itemIndex]['imageUrl'] ?? '').toString(),
+                              department: _text(visible[itemIndex], 'departmentNameAr', 'departmentNameEn', 'departmentNameFr'),
+                              contactUrl: (visible[itemIndex]['contactUrl'] ?? '').toString(),
+                              contactLabel: _tr('التفاصيل / التواصل', 'Details / Contact', 'Détails / Contact'),
+                              onContact: () => _open(
+                                visible[itemIndex]['contactUrl']?.toString() ?? '',
+                                context,
+                                _tr('رابط التواصل غير متاح.', 'Contact link is not available.', 'Lien de contact indisponible.'),
+                              ),
+                            ),
+                          )
+                        : _MarketItemCard(
+                            title: _text(visible[itemIndex], 'titleAr', 'titleEn', 'titleFr'),
+                            description: _text(visible[itemIndex], 'descriptionAr', 'descriptionEn', 'descriptionFr'),
+                            price: (visible[itemIndex]['priceLabel'] ?? '').toString(),
+                            category: (visible[itemIndex]['category'] ?? '').toString(),
+                            imageUrl: (visible[itemIndex]['imageUrl'] ?? '').toString(),
+                            department: _text(visible[itemIndex], 'departmentNameAr', 'departmentNameEn', 'departmentNameFr'),
+                            contactUrl: (visible[itemIndex]['contactUrl'] ?? '').toString(),
+                            contactLabel: _tr('التفاصيل / التواصل', 'Details / Contact', 'Détails / Contact'),
+                            onContact: () => _open(
+                              visible[itemIndex]['contactUrl']?.toString() ?? '',
+                              context,
+                              _tr('رابط التواصل غير متاح.', 'Contact link is not available.', 'Lien de contact indisponible.'),
+                            ),
+                          ),
                   ),
               ],
             ),

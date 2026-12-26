@@ -15,17 +15,17 @@ const cleanupEnv = {
       };
     },
     async batch(statements) {
-      assert.equal(statements.length, 9);
+      assert.equal(statements.length, 10);
       return statements.map((_, index) => ({ meta: { changes: index === 0 ? 2 : 0 } }));
     },
   },
 };
 const cleanup = await cleanupOperationalData(cleanupEnv);
-assert.equal(cleanup.tablesProcessed, 9);
+assert.equal(cleanup.tablesProcessed, 10);
 assert.equal(cleanup.deletedRows, 2);
 assert.ok(cleanupCalls.every(call => call.bindings[0] === 500));
 const cleanupSql = cleanupCalls.map(call => call.sql).join('\n');
-for (const table of ['sessions','auth_rate_limits','usage_events','usage_sessions','eino_usage','eino_quota_usage','eino_telemetry','eino_provider_telemetry','eino_pdf_index_daily_usage']) {
+for (const table of ['sessions','auth_rate_limits','usage_events','usage_sessions','eino_usage','eino_quota_usage','eino_telemetry','eino_provider_telemetry','eino_pdf_index_daily_usage','eino_generation_jobs']) {
   assert.match(cleanupSql, new RegExp(`DELETE FROM ${table}\\b`));
 }
 for (const protectedTable of ['students','materials','material_progress','audit_logs','auth_audit_events','public_chat_messages','eino_messages']) {

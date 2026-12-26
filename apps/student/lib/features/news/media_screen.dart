@@ -1,4 +1,6 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:showcaseview/showcaseview.dart';
+import '../../shared/widgets/eino_tour_targets.dart';
 import 'package:go_router/go_router.dart';
 import 'package:skeletonizer/skeletonizer.dart';
 import '../../shared/widgets/trinex_refresh.dart';
@@ -8,6 +10,7 @@ import '../../data/models/content_item.dart';
 import '../../data/repositories/content_repository.dart';
 import '../../core/di/app_dependencies.dart';
 import '../../shared/widgets/trinex_skeleton.dart';
+import '../../shared/widgets/lightweight_entry.dart';
 import 'media_card.dart';
 
 class MediaScreen extends StatefulWidget {
@@ -197,7 +200,11 @@ class _MediaScreenState extends State<MediaScreen> with SingleTickerProviderStat
             ),
           ),
           const SizedBox(height: 12),
-          Container(
+          Showcase(
+            key: einoMediaTabsKey,
+            title: 'أقسام الإعلام',
+            description: 'تنقّل بين الأخبار والإنجازات والفعاليات.',
+            child: Container(
             height: 46,
             padding: const EdgeInsets.all(4),
             decoration: BoxDecoration(
@@ -220,6 +227,7 @@ class _MediaScreenState extends State<MediaScreen> with SingleTickerProviderStat
                   Tab(icon: Icon(icons[i], size: 17), text: labels[i]),
               ],
             ),
+          ),
           ),
           const SizedBox(height: 12),
           if (items.isEmpty)
@@ -264,16 +272,32 @@ class _MediaScreenState extends State<MediaScreen> with SingleTickerProviderStat
             )
           else ...[
             if (loading) const LinearProgressIndicator(minHeight: 2),
-            for (final item in items)
-              Padding(
-                key: ValueKey('$_index-${item.id}'),
+            for (var itemIndex = 0; itemIndex < items.length; itemIndex++)
+              LightweightEntry(
+                key: ValueKey('media-entry-$_index-${items[itemIndex].id}'),
+                order: itemIndex,
+                child: Padding(
+                key: ValueKey('$_index-${items[itemIndex].id}'),
                 padding: const EdgeInsets.only(bottom: 11),
-                child: MediaCard(
-                  item: item,
+                child: itemIndex == 0
+                    ? Showcase(
+                        key: einoMediaItemsKey,
+                        title: 'المحتوى المنشور',
+                        description: 'افتح البطاقة لقراءة تفاصيلها.',
+                        child: MediaCard(
+                  item: items[itemIndex],
                   type: _type(),
                   label: labels[_index],
-                  onDetails: () => _openDetail(item),
+                  onDetails: () => _openDetail(items[itemIndex]),
                 ),
+                      )
+                    : MediaCard(
+                        item: items[itemIndex],
+                        type: _type(),
+                        label: labels[_index],
+                        onDetails: () => _openDetail(items[itemIndex]),
+                      ),
+              ),
               ),
             if (_loadingMoreTabs.contains(_index))
               const Padding(

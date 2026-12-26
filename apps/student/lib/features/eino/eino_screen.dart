@@ -29,17 +29,21 @@ class EinoScreen extends StatefulWidget {
     this.source = 'home',
     this.animatedEntrance = false,
     this.initialPrompt,
+    this.initialConversationId,
   });
   final String source;
   final bool animatedEntrance;
   final String? initialPrompt;
+  final String? initialConversationId;
 
   @override
   State<EinoScreen> createState() => _EinoScreenState();
 }
 
-class _EinoScreenState extends State<EinoScreen> {
+class _EinoScreenState extends State<EinoScreen> with WidgetsBindingObserver {
   final _controller = TextEditingController();
+  final _composerFocus = FocusNode();
+  EinoMessage? _replyTo;
   final _scroll = ScrollController();
   final _recorder = RecorderController();
   final _player = AudioPlayer();
@@ -49,6 +53,9 @@ class _EinoScreenState extends State<EinoScreen> {
   bool _sending = false;
   bool _streamHasContent = false;
   bool _stopRequested = false;
+  bool _backgroundJobActive = false;
+  String? _backgroundRequestKey;
+  String? _backgroundRequestId;
   StreamSubscription<EinoChatStreamEvent>? _chatStreamSubscription;
   Completer<void>? _chatStreamCompleter;
   bool _recording = false;
@@ -66,6 +73,15 @@ class _EinoScreenState extends State<EinoScreen> {
   String? _conversationId;
   final Set<String> _executedActionKeys = <String>{};
   String _historyQuery = '';
+  double _pullToNewChat = 0;
+  bool _pullTriggered = false;
+  bool _networkUnavailable = false;
+  bool _quotaExhausted = false;
+  String? _pendingNetworkPrompt;
+  Timer? _networkRecoveryTimer;
+  double? _scrollOffsetBeforeKeyboardResize;
+  bool _wasAtBottomBeforeKeyboardResize = true;
+  bool _handlingMetricsChange = false;
 
   EinoMessage? get _latestAssistantMessage {
     for (final message in _messages.reversed) {
@@ -126,8 +142,21 @@ class _EinoScreenState extends State<EinoScreen> {
   }
 
   @override
+  void didUpdateWidget(covariant EinoScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final nextConversation = widget.initialConversationId?.trim();
+    if (nextConversation != null && nextConversation.isNotEmpty &&
+        nextConversation != oldWidget.initialConversationId) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) unawaited(_openConversationById(nextConversation));
+      });
+    }
+  }
+
+  @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     EinoMotionSession.markChatOpened();
     if (widget.initialPrompt?.trim().isNotEmpty == true) {
       _controller.text = widget.initialPrompt!.trim();
@@ -147,6 +176,10 @@ class _EinoScreenState extends State<EinoScreen> {
     await _showEinoDataNoticeIfNeeded();
     if (!mounted) return;
     await Future.wait([_loadCapabilities(), _loadHistory()]);
+    final initialConversationId = widget.initialConversationId?.trim();
+    if (initialConversationId != null && initialConversationId.isNotEmpty) {
+      await _openConversationById(initialConversationId);
+    }
   }
 
   Future<void> _showEinoDataNoticeIfNeeded() async {
@@ -176,20 +209,32 @@ class _EinoScreenState extends State<EinoScreen> {
 
   @override
   void dispose() {
-    final activeSubscription = _chatStreamSubscription;
+    // A route pop must not cancel an in-flight answer. Keep the stream listener
+    // alive until its request future completes; UI callbacks already guard mounted.
     _chatStreamSubscription = null;
-    if (activeSubscription != null) unawaited(activeSubscription.cancel());
-    final activeCompleter = _chatStreamCompleter;
     _chatStreamCompleter = null;
-    if (activeCompleter != null && !activeCompleter.isCompleted) activeCompleter.complete();
+    WidgetsBinding.instance.removeObserver(this);
     EinoMotionSession.markChatClosed();
     _successMoodTimer?.cancel();
     _errorMoodTimer?.cancel();
+    _networkRecoveryTimer?.cancel();
     _controller.dispose();
+    _composerFocus.dispose();
     _scroll.dispose();
     _recorder.dispose();
     _player.dispose();
     super.dispose();
+  }
+
+  String get _currentScreenId {
+    switch (widget.source) {
+      case 'materials': return 'materials';
+      case 'subject': return 'subject';
+      case 'schedule': return 'schedule';
+      case 'student': return 'student';
+      case 'progress': case 'xp': case 'badges': return 'xp';
+      default: return 'home';
+    }
   }
 
   String _sourceLabel(AppLocalizations l10n) {
@@ -220,10 +265,18 @@ class _EinoScreenState extends State<EinoScreen> {
   }
 
   Future<void> _send() async {
-    if (!_ready || _sending || _uploading) return;
-    final prompt = _controller.text.trim();
-    if (prompt.isEmpty) return;
+    if (!_ready || _sending || _uploading || _quotaExhausted || _networkUnavailable) return;
+    final draft = _controller.text.trim();
+    if (draft.isEmpty) return;
+    final reply = _replyTo;
+    final quotedText = reply?.text.trim() ?? '';
+    final boundedQuote = quotedText.length > 1200 ? quotedText.substring(0, 1200) : quotedText;
+    final prompt = reply == null
+        ? draft
+        : 'رسالة مقتبس منها للرد (${reply.user ? 'المستخدم' : 'إينو'}):\n$boundedQuote\n\nرد المستخدم: $draft';
     _controller.clear();
+    _composerFocus.unfocus();
+    setState(() => _replyTo = null);
     if (_conversationId == null && await AppDependencies.instance.authStorage.isLoggedIn) {
       try {
         _conversationId = await _repository.createConversation(title: _conversationTitle(prompt));
@@ -234,11 +287,11 @@ class _EinoScreenState extends State<EinoScreen> {
     }
     _clearTransientMoods();
     setState(() {
-      _messages.add(EinoMessage(true, prompt));
+      _messages.add(EinoMessage(true, draft, replyToText: reply?.text, replyToUser: reply?.user));
       _sending = true;
     });
     _scrollToBottom();
-    await _requestAnswer(prompt);
+    await _requestAnswer(prompt, visiblePrompt: draft);
   }
 
   Future<void> _loadHistory() async {
@@ -249,6 +302,21 @@ class _EinoScreenState extends State<EinoScreen> {
     } catch (_) {}
   }
 
+  Future<void> _openConversationById(String id) async {
+    try {
+      final detail = await _repository.conversation(id);
+      if (!mounted) return;
+      setState(() {
+        _conversationId = id;
+        _replyTo = null;
+        _messages..clear()..addAll(detail.messages.map((m) => EinoMessage(m.user, m.content)));
+      });
+      _scrollToBottom();
+    } catch (_) {
+      if (mounted) AppFeedback.show(context, message: 'تعذر فتح محادثة إينو المطلوبة.', type: AppFeedbackType.error);
+    }
+  }
+
   Future<void> _openConversation(EinoConversation conversation) async {
     if (_sending || _uploading) return;
     try {
@@ -256,6 +324,7 @@ class _EinoScreenState extends State<EinoScreen> {
       if (!mounted) return;
       setState(() {
         _conversationId = conversation.id;
+        _replyTo = null;
         _messages..clear()..addAll(detail.messages.map((m) => EinoMessage(m.user, m.content)));
       });
       Navigator.of(context).pop();
@@ -304,27 +373,79 @@ class _EinoScreenState extends State<EinoScreen> {
     await _loadHistory();
   }
 
-  Future<void> _requestAnswer(String prompt) async {
+  Future<void> _requestAnswer(String prompt, {String? visiblePrompt}) async {
     var streamedText = '';
     _stopRequested = false;
     var lastStreamScroll = DateTime.fromMillisecondsSinceEpoch(0);
     int? streamedAssistantIndex;
+    Timer? streamPaintTimer;
+    var hasUnpaintedStreamText = false;
     EinoChatResponse? finalResponse;
+    var serverPersistedTurn = false;
+
+    void flushStreamText() {
+      streamPaintTimer?.cancel();
+      streamPaintTimer = null;
+      if (!hasUnpaintedStreamText || !mounted) return;
+      hasUnpaintedStreamText = false;
+      setState(() {
+        _streamHasContent = true;
+        if (streamedAssistantIndex == null) {
+          streamedAssistantIndex = _messages.length;
+          _messages.add(EinoMessage(false, streamedText));
+        } else {
+          _messages[streamedAssistantIndex!] = EinoMessage(false, streamedText);
+        }
+      });
+      final now = DateTime.now();
+      if (now.difference(lastStreamScroll) >= const Duration(milliseconds: 140)) {
+        lastStreamScroll = now;
+        _scrollToBottom();
+      }
+    }
     if (mounted) setState(() => _streamHasContent = false);
     try {
       final l10n = AppLocalizations.of(context);
       final history = _messages.length > 10 ? _messages.sublist(_messages.length - 10) : List<EinoMessage>.from(_messages);
-      var historyText = history.where((m) => !m.isError && m.text != prompt).map((m) => '${m.user ? 'المستخدم' : 'إينو'}: ${m.text}').join('\n');
+      var historyText = history.where((m) => !m.isError && m.text != (visiblePrompt ?? prompt)).map((m) => '${m.user ? 'المستخدم' : 'إينو'}: ${m.text}').join('\n');
       // Keep the app context safely below the Worker limit even when earlier
       // turns contain long code blocks or detailed explanations.
       if (historyText.length > 3600) historyText = historyText.substring(historyText.length - 3600);
       final contextPayload = [
+        'current_screen: $_currentScreenId',
         'صفحة المستخدم الحالية: ${_sourceLabel(l10n)}.',
         'وقت الجهاز المحلي: ${DateTime.now().toIso8601String()}.',
         if (historyText.isNotEmpty) 'سياق المحادثة السابق:\n$historyText',
       ].join('\n');
 
       try {
+        if (_loggedIn && _conversationId != null) {
+          // Authenticated turns run in the durable Worker queue. Closing the app
+          // no longer cancels provider generation or loses the final answer.
+          final backgroundStop = Completer<void>();
+          final requestKey = '${_conversationId!}:$prompt';
+          if (_backgroundRequestKey != requestKey || _backgroundRequestId == null) {
+            _backgroundRequestKey = requestKey;
+            _backgroundRequestId = '${DateTime.now().microsecondsSinceEpoch}-${DateTime.now().millisecondsSinceEpoch}';
+          }
+          _chatStreamCompleter = backgroundStop;
+          _backgroundJobActive = true;
+          finalResponse = await _repository.chatInBackground(
+            prompt: prompt,
+            context: contextPayload,
+            conversationId: _conversationId!,
+            clientRequestId: _backgroundRequestId!,
+            shouldStop: () => _stopRequested,
+          );
+          _chatStreamCompleter = null;
+          _backgroundJobActive = false;
+          if (_stopRequested || backgroundStop.isCompleted) return;
+          if (finalResponse == null) throw const ApiException('لم تكتمل إجابة إينو.', retryable: true);
+          _backgroundRequestKey = null;
+          _backgroundRequestId = null;
+          serverPersistedTurn = true;
+        } else {
+        try {
         final streamCompleted = Completer<void>();
         _chatStreamCompleter = streamCompleted;
         _chatStreamSubscription = _repository.chatStream(
@@ -334,23 +455,13 @@ class _EinoScreenState extends State<EinoScreen> {
         ).listen((event) {
           if (event.type == 'delta' && event.text.isNotEmpty) {
             streamedText += event.text;
-            if (mounted) {
-              setState(() {
-                _streamHasContent = true;
-                if (streamedAssistantIndex == null) {
-                  streamedAssistantIndex = _messages.length;
-                  _messages.add(EinoMessage(false, streamedText));
-                } else {
-                  _messages[streamedAssistantIndex!] = EinoMessage(false, streamedText);
-                }
-              });
-              final now = DateTime.now();
-              if (now.difference(lastStreamScroll) >= const Duration(milliseconds: 140)) {
-                lastStreamScroll = now;
-                _scrollToBottom();
-              }
-            }
+            hasUnpaintedStreamText = true;
+            // Coalesce rapid SSE chunks into ~25fps UI updates. This keeps
+            // streaming visibly fluid without rebuilding rich-text widgets
+            // for every tiny token emitted by the provider.
+            streamPaintTimer ??= Timer(const Duration(milliseconds: 40), flushStreamText);
           } else if (event.type == 'done') {
+            flushStreamText();
             finalResponse = event.response;
           }
         }, onError: (Object error, StackTrace stackTrace) {
@@ -359,6 +470,7 @@ class _EinoScreenState extends State<EinoScreen> {
           if (!streamCompleted.isCompleted) streamCompleted.complete();
         }, cancelOnError: true);
         await streamCompleted.future;
+        flushStreamText();
         _chatStreamSubscription = null;
         _chatStreamCompleter = null;
         // Stopped by the student: keep the partial answer and end the turn.
@@ -367,6 +479,7 @@ class _EinoScreenState extends State<EinoScreen> {
           throw const ApiException('لم تكتمل إجابة Eino.', retryable: true);
         }
       } catch (streamError) {
+        flushStreamText();
         // Older deployed Workers do not yet expose the SSE route. Keep the
         // established JSON endpoint as a compatibility path only for 404;
         // never issue a second generation after a partial streamed answer.
@@ -378,9 +491,17 @@ class _EinoScreenState extends State<EinoScreen> {
           conversationId: _conversationId,
         );
       }
+      }
 
       final response = finalResponse;
-      if (!mounted || response == null) return;
+      if (response == null) return;
+      // Persist even if the student left the Eino route while generation was running.
+      if (!serverPersistedTurn) {
+        await _persistTextTurn(prompt, response.message);
+      } else {
+        await _loadHistory();
+      }
+      if (!mounted) return;
       final assistantMessage = _assistantMessageFromResponse(response);
       setState(() {
         if (streamedAssistantIndex == null) {
@@ -390,30 +511,52 @@ class _EinoScreenState extends State<EinoScreen> {
         }
         _streamHasContent = false;
       });
-      await _persistTextTurn(prompt, response.message);
+      EinoSuggestedAction? guidedNavigation;
+      for (final action in response.actions) {
+        if ((action.type == 'navigate' && action.guide) || action.type == 'show_feature_guide') {
+          guidedNavigation = action;
+          break;
+        }
+      }
+      if (guidedNavigation != null) {
+        final action = guidedNavigation;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted && action != null) _executeSuggestedAction(action);
+        });
+      }
     } catch (onlineError) {
       if (mounted) {
-        // Remove an incomplete streamed bubble; the retry should use the
-        // previous complete conversation context, not a truncated assistant turn.
         if (streamedAssistantIndex != null && streamedAssistantIndex! < _messages.length) {
           _messages.removeAt(streamedAssistantIndex!);
         }
+        final apiError = onlineError is ApiException ? onlineError : null;
+        final code = apiError?.code ?? '';
+        if (code == 'EINO_JOB_INTERRUPTED' || code == 'EINO_PROVIDER_ERROR' || code == 'EINO_TIMEOUT' || code == 'EINO_JOB_ALREADY_RUNNING') {
+          _backgroundRequestKey = null;
+          _backgroundRequestId = null;
+        }
+        final quotaError = code == 'EINO_DAILY_LIMITED' || code == 'EINO_GLOBAL_LIMITED' || code == 'EINO_RATE_LIMITED';
+        final networkError = apiError?.isOffline == true;
         setState(() {
           _streamHasContent = false;
-          _messages.add(EinoMessage(
-            false,
-            ErrorMessage.from(context, onlineError, fallbackKey: 'einoGenericError'),
-            isError: true,
-            retryPrompt: prompt,
-          ));
+          _quotaExhausted = quotaError;
+          _networkUnavailable = networkError;
+          if (networkError) _pendingNetworkPrompt = prompt;
+          if (!networkError && !quotaError) {
+            _messages.add(EinoMessage(false, ErrorMessage.from(context, onlineError, fallbackKey: 'einoGenericError'), isError: true, retryPrompt: prompt));
+          }
         });
+        if (networkError) _watchForNetworkRecovery();
         _showErrorMoodBriefly();
       }
     } finally {
+      streamPaintTimer?.cancel();
       if (mounted) {
         final latestAssistant = _latestAssistantMessage;
         setState(() {
           _sending = false;
+          _backgroundJobActive = false;
+          _chatStreamCompleter = null;
           _streamHasContent = false;
         });
         if (latestAssistant != null && !latestAssistant.isError) {
@@ -424,9 +567,33 @@ class _EinoScreenState extends State<EinoScreen> {
     }
   }
 
+  void _watchForNetworkRecovery() {
+    _networkRecoveryTimer?.cancel();
+    _networkRecoveryTimer = Timer.periodic(const Duration(seconds: 4), (timer) async {
+      if (!mounted || !_networkUnavailable) { timer.cancel(); return; }
+      try {
+        final socket = await Socket.connect('1.1.1.1', 53, timeout: const Duration(seconds: 2));
+        socket.destroy();
+        timer.cancel();
+        final prompt = _pendingNetworkPrompt;
+        if (!mounted || prompt == null || prompt.isEmpty) return;
+        setState(() { _networkUnavailable = false; _pendingNetworkPrompt = null; _sending = true; });
+        await _requestAnswer(prompt);
+      } catch (_) {
+        // Keep probing without disturbing the draft or the visible conversation.
+      }
+    });
+  }
+
   void _stopStreaming() {
     final completer = _chatStreamCompleter;
     if (completer == null || completer.isCompleted) return;
+    if (_backgroundJobActive) {
+      _stopRequested = true;
+      completer.complete();
+      AppFeedback.show(context, message: 'أوقفت الانتظار فقط؛ ستواصل إينو العمل في الخلفية وستصلك إشعار عند اكتمالها.', type: AppFeedbackType.info);
+      return;
+    }
     _stopRequested = true;
     final subscription = _chatStreamSubscription;
     if (subscription != null) unawaited(subscription.cancel());
@@ -718,6 +885,7 @@ class _EinoScreenState extends State<EinoScreen> {
       context: context,
       showDragHandle: true,
       builder: (sheetContext) => SafeArea(child: Column(mainAxisSize: MainAxisSize.min, children: [
+        if (!message.isError && message.text.trim().isNotEmpty) ListTile(leading: const Icon(Icons.reply_rounded), title: Text(l10n.t('einoReply')), onTap: () => Navigator.pop(sheetContext, 'reply')),
         ListTile(leading: const Icon(Icons.content_copy_rounded), title: Text(l10n.t('copy')), onTap: () => Navigator.pop(sheetContext, 'copy')),
         if (!message.user && !message.isError && message.text.trim().isNotEmpty) ListTile(leading: const Icon(Icons.volume_up_outlined), title: Text(l10n.t('einoListen')), onTap: () => Navigator.pop(sheetContext, 'listen')),
         const SizedBox(height: 8),
@@ -726,6 +894,10 @@ class _EinoScreenState extends State<EinoScreen> {
     if (!mounted || action == null) return;
     if (action == 'copy') await _copyMessage(message);
     if (action == 'listen') await _speak(message);
+    if (action == 'reply') {
+      setState(() => _replyTo = message);
+      _composerFocus.requestFocus();
+    }
   }
 
   Future<void> _copyMessage(EinoMessage message) async {
@@ -802,6 +974,7 @@ class _EinoScreenState extends State<EinoScreen> {
     setState(() {
       _messages.clear();
       _conversationId = null;
+      _replyTo = null;
     });
     if (closeDrawer && mounted) Navigator.of(context).pop();
   }
@@ -1280,6 +1453,24 @@ class _EinoScreenState extends State<EinoScreen> {
   }
 
   @override
+  void didChangeMetrics() {
+    if (!mounted || _handlingMetricsChange || !_scroll.hasClients) return;
+    _handlingMetricsChange = true;
+    final position = _scroll.position;
+    _wasAtBottomBeforeKeyboardResize = position.maxScrollExtent - position.pixels < 72;
+    _scrollOffsetBeforeKeyboardResize = position.pixels;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_scroll.hasClients) { _handlingMetricsChange = false; return; }
+      final next = _scroll.position;
+      final target = _wasAtBottomBeforeKeyboardResize
+          ? next.maxScrollExtent
+          : (_scrollOffsetBeforeKeyboardResize ?? next.pixels).clamp(0.0, next.maxScrollExtent);
+      _scroll.jumpTo(target);
+      _handlingMetricsChange = false;
+    });
+  }
+
+  @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final cs = Theme.of(context).colorScheme;
@@ -1290,15 +1481,23 @@ class _EinoScreenState extends State<EinoScreen> {
         leading: Builder(builder: (context) => IconButton(icon: const Icon(Icons.menu_rounded), tooltip: l10n.t('einoHistory'), onPressed: () => Scaffold.of(context).openDrawer())),
         titleSpacing: 4,
         title: Row(children: [EinoFace(size: 32, mood: _mood), const SizedBox(width: 8), Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text(l10n.t('einoTitle'), style: const TextStyle(fontWeight: FontWeight.w800)), Text(_capabilities?.online == true ? l10n.t('einoOnlineReady') : l10n.t('einoOfflineMode'), style: TextStyle(fontSize: 10.1, color: _capabilities?.online == true ? cs.primary : cs.onSurfaceVariant, fontWeight: FontWeight.w700))])]),
-        actions: [IconButton(tooltip: 'مركز التعلم', onPressed: _openLearningHub, icon: const Icon(Icons.school_outlined)), IconButton(tooltip: l10n.t('newChat'), onPressed: _messages.isEmpty || _sending || _uploading ? null : _newChat, icon: const Icon(Icons.edit_square)), const SizedBox(width: 4)],
+        actions: const [SizedBox(width: 8)],
       ),
       body: Column(children: [
-        Expanded(child: _messages.isEmpty ? _welcome(cs, l10n) : ListView.builder(controller: _scroll, padding: const EdgeInsetsDirectional.fromSTEB(12.88, 11.04, 12.88, 22.08), itemCount: _messages.length + ((_uploading || (_sending && !_streamHasContent)) ? 1 : 0), itemBuilder: (_, i) {
+        Expanded(child: _messages.isEmpty ? _welcome(cs, l10n) : NotificationListener<ScrollNotification>(onNotification: (notification) {
+          if (notification is ScrollStartNotification) { _pullToNewChat = 0; _pullTriggered = false; }
+          if (notification is OverscrollNotification && notification.metrics.axis == Axis.vertical && notification.metrics.pixels >= notification.metrics.maxScrollExtent && notification.overscroll > 0 && !_sending && !_uploading && !_pullTriggered) {
+            _pullToNewChat += notification.overscroll;
+            if (_pullToNewChat >= 76) { _pullTriggered = true; HapticFeedback.mediumImpact(); _newChat(); }
+          }
+          if (notification is ScrollEndNotification) { _pullToNewChat = 0; _pullTriggered = false; }
+          return false;
+        }, child: ListView.builder(controller: _scroll, physics: const BouncingScrollPhysics(parent: AlwaysScrollableScrollPhysics()), padding: const EdgeInsetsDirectional.fromSTEB(12.88, 11.04, 12.88, 22.08), itemCount: _messages.length + ((_uploading || (_sending && !_streamHasContent)) ? 1 : 0), itemBuilder: (_, i) {
           if (i == _messages.length) return _typingBubble(cs, uploading: _uploading);
           final message = _messages[i];
           // Keep message identity stable while streamed text is replaced with each delta.
           return EinoAnimatedEntry(key: ValueKey('eino-message-$i'), child: _bubble(context, message));
-        })),
+        }))),
         SafeArea(top: false, child: Padding(padding: const EdgeInsetsDirectional.fromSTEB(9.2, 3.68, 9.2, 9.2), child: _composer(cs, l10n))),
       ]),
     );
@@ -1368,109 +1567,81 @@ class _EinoScreenState extends State<EinoScreen> {
 
   Widget _drawer(ColorScheme cs, AppLocalizations l10n) {
     return Drawer(
+      width: 264,
       child: SafeArea(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
+        child: Stack(
           children: [
-            Padding(
-              padding: const EdgeInsetsDirectional.fromSTEB(16.56, 16.56, 16.56, 11.04),
-              child: Row(
-                children: [
-                  const EinoFace(size: 48, mood: EinoMood.happy),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Text(
-                      l10n.t('einoHistory'),
-                      style: const TextStyle(
-                        fontSize: 18.4,
-                        fontWeight: FontWeight.w800,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 11.04),
-              child: FilledButton.icon(
-                onPressed: () => _newChat(closeDrawer: true),
-                icon: const Icon(Icons.add_rounded),
-                label: Text(l10n.t('newChat')),
-              ),
-            ),
-            if (_loggedIn) Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 11.04),
-              child: OutlinedButton.icon(onPressed: _manageMemories, icon: const Icon(Icons.psychology_alt_outlined), label: const Text('إدارة الذاكرة')),
-            ),
-            if (_loggedIn) Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 11.04),
-              child: OutlinedButton.icon(onPressed: _openLearningHub, icon: const Icon(Icons.school_outlined), label: const Text('مركز التعلم والاختبارات')),
-            ),
-            Padding(padding: const EdgeInsets.fromLTRB(12, 8, 12, 4), child: TextField(
-              decoration: const InputDecoration(prefixIcon: Icon(Icons.search), hintText: 'ابحث في المحادثات', isDense: true),
-              onChanged: (value) => setState(() => _historyQuery = value.trim().toLowerCase()),
-            )),
-            const SizedBox(height: 4),
-            const Divider(height: 1),
-            const SizedBox(height: 6),
-            if (_history.isEmpty)
-              Expanded(
-                child: Center(
-                  child: Text(
-                    l10n.t('einoNoHistory'),
-                    style: TextStyle(color: cs.onSurfaceVariant),
-                  ),
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Padding(
+                  padding: const EdgeInsetsDirectional.fromSTEB(14, 15, 14, 12),
+                  child: Row(children: [
+                    const EinoFace(size: 42, mood: EinoMood.happy),
+                    const SizedBox(width: 10),
+                    Expanded(child: Text(l10n.t('einoHistory'), style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800))),
+                  ]),
                 ),
-              )
-            else
-              Expanded(
-                child: Builder(builder: (context) {
-                  final visibleHistory = _history.where((chat) => chat.title.toLowerCase().contains(_historyQuery)).toList(growable: false);
-                  return ListView.separated(
-                  padding: const EdgeInsets.symmetric(horizontal: 7.36),
-                  itemCount: visibleHistory.length,
-                  separatorBuilder: (context, index) => const SizedBox(height: 2),
-                  itemBuilder: (_, i) => ListTile(
-                    leading: const Icon(Icons.chat_bubble_outline_rounded, size: 20),
-                    title: Text(
-                      visibleHistory[i].title,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    onTap: () => _openConversation(visibleHistory[i]),
-                    trailing: IconButton(
-                      tooltip: l10n.t('delete'),
-                      icon: const Icon(Icons.delete_outline_rounded),
-                      onPressed: () async {
-                        final chat = visibleHistory[i];
-                        final confirmed = await showDialog<bool>(
-                          context: context,
-                          builder: (dialogContext) => AlertDialog(
-                            title: Text(l10n.t('einoDeleteChatTitle')),
-                            content: Text(chat.title),
-                            actions: [
-                              TextButton(onPressed: () => Navigator.of(dialogContext).pop(false), child: Text(l10n.t('cancel'))),
-                              FilledButton(onPressed: () => Navigator.of(dialogContext).pop(true), child: Text(l10n.t('delete'))),
-                            ],
-                          ),
-                        );
-                        if (confirmed != true || !mounted) return;
-                        try {
-                          await _repository.deleteConversation(chat.id);
-                          if (!mounted) return;
-                          setState(() {
-                            if (_conversationId == chat.id) { _conversationId = null; _messages.clear(); }
-                            _history.removeWhere((item) => item.id == chat.id);
-                          });
-                        } catch (e) {
-                          if (mounted) AppFeedback.show(context, message: ErrorMessage.from(context, e, fallbackKey: 'einoGenericError'), type: AppFeedbackType.error);
-                        }
-                      },
-                    ),
-                  ),
-                );
-                }),
+                const Divider(height: 1),
+                Expanded(
+                  child: _history.isEmpty
+                      ? Center(child: Text(l10n.t('einoNoHistory'), style: TextStyle(color: cs.onSurfaceVariant)))
+                      : ListView.separated(
+                          padding: const EdgeInsets.fromLTRB(7, 8, 7, 76),
+                          itemCount: _history.length,
+                          separatorBuilder: (_, _) => const SizedBox(height: 2),
+                          itemBuilder: (_, i) {
+                            final chat = _history[i];
+                            return ListTile(
+                              dense: true,
+                              contentPadding: const EdgeInsets.symmetric(horizontal: 9),
+                              leading: const Icon(Icons.chat_bubble_outline_rounded, size: 19),
+                              title: Text(chat.title, maxLines: 2, overflow: TextOverflow.ellipsis),
+                              onTap: () => _openConversation(chat),
+                              trailing: IconButton(
+                                tooltip: l10n.t('delete'),
+                                icon: const Icon(Icons.delete_outline_rounded, size: 19),
+                                onPressed: () async {
+                                  final confirmed = await showDialog<bool>(
+                                    context: context,
+                                    builder: (dialogContext) => AlertDialog(
+                                      title: Text(l10n.t('einoDeleteChatTitle')),
+                                      content: Text(chat.title),
+                                      actions: [
+                                        TextButton(onPressed: () => Navigator.of(dialogContext).pop(false), child: Text(l10n.t('cancel'))),
+                                        FilledButton(onPressed: () => Navigator.of(dialogContext).pop(true), child: Text(l10n.t('delete'))),
+                                      ],
+                                    ),
+                                  );
+                                  if (confirmed != true || !mounted) return;
+                                  try {
+                                    await _repository.deleteConversation(chat.id);
+                                    if (!mounted) return;
+                                    setState(() {
+                                      if (_conversationId == chat.id) { _conversationId = null; _messages.clear(); _replyTo = null; }
+                                      _history.removeWhere((item) => item.id == chat.id);
+                                    });
+                                  } catch (e) {
+                                    if (mounted) AppFeedback.show(context, message: ErrorMessage.from(context, e, fallbackKey: 'einoGenericError'), type: AppFeedbackType.error);
+                                  }
+                                },
+                              ),
+                            );
+                          },
+                        ),
+                ),
+              ],
+            ),
+            PositionedDirectional(
+              start: 14,
+              bottom: 12,
+              child: FloatingActionButton.small(
+                heroTag: 'eino-drawer-new-chat',
+                tooltip: l10n.t('newChat'),
+                onPressed: () => _newChat(closeDrawer: true),
+                child: const Icon(Icons.add_rounded),
               ),
+            ),
           ],
         ),
       ),
@@ -1543,7 +1714,7 @@ class _EinoScreenState extends State<EinoScreen> {
                   Expanded(
                     child: Text(
                       m.text,
-                      style: TextStyle(color: cs.onErrorContainer, height: 1.45),
+                      style: TextStyle(color: cs.onErrorContainer, height: 1.5, fontSize: 16),
                     ),
                   ),
                 ],
@@ -1564,7 +1735,7 @@ class _EinoScreenState extends State<EinoScreen> {
     }
 
     return GestureDetector(
-      onLongPress: m.user ? () => _showMessageMenu(m) : null,
+      onLongPress: () => _showMessageMenu(m),
       child: Align(
       alignment: m.user
           ? AlignmentDirectional.centerEnd
@@ -1587,9 +1758,22 @@ class _EinoScreenState extends State<EinoScreen> {
               )
             : const BoxDecoration(),
         child: m.user
-            ? Text(
-                m.text,
-                style: TextStyle(color: cs.onPrimary, height: 1.5),
+            ? Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (m.replyToText != null) Container(
+                    width: double.infinity,
+                    margin: const EdgeInsets.only(bottom: 7),
+                    padding: const EdgeInsetsDirectional.fromSTEB(9, 6, 8, 6),
+                    decoration: BoxDecoration(color: cs.onPrimary.withValues(alpha: .13), borderRadius: BorderRadius.circular(9), border: BorderDirectional(start: BorderSide(color: cs.onPrimary.withValues(alpha: .7), width: 2))),
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Text(m.replyToUser == true ? AppLocalizations.of(context).t('einoYourPreviousMessage') : AppLocalizations.of(context).t('einoAssistantMessage'), style: TextStyle(color: cs.onPrimary.withValues(alpha: .85), fontSize: 11, fontWeight: FontWeight.w700)),
+                      Text(einoPlainText(m.replyToText!), maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(color: cs.onPrimary.withValues(alpha: .9), fontSize: 12)),
+                    ]),
+                  ),
+                  Text(m.text, style: TextStyle(color: cs.onPrimary, height: 1.55, fontSize: 16)),
+                ],
               )
             : Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -1612,7 +1796,7 @@ class _EinoScreenState extends State<EinoScreen> {
                             ],
                             EinoMathText(
                               m.text,
-                              style: TextStyle(color: cs.onSurface, height: 1.55),
+                              style: TextStyle(color: cs.onSurface, height: 1.6, fontSize: 16),
                             ),
                           ],
                         ),
@@ -1700,8 +1884,9 @@ class _EinoScreenState extends State<EinoScreen> {
     };
     final route = routes[action.target];
     if (route == null) return null;
-    if (action.target == 'account-settings' && action.guide) {
-      return '$route?tour=password';
+    if (action.guide) {
+      final tourId = action.target == 'account-settings' ? 'password' : action.target;
+      return '$route?tour=${Uri.encodeQueryComponent(tourId ?? '')}';
     }
     return route;
   }
@@ -1714,7 +1899,9 @@ class _EinoScreenState extends State<EinoScreen> {
         ? (action.target == 'account-settings' && action.guide
             ? 'فتح إعدادات الحساب وشرح تغيير كلمة المرور'
             : '${l10n.t('einoActionOpen')}: ${_actionTargetLabel(l10n, action.target ?? '')}')
-        : l10n.t('einoActionReadNotifications');
+        : action.type == 'show_feature_guide'
+            ? (action.label.isNotEmpty ? action.label : 'عرض دليل الميزة')
+            : l10n.t('einoActionReadNotifications');
     return OutlinedButton.icon(
       onPressed: executed || _sending || _uploading ? null : () => _executeSuggestedAction(action),
       icon: Icon(executed ? Icons.check_circle_rounded : Icons.play_arrow_rounded, size: 17),
@@ -1731,9 +1918,21 @@ class _EinoScreenState extends State<EinoScreen> {
   Future<void> _executeSuggestedAction(EinoSuggestedAction action) async {
     if (!action.isValid || !mounted) return;
     final l10n = AppLocalizations.of(context);
+    if (action.type == 'show_feature_guide') {
+      final featureRoutes = <String, String>{'password':'/account-settings','schedule':'/schedule','downloads':'/downloads','materials':'/materials','home':'/home','media':'/media','student':'/student','notifications':'/notifications','tools':'/tools','market':'/market','xp':'/xp','more':'/more','settings':'/settings'};
+      final route = featureRoutes[action.featureId];
+      if (route == null) return;
+      final tourId = action.featureId == 'password' ? 'password' : action.featureId!;
+      context.go('$route?tour=${Uri.encodeQueryComponent(tourId)}');
+      return;
+    }
     final isNavigation = action.type == 'navigate';
     final route = _routeForSuggestedAction(action);
     if (isNavigation && route == null) return;
+    if (isNavigation && action.guide) {
+      context.go(route!);
+      return;
+    }
     final description = isNavigation
         ? '${l10n.t('einoActionOpen')}: ${_actionTargetLabel(l10n, action.target ?? '')}'
         : '${l10n.t('einoActionReadNotifications')}\n${l10n.t('einoActionCount', {'count': action.ids.length.toString()})}';
@@ -1769,6 +1968,7 @@ class _EinoScreenState extends State<EinoScreen> {
     }
   }
 
+
   Widget _typingBubble(ColorScheme cs, {required bool uploading}) {
     return Align(
       alignment: AlignmentDirectional.centerStart,
@@ -1798,12 +1998,50 @@ class _EinoScreenState extends State<EinoScreen> {
     );
   }
 
+  Widget _replyPreview(ColorScheme cs, EinoMessage message) {
+    final l10n = AppLocalizations.of(context);
+    final quote = einoPlainText(message.text).replaceAll(RegExp(r'\s+'), ' ').trim();
+    final preview = quote.length > 150 ? '${quote.substring(0, 147)}…' : quote;
+    return Container(
+      width: double.infinity,
+      margin: const EdgeInsets.only(bottom: 8),
+      padding: const EdgeInsetsDirectional.fromSTEB(12, 8, 6, 8),
+      decoration: BoxDecoration(
+        color: cs.surfaceContainerHighest,
+        borderRadius: BorderRadius.circular(14),
+        border: BorderDirectional(start: BorderSide(color: cs.primary, width: 3)),
+      ),
+      child: Row(children: [
+        Icon(Icons.reply_rounded, color: cs.primary, size: 19),
+        const SizedBox(width: 8),
+        Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+          Text(message.user ? l10n.t('einoReplyToYou') : l10n.t('einoReplyToAssistant'), style: TextStyle(color: cs.primary, fontWeight: FontWeight.w700, fontSize: 12)),
+          const SizedBox(height: 2),
+          Text(preview, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(color: cs.onSurfaceVariant, fontSize: 12.5)),
+        ])),
+        IconButton(tooltip: l10n.t('einoCancelReply'), visualDensity: VisualDensity.compact, onPressed: () => setState(() => _replyTo = null), icon: const Icon(Icons.close_rounded, size: 19)),
+      ]),
+    );
+  }
+
   Widget _composer(ColorScheme cs, AppLocalizations l10n) {
     final hasText = _controller.text.trim().isNotEmpty;
     final busy = _sending || _uploading;
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
+        if (_networkUnavailable)
+          Container(width: double.infinity, margin: const EdgeInsets.only(bottom: 8), padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 10),
+            decoration: BoxDecoration(color: const Color(0xFF8A4B16).withValues(alpha: .18), borderRadius: BorderRadius.circular(14), border: Border.all(color: const Color(0xFFE69A45).withValues(alpha: .55))),
+            child: const Row(children: [Icon(Icons.wifi_off_rounded, color: Color(0xFFE69A45), size: 19), SizedBox(width: 9), Expanded(child: Text('لا يوجد اتصال بالإنترنت. ستعيد Eino إرسال طلبك تلقائياً عند عودة الاتصال.', style: TextStyle(color: Color(0xFFE6B77F), fontSize: 13)) )]),
+          ),
+        if (_quotaExhausted)
+          Container(width: double.infinity, margin: const EdgeInsets.only(bottom: 8), padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 10),
+            decoration: BoxDecoration(color: cs.errorContainer.withValues(alpha: .72), borderRadius: BorderRadius.circular(14)),
+            child: Row(children: [Icon(Icons.hourglass_empty_rounded, color: cs.onErrorContainer, size: 19), const SizedBox(width: 9), Expanded(child: Text('انتهت حصة الاستخدام المتاحة حالياً. سيتاح الإرسال مجدداً عند تجدد الحصة.', style: TextStyle(color: cs.onErrorContainer, fontSize: 13)))]),
+          ),
+        if (_replyTo != null)
+          _replyPreview(cs, _replyTo!),
         if (_readerActive)
           Container(
             margin: const EdgeInsets.only(bottom: 8),
@@ -1834,11 +2072,12 @@ class _EinoScreenState extends State<EinoScreen> {
               Expanded(
                 child: TextField(
                   controller: _controller,
+                  focusNode: _composerFocus,
                   minLines: 1,
                   maxLines: 6,
                   textCapitalization: TextCapitalization.sentences,
                   onChanged: (_) => setState(() {}),
-                  onSubmitted: (_) { if (!busy && hasText) _send(); },
+                  onSubmitted: (_) { if (!busy && !_quotaExhausted && !_networkUnavailable && hasText) _send(); },
                   decoration: InputDecoration(
                     hintText: l10n.t('einoHint'),
                     border: InputBorder.none, enabledBorder: InputBorder.none, focusedBorder: InputBorder.none, filled: false,
@@ -1860,7 +2099,7 @@ class _EinoScreenState extends State<EinoScreen> {
                     tooltip: _sending ? l10n.t('einoStop') : l10n.t('send'),
                     onPressed: _sending
                         ? _stopStreaming
-                        : (busy || !hasText ? null : _send),
+                        : (busy || _quotaExhausted || _networkUnavailable || !hasText ? null : _send),
                     style: IconButton.styleFrom(shape: const CircleBorder(), padding: const EdgeInsets.all(12)),
                     icon: _sending
                         ? const Icon(Icons.stop_rounded, size: 23)

@@ -92,6 +92,18 @@ try {
   const fallbackParts = []; for await (const part of fallbackResult.chunks) fallbackParts.push(part);
   assert.deepEqual(fallbackParts, ['Fallback model works']);
 
+  // A user-cancelled request must not start a provider attempt or fall back
+  // to another provider, which would waste quota after the client has left.
+  resetProviderCircuitState();
+  const cancelledController = new AbortController();
+  cancelledController.abort();
+  let cancelledProviderCalls = 0;
+  await assert.rejects(() => routeTextStream({ AI: { async run() { cancelledProviderCalls += 1; throw new Error('must not run'); } } }, {
+    signal: cancelledController.signal,
+    messages: [{ role: 'user', content: 'cancelled stream' }],
+  }), (error) => error?.name === 'AbortError');
+  assert.equal(cancelledProviderCalls, 0, 'pre-cancelled request must not contact providers');
+
   // The handler leaves model selection unset and explicitly marks student chat private.
   const einoSource = readFileSync(new URL('../services/api/src/eino.js', import.meta.url), 'utf8');
   assert.match(einoSource, /routeTextStream\(ctx\.env,\s*\{\s*model:\s*requestedModel\s*\|\|\s*undefined,\s*dataClassification:\s*'private'/s);
@@ -105,5 +117,5 @@ try {
   const plainFilter = createEinoVisibleTextFilter((value) => plainVisible.push(value));
   plainFilter.push('Plain response'); plainFilter.finish();
   assert.equal(plainVisible.join(''), 'Plain response');
-  console.log('Eino streaming provider contract passed: Cloudflare fallback, OpenRouter privacy, private chat classification, action filtering.');
+  console.log('Eino streaming provider contract passed: Cloudflare fallback, cancellation-aware routing, OpenRouter privacy, private chat classification, action filtering.');
 } finally { globalThis.fetch = originalFetch; resetProviderCircuitState(); }

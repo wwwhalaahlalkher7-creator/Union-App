@@ -35,6 +35,8 @@ dependencies:
   sensors_plus: ^6.1.2
   skeletonizer: ^3.0.0
   showcaseview: ^5.1.0
+  background_downloader: ^9.8.1
+  crypto: ^3.0.7
 
 # Keep the Android plugin on the stable pre-JNI implementation.
 # shared_preferences_android 2.5.0 changed its native bridge to Pigeon JNI;

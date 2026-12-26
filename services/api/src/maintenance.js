@@ -72,6 +72,13 @@ const CLEANUP_STATEMENTS = [
        WHERE usage_date < date('now','-90 days') LIMIT ?
     )`,
   },
+  {
+    name: 'eino_background_jobs',
+    sql: `DELETE FROM eino_generation_jobs WHERE rowid IN (
+      SELECT rowid FROM eino_generation_jobs
+       WHERE created_at < datetime('now','-30 days') LIMIT ?
+    )`,
+  },
 ];
 
 export async function cleanupOperationalData(env) {

@@ -1,17 +1,21 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:showcaseview/showcaseview.dart';
 
 import '../../shared/widgets/trinex_refresh.dart';
 import '../../core/di/app_dependencies.dart';
 import '../../core/localization/app_localizations.dart';
 import '../../data/repositories/downloaded_materials_store.dart';
 import '../../data/repositories/material_download_runtime.dart';
+import '../../data/repositories/material_background_download_service.dart';
 import '../../shared/widgets/app_card.dart';
 import '../../shared/widgets/list_skeleton.dart';
 import '../../shared/widgets/app_feedback.dart';
+import '../../shared/widgets/eino_tour_targets.dart';
 import 'materials_screen.dart';
 
 class DownloadsScreen extends StatefulWidget {
-  const DownloadsScreen({super.key});
+  const DownloadsScreen({super.key, this.focusMaterialId});
+  final String? focusMaterialId;
 
   @override
   State<DownloadsScreen> createState() => _DownloadsScreenState();
@@ -24,6 +28,14 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
   bool _loading = true;
   String _runtimeTaskSignature = '';
   bool _reloadScheduled = false;
+  final Map<String, GlobalKey> _focusKeys = <String, GlobalKey>{};
+  final Map<String, GlobalKey> _savedTourKeys = <String, GlobalKey>{};
+
+  GlobalKey _tourKeyForSavedItem(String materialId) {
+    if (_items.isNotEmpty && _items.first.materialId == materialId) return einoDownloadsListKey;
+    return _savedTourKeys.putIfAbsent(materialId, () => GlobalKey(debugLabel: 'eino-saved-download-$materialId'));
+  }
+  String? _focusedMaterialId;
 
   @override
   void initState() {
@@ -52,6 +64,8 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
     if (mounted) setState(() => _loading = true);
     final profile = await AppDependencies.instance.authStorage.profile;
     final ownerKey = (profile?['studentId'] ?? profile?['studentNumber'] ?? 'guest').toString();
+    await MaterialBackgroundDownloadService.instance.reconcileCompletedForOwner(ownerKey);
+    await MaterialBackgroundDownloadService.instance.syncActiveTasksForOwner(ownerKey);
     final items = await _store.list(ownerKey: ownerKey);
     if (!mounted) return;
     setState(() {
@@ -59,6 +73,16 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
       _items = items;
       _loading = false;
     });
+    final focusId = widget.focusMaterialId;
+    if (focusId != null && focusId.isNotEmpty && _focusedMaterialId != focusId) {
+      _focusedMaterialId = focusId;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        final targetContext = _focusKeys[focusId]?.currentContext;
+        if (targetContext != null) {
+          Scrollable.ensureVisible(targetContext, duration: const Duration(milliseconds: 900), curve: Curves.easeInOut, alignment: .18);
+      }
+      });
+    }
   }
 
   String _formatDate(String value, AppLocalizations l10n) {
@@ -107,6 +131,14 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
   }
 
   Future<void> _toggleActiveDownload(String materialId) async {
+    final pausedBefore = MaterialDownloadRuntime.instance.isPaused(materialId);
+    final changed = await MaterialBackgroundDownloadService.instance.setPaused(
+      ownerKey: _ownerKey, materialId: materialId, paused: !pausedBefore,
+    );
+    if (!changed) {
+      if (mounted) AppFeedback.show(context, message: 'تعذر تغيير حالة التنزيل حاليًا.', type: AppFeedbackType.warning);
+      return;
+    }
     await MaterialDownloadRuntime.instance.togglePause(materialId);
     if (!mounted) return;
     final paused = MaterialDownloadRuntime.instance.isPaused(materialId);
@@ -176,12 +208,16 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
             builder: (context, _) {
               final active = MaterialDownloadRuntime.instance.tasksForOwner(_ownerKey);
               if (active.isEmpty) return const SizedBox.shrink();
-              return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              return Showcase(
+                key: einoDownloadsActiveKey,
+                title: 'التنزيلات الجارية',
+                description: 'تابع تقدم الملفات الجارية وأوقف التنزيل أو استأنفه.',
+                child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                 Text('التنزيلات الجارية', style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w900)),
                 const SizedBox(height: 8),
                 for (final task in active) Padding(
                   padding: const EdgeInsets.only(bottom: 8),
-                  child: AppCard(child: Row(children: [
+                  child: AppCard(key: _focusKeys.putIfAbsent(task.materialId, GlobalKey.new), child: Row(children: [
                     const Icon(Icons.downloading_rounded, size: 25),
                     const SizedBox(width: 10),
                     Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -211,7 +247,7 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
                   ])),
                 ),
                 const SizedBox(height: 8),
-              ]);
+              ]));
             },
           ),
           if (_loading)
@@ -236,7 +272,12 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
                     if (accepted) await _deleteItem(item);
                     return accepted;
                   },
-                  child: AppCard(
+                  child: Showcase(
+                    key: _tourKeyForSavedItem(item.materialId),
+                    title: 'الملفات المحفوظة',
+                    description: 'افتح الملف لقراءته أو احفظ نسخة منه خارج التطبيق.',
+                    child: AppCard(
+                    key: _focusKeys.putIfAbsent(item.materialId, GlobalKey.new),
                     onTap: () => _open(item),
                     child: Row(children: [
                       const Icon(Icons.picture_as_pdf_outlined, size: 28),
@@ -262,7 +303,7 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
                         icon: const Icon(Icons.save_alt_rounded),
                       ),
                     ]),
-                  ),
+                  )),
                 ),
               ),
         ],

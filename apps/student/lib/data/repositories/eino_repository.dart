@@ -87,6 +87,61 @@ class EinoRepository {
     if (!completed) throw const ApiException('انتهى اتصال Eino قبل اكتمال الإجابة.', retryable: true);
   }
 
+  /// Queue a generation on the Worker so it survives app/process termination.
+  /// The Worker persists both sides of the turn; callers must not append them again.
+  Future<EinoChatResponse?> chatInBackground({required String prompt, required String context, required String conversationId, required String clientRequestId, bool Function()? shouldStop}) async {
+    final queued = await _client.postJson('/api/v1/eino/chat', body: {
+      'message': prompt,
+      'context': context,
+      'conversationId': conversationId,
+      'background': true,
+      'clientRequestId': clientRequestId,
+    });
+    final queuedData = queued['data'];
+    if (queuedData is! Map || queuedData['jobId'] == null) {
+      throw const ApiException('تعذر إنشاء مهمة إينو الخلفية.');
+    }
+    final jobId = queuedData['jobId'].toString();
+    final deadline = DateTime.now().add(const Duration(minutes: 12));
+    var pollSeconds = 2;
+    while (DateTime.now().isBefore(deadline)) {
+      if (shouldStop?.call() == true) return null;
+      await Future<void>.delayed(Duration(seconds: pollSeconds));
+      if (pollSeconds < 8) pollSeconds += 1;
+      if (shouldStop?.call() == true) return null;
+      Map<String, dynamic> statusJson;
+      try {
+        statusJson = await _client.getJson('/api/v1/eino/jobs/$jobId', forceRefresh: true);
+      } on ApiException catch (error) {
+        if (error.isOffline || error.retryable || (error.statusCode != null && error.statusCode! >= 500)) continue;
+        rethrow;
+      }
+      final data = statusJson['data'];
+      if (data is! Map) continue;
+      final status = data['status']?.toString();
+      if (status == 'completed' && data['result'] is Map) {
+        final result = Map<String, dynamic>.from(data['result'] as Map);
+        return EinoChatResponse(
+          result['message']?.toString() ?? '',
+          conversationId,
+          sources: [...(result['sources'] is List ? (result['sources'] as List).whereType<Map>().map((v) => EinoSource.fromJson(Map<String, dynamic>.from(v))) : const <EinoSource>[]), ...(result['webSources'] is List ? (result['webSources'] as List).whereType<Map>().map((v) => EinoSource.fromJson(Map<String, dynamic>.from(v))) : const <EinoSource>[])],
+          grounded: result['grounding'] is Map,
+          actions: result['actions'] is List ? (result['actions'] as List).whereType<Map>().map((v) => EinoSuggestedAction.fromJson(Map<String, dynamic>.from(v))).where((a) => a.isValid).toList(growable: false) : const [],
+        );
+      }
+      if (status == 'failed') {
+        final code = data['errorCode']?.toString() ?? 'EINO_JOB_FAILED';
+        throw ApiException(
+          code == 'EINO_JOB_INTERRUPTED' ? 'توقفت مهمة إينو بسبب انقطاع أثناء التنفيذ. يمكنك إعادة المحاولة.' : 'تعذر إكمال إجابة إينو في الخلفية. يمكنك إعادة المحاولة.',
+          code: code,
+          retryable: true,
+        );
+      }
+    }
+    throw const ApiException('ما زالت مهمة إينو تعمل في الخلفية. افتح المحادثة لاحقاً لمشاهدة النتيجة.', retryable: true);
+  }
+
+
   Future<EinoChatResponse> chat({required String prompt, String context = '', String? conversationId}) async {
     final json = await _client.postJson('/api/v1/eino/chat', body: {
       'message': prompt,
@@ -381,11 +436,14 @@ class EinoChatResponse {
 }
 
 class EinoSuggestedAction {
-  const EinoSuggestedAction({required this.type, this.target, this.guide = false, this.ids = const [], required this.label});
+  const EinoSuggestedAction({required this.type, this.target, this.guide = false, this.featureId, this.guideTitle, this.steps = const [], this.ids = const [], required this.label});
 
   final String type;
   final String? target;
   final bool guide;
+  final String? featureId;
+  final String? guideTitle;
+  final List<String> steps;
   final List<String> ids;
   final String label;
 
@@ -394,7 +452,8 @@ class EinoSuggestedAction {
         'home', 'schedule', 'materials', 'downloads', 'media', 'student',
         'notifications', 'tools', 'market', 'xp', 'more', 'settings',
         'general-chat', 'feedback', 'account-settings',
-      }.contains(target) && (!guide || (target == 'account-settings' && guide))) ||
+      }.contains(target) && (!guide || const {'home', 'schedule', 'materials', 'downloads', 'media', 'student', 'notifications', 'tools', 'market', 'xp', 'more', 'settings', 'account-settings', 'general-chat', 'feedback'}.contains(target))) ||
+      (type == 'show_feature_guide' && const {'downloads', 'schedule', 'password', 'notifications', 'home', 'media', 'student', 'tools', 'market', 'xp', 'materials', 'settings', 'more', 'general-chat', 'feedback'}.contains(featureId) && (guideTitle?.trim().isNotEmpty ?? false) && steps.isNotEmpty && steps.length <= 8) ||
       (type == 'mark_notifications_read' && ids.isNotEmpty && ids.length <= 10);
 
   String get key => '$type:${target ?? ''}:${ids.join(',')}';
@@ -403,6 +462,9 @@ class EinoSuggestedAction {
         type: json['type']?.toString() ?? '',
         target: json['target']?.toString(),
         guide: json['guide'] == true,
+        featureId: json['featureId']?.toString(),
+        guideTitle: json['title']?.toString(),
+        steps: json['steps'] is List ? (json['steps'] as List).map((value) => value.toString()).where((value) => value.trim().isNotEmpty).take(8).toList(growable: false) : const [],
         ids: json['ids'] is List ? (json['ids'] as List).map((value) => value.toString()).where((value) => value.isNotEmpty).toList(growable: false) : const [],
         label: json['label']?.toString() ?? '',
       );

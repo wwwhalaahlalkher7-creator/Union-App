@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:firebase_core/firebase_core.dart';
@@ -30,9 +31,22 @@ class PushNotificationService {
   final StreamController<void> _notificationArrived =
       StreamController<void>.broadcast();
   Stream<void> get notificationArrived => _notificationArrived.stream;
+  final StreamController<String> _einoConversationOpened = StreamController<String>.broadcast();
+  Stream<String> get einoConversationOpened => _einoConversationOpened.stream;
+  String? _pendingEinoConversationId;
+  String? takePendingEinoConversationId() {
+    final value = _pendingEinoConversationId;
+    _pendingEinoConversationId = null;
+    return value;
+  }
   static const AndroidNotificationChannel _channel = AndroidNotificationChannel(
     'association_notifications_v2', 'إشعارات الرابطة',
     description: 'إشعارات الأخبار والتنبيهات الجامعية',
+    importance: Importance.max,
+  );
+  static const AndroidNotificationChannel _einoChannel = AndroidNotificationChannel(
+    'eino_completion_v1', 'إكمال مهام إينو',
+    description: 'إشعارات مؤقتة عند اكتمال إجابات إينو',
     importance: Importance.max,
   );
   static const AndroidNotificationChannel _lectureChannel = AndroidNotificationChannel(
@@ -52,11 +66,16 @@ class PushNotificationService {
       const init = InitializationSettings(
         android: AndroidInitializationSettings('@mipmap/ic_launcher'),
       );
-      await _local.initialize(init);
+      await _local.initialize(init, onDidReceiveNotificationResponse: _handleLocalNotificationResponse);
       final android = _local.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
       await android?.createNotificationChannel(_channel);
+      await android?.createNotificationChannel(_einoChannel);
       await android?.createNotificationChannel(_lectureChannel);
       _initialized = true;
+      final launchDetails = await _local.getNotificationAppLaunchDetails();
+      if (launchDetails?.didNotificationLaunchApp == true && launchDetails?.notificationResponse != null) {
+        _handleLocalNotificationResponse(launchDetails!.notificationResponse!);
+      }
     } catch (e) {
       debugPrint('Local notifications are unavailable: $e');
       return;
@@ -244,6 +263,22 @@ class PushNotificationService {
 
   Future<void> _handleForegroundMessage(RemoteMessage message) async {
     final notification = message.notification;
+    if (message.data['type']?.toString() == 'eino_completion') {
+      final conversationId = message.data['conversationId']?.toString() ?? '';
+      if (conversationId.isEmpty || notification == null) return;
+      final jobId = message.data['jobId']?.toString() ?? conversationId;
+      await _local.show(
+        _reminderId('eino-completion:$jobId'),
+        notification.title ?? 'إينو أكملت الإجابة',
+        notification.body ?? 'اضغط لفتح المحادثة.',
+        NotificationDetails(android: AndroidNotificationDetails(
+          _einoChannel.id, _einoChannel.name, channelDescription: _einoChannel.description,
+          importance: Importance.max, priority: Priority.max, icon: '@mipmap/ic_launcher',
+        )),
+        payload: jsonEncode({'type': 'eino_completion', 'conversationId': conversationId}),
+      );
+      return; // Never increment the association notification feed badge.
+    }
     if (notification == null) return;
     _notificationArrived.add(null);
     await _local.show(
@@ -258,7 +293,31 @@ class PushNotificationService {
     );
   }
 
+  void _handleLocalNotificationResponse(NotificationResponse response) {
+    if (response.id != null) { unawaited(_local.cancel(response.id!)); }
+    final raw = response.payload;
+    if (raw == null || raw.isEmpty) return;
+    try {
+      final data = jsonDecode(raw);
+      if (data is Map && data['type'] == 'eino_completion') {
+        final id = data['conversationId']?.toString() ?? '';
+        if (id.isNotEmpty) _publishEinoConversation(id);
+      }
+    } catch (_) {}
+  }
+
+  void _publishEinoConversation(String conversationId) {
+    if (_einoConversationOpened.hasListener) {
+      _einoConversationOpened.add(conversationId);
+    } else {
+      _pendingEinoConversationId = conversationId;
+    }
+  }
+
   void _handleOpenedMessage(RemoteMessage message) {
-    // Opening a push deliberately does not navigate or mutate the announcement.
+    if (message.data['type']?.toString() == 'eino_completion') {
+      final id = message.data['conversationId']?.toString() ?? '';
+      if (id.isNotEmpty) _publishEinoConversation(id);
+    }
   }
 }

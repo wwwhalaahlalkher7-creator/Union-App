@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
+import 'package:showcaseview/showcaseview.dart';
 
 import '../../core/localization/app_localizations.dart';
 import '../../shared/widgets/app_card.dart';
@@ -7,6 +8,7 @@ import '../../shared/widgets/app_feedback.dart';
 import '../../core/di/app_dependencies.dart';
 import '../../core/storage/app_preferences.dart';
 import '../onboarding/guided_tour_overlay.dart';
+import '../../shared/widgets/eino_tour_targets.dart';
 
 class MoreScreen extends StatelessWidget {
   const MoreScreen({super.key});
@@ -43,7 +45,11 @@ class MoreScreen extends StatelessWidget {
               ),
         ),
         const SizedBox(height: 16),
-        GridView.builder(
+        Showcase(
+          key: einoMoreServicesKey,
+          title: 'الخدمات',
+          description: 'هذه شبكة الخدمات والأقسام المتاحة في التطبيق.',
+          child: GridView.builder(
           shrinkWrap: true,
           physics: const NeverScrollableScrollPhysics(),
           itemCount: services.length,
@@ -76,6 +82,7 @@ class MoreScreen extends StatelessWidget {
               ),
             );
           },
+        ),
         ),
         const SizedBox(height: 14),
         AppCard(

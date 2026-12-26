@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../shared/widgets/trinex_refresh.dart';
+import '../../shared/widgets/lightweight_entry.dart';
 import '../../core/constants/app_constants.dart';
 import '../../core/di/app_dependencies.dart';
 import '../../core/localization/app_localizations.dart';
@@ -241,7 +242,9 @@ class _SubjectDetailsScreenState extends State<SubjectDetailsScreen> {
             child: ListView(
               padding: const EdgeInsetsDirectional.fromSTEB(16, 12, 16, 96),
               children: [
-                AppCard(
+                LightweightEntry(
+                  order: 0,
+                  child: AppCard(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
@@ -275,17 +278,22 @@ class _SubjectDetailsScreenState extends State<SubjectDetailsScreen> {
                     ],
                   ),
                 ),
+                ),
                 const SizedBox(height: 14),
                 _SectionTitle(title: l10n.t('subjectMaterials'), count: data.materials.length),
                 if (data.materials.isEmpty)
                   AppStateView.empty(icon: Icons.menu_book_outlined, message: l10n.t('noSubjectFiles'), compact: true)
                 else
-                  for (final item in data.materials) _ResourceTile(
-                    title: item.name,
-                    subtitle: [if (item.size != null) _formatBytes(item.size!), if (data.downloadedIds.contains(item.id)) l10n.t('downloadedLabel')].join(' • '),
-                    icon: data.downloadedIds.contains(item.id) ? Icons.download_done_rounded : Icons.picture_as_pdf_outlined,
-                    onTap: () => _openPdf(item),
+                  for (var index = 0; index < data.materials.length; index++)
+                    LightweightEntry(
+                      order: index + 1,
+                      child: _ResourceTile(
+                    title: data.materials[index].name,
+                    subtitle: [if (data.materials[index].size != null) _formatBytes(data.materials[index].size!), if (data.downloadedIds.contains(data.materials[index].id)) l10n.t('downloadedLabel')].join(' • '),
+                    icon: data.downloadedIds.contains(data.materials[index].id) ? Icons.download_done_rounded : Icons.picture_as_pdf_outlined,
+                    onTap: () => _openPdf(data.materials[index]),
                   ),
+                    ),
                 const SizedBox(height: 14),
                 _SectionTitle(title: l10n.t('savedFiles'), count: subjectSavedFiles.length),
                 if (subjectSavedFiles.isEmpty)

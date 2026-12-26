@@ -1,6 +1,9 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
 import 'package:showcaseview/showcaseview.dart';
+import '../eino/eino_face.dart';
 import '../../core/localization/app_localizations.dart';
 import '../../shared/widgets/screen_privacy.dart';
 import '../../core/errors/error_message.dart';
@@ -34,9 +37,10 @@ class _StudentAccountScreenState extends State<StudentAccountScreen> {
   bool _loading = true, _savingSemester = false, _changingPassword = false;
   bool _hideCurrent = true, _hideNew = true, _hideConfirm = true;
   bool _passwordTourStarted = false;
+  final ValueNotifier<String> _passwordTourNarration = ValueNotifier<String>('');
 
   @override void initState(){super.initState(); _load();}
-  @override void dispose(){_currentPassword.dispose();_newPassword.dispose();_confirmPassword.dispose();super.dispose();}
+  @override void dispose(){_currentPassword.dispose();_newPassword.dispose();_confirmPassword.dispose();_passwordTourNarration.dispose();super.dispose();}
 
   Future<void> _load() async {
     try {
@@ -99,11 +103,27 @@ class _StudentAccountScreenState extends State<StudentAccountScreen> {
   @override Widget build(BuildContext context){
     final l10n=AppLocalizations.of(context);
     if(_loading)return const Scaffold(body:Center(child:CircularProgressIndicator()));
+    final tourMessages = _passwordTourMessages(Localizations.localeOf(context).languageCode);
     return ShowCaseWidget(
       enableAutoScroll: true,
       disableBarrierInteraction: true,
       blurValue: 0,
-      onFinish: () {},
+      onStart: (index, key) {
+        final step = (index ?? 0).clamp(0, tourMessages.length - 1);
+        _passwordTourNarration.value = tourMessages[step];
+      },
+      onFinish: () => _passwordTourNarration.value = '',
+      onDismiss: (_) => _passwordTourNarration.value = '',
+      globalFloatingActionWidget: (_) => FloatingActionWidget(
+        left: 16,
+        bottom: 16,
+        child: ValueListenableBuilder<String>(
+          valueListenable: _passwordTourNarration,
+          builder: (context, text, _) => text.isEmpty
+              ? const SizedBox.shrink()
+              : EinoTourCoachBubble(text: text),
+        ),
+      ),
       builder: (showcaseContext) {
         if (widget.passwordTour && !_passwordTourStarted) {
           _passwordTourStarted = true;
@@ -149,29 +169,29 @@ class _StudentAccountScreenState extends State<StudentAccountScreen> {
           const SizedBox(height:14),
           Showcase(
             key: _passwordCurrentShowcaseKey,
-            title: 'كلمة المرور الحالية',
-            description: 'أدخل كلمة المرور التي تستخدمها حالياً للتحقق من هويتك.',
+            title: 'الخطوة 1 من 4',
+            description: 'كلمة المرور الحالية',
             child: TextField(controller:_currentPassword,obscureText:_hideCurrent,decoration:_dec(l10n.t('currentPassword'),Icons.lock_outline).copyWith(suffixIcon:IconButton(icon:Icon(_hideCurrent?Icons.visibility:Icons.visibility_off),onPressed:()=>setState(()=>_hideCurrent=!_hideCurrent)))),
           ),
           const SizedBox(height:10),
           Showcase(
             key: _passwordNewShowcaseKey,
-            title: 'كلمة المرور الجديدة',
-            description: 'اختر كلمة مرور جديدة لا تقل عن 8 أحرف.',
+            title: 'الخطوة 2 من 4',
+            description: 'كلمة المرور الجديدة',
             child: TextField(controller:_newPassword,obscureText:_hideNew,decoration:_dec(l10n.t('newPassword'),Icons.lock_reset_outlined).copyWith(suffixIcon:IconButton(icon:Icon(_hideNew?Icons.visibility:Icons.visibility_off),onPressed:()=>setState(()=>_hideNew=!_hideNew)))),
           ),
           const SizedBox(height:10),
           Showcase(
             key: _passwordConfirmShowcaseKey,
-            title: 'تأكيد كلمة المرور',
-            description: 'أعد كتابة كلمة المرور الجديدة للتأكد من تطابقهما.',
+            title: 'الخطوة 3 من 4',
+            description: 'تأكيد كلمة المرور الجديدة',
             child: TextField(controller:_confirmPassword,obscureText:_hideConfirm,decoration:_dec(l10n.t('confirmPassword'),Icons.lock_reset_outlined).copyWith(suffixIcon:IconButton(icon:Icon(_hideConfirm?Icons.visibility:Icons.visibility_off),onPressed:()=>setState(()=>_hideConfirm=!_hideConfirm)))),
           ),
           const SizedBox(height:14),
           Showcase(
             key: _passwordSaveShowcaseKey,
-            title: 'حفظ التغيير',
-            description: 'بعد التأكد من البيانات، اضغط هنا لتغيير كلمة المرور. لن تنفذ الجولة هذا الإجراء نيابةً عنك.',
+            title: 'الخطوة 4 من 4',
+            description: 'مراجعة البيانات ثم تنفيذ التغيير بنفسك',
             child: FilledButton.icon(onPressed:_changingPassword?null:_changePassword,icon:const Icon(Icons.password_outlined),label:Text(_changingPassword?l10n.t('changingPassword'):l10n.t('changePassword'))),
           ),
           const SizedBox(height:4),
@@ -193,4 +213,105 @@ class _StudentAccountScreenState extends State<StudentAccountScreen> {
   }
 
   Widget _info(String key,dynamic value)=>Padding(padding:const EdgeInsets.only(bottom:8),child:Row(children:[Expanded(child:Text(AppLocalizations.of(context).t(key),style:const TextStyle(fontWeight:FontWeight.w700))),Expanded(flex:2,child:Text('${value??'—'}'))]));
+}
+
+
+List<String> _passwordTourMessages(String languageCode) {
+  switch (languageCode) {
+    case 'en':
+      return const [
+        'I brought you to Account Settings. Start here by entering your current password so the app can verify it is you.',
+        'Now choose your new password. Use at least 8 characters, and avoid a password that is easy to guess.',
+        'Type the new password again. This helps catch typing mistakes before you submit the change.',
+        'Review the fields, then press Change Password yourself. I will guide you, but I will never submit or change it for you.',
+      ];
+    case 'fr':
+      return const [
+        'Je vous ai ouvert les paramètres du compte. Saisissez d’abord votre mot de passe actuel pour vérifier votre identité.',
+        'Choisissez maintenant un nouveau mot de passe d’au moins 8 caractères. Évitez une combinaison facile à deviner.',
+        'Saisissez une deuxième fois le nouveau mot de passe afin de vérifier qu’il est identique.',
+        'Vérifiez les champs, puis appuyez vous-même sur Modifier le mot de passe. Je vous guide sans effectuer le changement à votre place.',
+      ];
+    default:
+      return const [
+        'وصلتك إلى إعدادات الحساب. ابدأ من هنا بإدخال كلمة المرور الحالية حتى يتحقق التطبيق من هويتك.',
+        'الآن اختر كلمة مرور جديدة لا تقل عن 8 أحرف. تجنّب الكلمات السهلة أو التي يمكن تخمينها.',
+        'أعد كتابة كلمة المرور الجديدة هنا للتأكد من تطابقها، حتى لا يحدث خطأ أثناء الحفظ.',
+        'راجع الحقول جيداً، ثم اضغط بنفسك على زر تغيير كلمة المرور. سأرشدك فقط ولن أنفّذ التغيير نيابةً عنك.',
+      ];
+  }
+}
+
+class EinoTourCoachBubble extends StatefulWidget {
+  const EinoTourCoachBubble({required this.text, super.key});
+  final String text;
+
+  @override
+  State<EinoTourCoachBubble> createState() => _EinoTourCoachBubbleState();
+}
+
+class _EinoTourCoachBubbleState extends State<EinoTourCoachBubble> {
+  Timer? _typingTimer;
+  int _visibleCharacters = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _startTyping();
+  }
+
+  @override
+  void didUpdateWidget(covariant EinoTourCoachBubble oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.text != widget.text) _startTyping();
+  }
+
+  void _startTyping() {
+    _typingTimer?.cancel();
+    _visibleCharacters = 0;
+    _typingTimer = Timer.periodic(const Duration(milliseconds: 22), (timer) {
+      if (!mounted) return timer.cancel();
+      if (_visibleCharacters >= widget.text.length) return timer.cancel();
+      setState(() => _visibleCharacters = (_visibleCharacters + 2).clamp(0, widget.text.length));
+    });
+  }
+
+  @override
+  void dispose() {
+    _typingTimer?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    final width = MediaQuery.sizeOf(context).width - 32;
+    return Material(
+      color: Colors.transparent,
+      child: Container(
+        width: width,
+        constraints: const BoxConstraints(minHeight: 92, maxHeight: 142),
+        padding: const EdgeInsetsDirectional.fromSTEB(14, 12, 10, 12),
+        decoration: BoxDecoration(
+          color: colors.surface,
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(color: colors.primary.withValues(alpha: .55)),
+          boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: .22), blurRadius: 22, offset: const Offset(0, 7))],
+        ),
+        child: Row(
+          children: [
+            Expanded(
+              child: Text(
+                widget.text.substring(0, _visibleCharacters),
+                textDirection: Directionality.of(context),
+                style: TextStyle(color: colors.onSurface, height: 1.45, fontSize: 13.5, fontWeight: FontWeight.w600),
+              ),
+            ),
+            const SizedBox(width: 10),
+            EinoFace(size: 48, talking: _visibleCharacters < widget.text.length, mood: EinoMood.talking),
+          ],
+        ),
+      ),
+    );
+  }
 }

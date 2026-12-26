@@ -1,5 +1,7 @@
 const FCM_SCOPE = 'https://www.googleapis.com/auth/firebase.messaging';
 const TOKEN_URL = 'https://oauth2.googleapis.com/token';
+let cachedFcmAccessToken = null;
+let cachedFcmAccessTokenExpiresAt = 0;
 
 function base64Url(bytes) {
   let binary = '';
@@ -21,6 +23,7 @@ function pemBytes(pem) {
 
 async function getAccessToken(serviceAccount) {
   const now = Math.floor(Date.now() / 1000);
+  if (cachedFcmAccessToken && cachedFcmAccessTokenExpiresAt > now + 60) return cachedFcmAccessToken;
   const header = base64Url(encodeText(JSON.stringify({ alg: 'RS256', typ: 'JWT' })));
   const claims = base64Url(encodeText(JSON.stringify({
     iss: serviceAccount.client_email,
@@ -43,7 +46,9 @@ async function getAccessToken(serviceAccount) {
   });
   const data = await response.json().catch(() => ({}));
   if (!response.ok || !data.access_token) throw new Error(`FCM_OAUTH_${response.status}`);
-  return data.access_token;
+  cachedFcmAccessToken = data.access_token;
+  cachedFcmAccessTokenExpiresAt = now + Math.max(60, Number(data.expires_in) || 3600);
+  return cachedFcmAccessToken;
 }
 
 function retryMinutes(attempt) {
@@ -179,4 +184,41 @@ export async function dispatchPushNotifications(env, limit = 40) {
     }
   }
   return { processed: rows.length, delivered, retried, disabled };
+}
+
+/** Send a transient completion push directly to the student's active devices.
+ * It intentionally does not create notification_targets or feed rows. */
+export async function sendEinoCompletionPush(env, studentId, jobId, conversationId) {
+  const rawAccount = env.FCM_SERVICE_ACCOUNT_JSON;
+  if (!rawAccount) return { skipped: true };
+  let account;
+  try { account = JSON.parse(rawAccount); } catch (_) { return { skipped: true }; }
+  if (!account.project_id || !account.client_email || !account.private_key) return { skipped: true };
+  const devices = await env.DB.prepare(`SELECT id, token FROM notification_devices
+    WHERE student_id=? AND active=1 LIMIT 10`).bind(studentId).all();
+  const tokens = (devices.results || []).filter((row) => row.token);
+  if (!tokens.length) return { sent: 0 };
+  const accessToken = await getAccessToken(account);
+  let sent = 0;
+  for (const device of tokens) {
+    const response = await fetch(`https://fcm.googleapis.com/v1/projects/${encodeURIComponent(account.project_id)}/messages:send`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${accessToken}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ message: {
+        token: device.token,
+        notification: { title: 'إينو أكملت الإجابة', body: 'اضغط لفتح المحادثة ومشاهدة الإجابة.' },
+        data: { type: 'eino_completion', jobId: String(jobId), conversationId: String(conversationId) },
+        android: { priority: 'high', notification: { tag: `eino-${String(jobId)}` } },
+      } }),
+    });
+    const result = await response.json().catch(() => ({}));
+    if (response.ok) sent += 1;
+    else if (isInvalidDeviceToken(result)) {
+      await env.DB.prepare('UPDATE notification_devices SET active=0, updated_at=CURRENT_TIMESTAMP WHERE id=?')
+        .bind(device.id).run();
+    } else {
+      throw new Error(`FCM_EINO_COMPLETION_${response.status}`);
+    }
+  }
+  return { sent };
 }

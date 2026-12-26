@@ -2,6 +2,8 @@ import 'dart:typed_data';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:showcaseview/showcaseview.dart';
+import '../../shared/widgets/eino_tour_targets.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../core/localization/app_localizations.dart';
@@ -290,13 +292,18 @@ class _StudentScreenState extends State<StudentScreen> {
             physics: const AlwaysScrollableScrollPhysics(),
             padding: const EdgeInsetsDirectional.fromSTEB(14.72, 12, 14.72, 92),
             children: [
-              _buildProfileHeader(
+              Showcase(
+                key: einoStudentHeaderKey,
+                title: 'ملفك الطلابي',
+                description: 'هذه واجهة هويتك ومعلوماتك الأكاديمية.',
+                child: _buildProfileHeader(
                 name: name,
                 number: number,
                 department: department,
                 semester: semester,
                 avatarUrl: avatarUrl,
                 coverId: coverId,
+              ),
               ),
               if (_isEditing) ...[
                 const SizedBox(height: 14),
@@ -325,7 +332,11 @@ class _StudentScreenState extends State<StudentScreen> {
                 ),
               ],
               const SizedBox(height: 10),
-              AppCard(
+              Showcase(
+                key: einoStudentStatsKey,
+                title: 'مؤشرات التقدم',
+                description: 'مستواك ونقاطك وفصلك الدراسي.',
+                child: AppCard(
                 child: Row(
                   children: [
                     Expanded(child: _Stat(l10n.t('levelShort'), '${stats['level'] ?? 1}')),
@@ -335,6 +346,7 @@ class _StudentScreenState extends State<StudentScreen> {
                     Expanded(child: _Stat(l10n.t('semesterShort'), semester.isEmpty ? '—' : semester)),
                   ],
                 ),
+              ),
               ),
               const SizedBox(height: 10),
               Row(

@@ -1,6 +1,8 @@
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
+import 'package:showcaseview/showcaseview.dart';
+import '../../shared/widgets/eino_tour_targets.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../shared/widgets/trinex_refresh.dart';
@@ -139,11 +141,16 @@ class _HomeScreenState extends State<HomeScreen> {
                               alignment: Alignment.bottomCenter,
                               child: KeyedSubtree(
                                 key: guidedTourScheduleKey,
+                                child: Showcase(
+                                key: einoHomeScheduleKey,
+                                title: 'ملخص الجدول',
+                                description: 'ملخص محاضراتك القادمة.',
                                 child: _HomeScheduleCard(
                                   schedule: data.schedule,
                                   onTap: () => context.push('/schedule'),
                                   extraTopHeight: 20,
                                 ),
+                              ),
                               ),
                             ),
                           ),
@@ -206,7 +213,11 @@ class _HomeScreenState extends State<HomeScreen> {
               const SizedBox(height: DesignTokens.space12),
               LightweightEntry(
                 order: 2,
-                child: Row(
+                child: Showcase(
+                  key: einoHomeShortcutsKey,
+                  title: 'الوصول السريع',
+                  description: 'اختصارات لأقسام التطبيق.',
+                  child: Row(
                   children: [
                     Expanded(
                       child: _Tile(
@@ -227,13 +238,18 @@ class _HomeScreenState extends State<HomeScreen> {
                     ),
                     const SizedBox(width: 8),
                   ],
+                  ),
                 ),
               ),
               const SizedBox(height: DesignTokens.space16),
               const SizedBox(height: 4),
               LightweightEntry(
                 order: 3,
-                child: Row(
+                child: Showcase(
+                  key: einoHomeNewsKey,
+                  title: 'آخر الأخبار',
+                  description: 'تابع آخر المحتوى المنشور.',
+                  child: Row(
                   mainAxisAlignment: MainAxisAlignment.end,
                   children: [
                     Text(
@@ -251,6 +267,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     ),
                   ],
                 ),
+              ),
               ),
               const SizedBox(height: 12),
               if (data.news.isEmpty)

@@ -32,7 +32,7 @@ import { dispatchPushNotifications } from './notification_dispatch.js';
 import { cleanupOperationalData } from './maintenance.js';
 import {
   eino, einoCapabilities, einoModels, einoMemoryList, einoMemoryCreate, einoMemoryUpdate, einoMemoryDelete, adminIndexMaterialPdf,
-  einoConversationCreate, einoConversationList, einoConversationMessages, einoConversationMessageAppend, einoConversationDelete,
+  einoConversationCreate, einoConversationList, einoConversationMessages, einoConversationMessageAppend, einoConversationDelete, einoJobStatus,
   einoVision, einoOcr, einoStt, einoTts, einoLongSummary, einoFileAnalysis, einoImage, processPendingEinoMaterialIndexes,
   einoLearningProgress, einoLearningEventCreate, einoLearningRemedialQuiz, einoQuizCreate, einoQuizGenerateFromFile, einoQuizList, einoQuizSubmit, einoMathCheck, einoEngineeringCalculate, einoConversationExport,
 } from './eino.js';
@@ -53,6 +53,14 @@ export default {
           component: 'maintenance', operation: 'daily_cleanup', errorName: error?.name || 'Error',
         });
       }
+    }
+
+    // The existing scheduler DO also drains durable Eino jobs. Re-arm it every
+    // minute so newly queued work is picked up even after Worker restarts.
+    if (controller?.cron === '* * * * *' && env.SCHEDULER) {
+      const scheduler = env.SCHEDULER.get(env.SCHEDULER.idFromName('main'));
+      ctx.waitUntil(scheduler.fetch('https://scheduler/reschedule', { method: 'POST' })
+        .catch((e) => logEvent('error', 'scheduler_minute_recovery_failed', { component: 'scheduler', errorName: e?.name || 'Error' })));
     }
 
     // Hourly recovery re-arms the existing Durable Object alarm after deploys
@@ -97,7 +105,7 @@ export default {
       if (!url.pathname.startsWith(base)) return error('NOT_FOUND', 'المسار غير موجود.', 404, requestId, cors);
 
       const path = url.pathname.slice(base.length) || '/';
-      const ctx = { request, env, url, path, requestId, cors };
+      const ctx = { request, env, url, path, requestId, cors, executionCtx };
 
       if (request.method === 'GET' && path === '/health') return health(ctx);
       if (request.method === 'GET' && path === '/version') return publicVersion(ctx);
@@ -227,6 +235,7 @@ export default {
       if (path === '/eino/chat/stream' && request.method === 'POST') return eino(ctx);
       if (path === '/eino/chats' && request.method === 'POST') return einoConversationCreate(ctx);
       if (path === '/eino/chats' && request.method === 'GET') return einoConversationList(ctx);
+      if (/^\/eino\/jobs\/[^/]+$/.test(path) && request.method === 'GET') return einoJobStatus(ctx, decodeURIComponent(path.split('/')[3]));
       if (/^\/eino\/chats\/[^/]+\/messages$/.test(path) && request.method === 'GET') return einoConversationMessages(ctx, decodeURIComponent(path.split('/')[3]));
       if (/^\/eino\/chats\/[^/]+\/messages$/.test(path) && request.method === 'POST') return einoConversationMessageAppend(ctx, decodeURIComponent(path.split('/')[3]));
       if (/^\/eino\/chats\/[^/]+$/.test(path) && request.method === 'DELETE') return einoConversationDelete(ctx, decodeURIComponent(path.split('/')[3]));

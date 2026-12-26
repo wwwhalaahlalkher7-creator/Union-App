@@ -1,4 +1,6 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:showcaseview/showcaseview.dart';
+import '../../shared/widgets/eino_tour_targets.dart';
 
 import '../../core/localization/app_localizations.dart';
 import '../../shared/widgets/app_card.dart';
@@ -34,16 +36,21 @@ class _ToolsScreenState extends State<ToolsScreen> with SingleTickerProviderStat
     return Scaffold(
       appBar: AppBar(
         title: Text(l10n.t('toolsTitle')),
-        bottom: TabBar(
-          controller: _tabController,
-          isScrollable: true,
-          tabAlignment: TabAlignment.start,
-          tabs: [
-            Tab(icon: const Icon(Icons.straighten_rounded), text: l10n.t('unitConverter')),
-            Tab(icon: const Icon(Icons.palette_outlined), text: l10n.t('resistorCalculator')),
-            Tab(icon: const Icon(Icons.menu_book_rounded), text: l10n.t('engineeringReferences')),
-            Tab(icon: const Icon(Icons.school_outlined), text: l10n.t('specialtyTools')),
-          ],
+        bottom: Showcase(
+          key: einoToolsTabsKey,
+          title: 'اختيار الأداة',
+          description: 'اختر نوع الأداة الهندسية من علامات التبويب.',
+          child: TabBar(
+            controller: _tabController,
+            isScrollable: true,
+            tabAlignment: TabAlignment.start,
+            tabs: [
+              Tab(icon: const Icon(Icons.straighten_rounded), text: l10n.t('unitConverter')),
+              Tab(icon: const Icon(Icons.palette_outlined), text: l10n.t('resistorCalculator')),
+              Tab(icon: const Icon(Icons.menu_book_rounded), text: l10n.t('engineeringReferences')),
+              Tab(icon: const Icon(Icons.school_outlined), text: l10n.t('specialtyTools')),
+            ],
+          ),
         ),
       ),
       body: TabBarView(

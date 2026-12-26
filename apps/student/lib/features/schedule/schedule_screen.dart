@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
+import 'package:showcaseview/showcaseview.dart';
 
 import '../../shared/widgets/trinex_refresh.dart';
 import '../../core/localization/app_localizations.dart';
@@ -17,6 +18,7 @@ import '../../shared/widgets/login_required_card.dart';
 import '../../shared/widgets/app_state_view.dart';
 import '../../shared/widgets/list_skeleton.dart';
 import '../../shared/widgets/responsive_content.dart';
+import '../../shared/widgets/eino_tour_targets.dart';
 import 'schedule_calendar.dart';
 
 enum _ScheduleView { week, month }
@@ -160,7 +162,11 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
                 style: TextStyle(color: context.colors.onSurfaceVariant, fontSize: 11.5),
               ),
               const SizedBox(height: 12),
-              SegmentedButton<_ScheduleView>(
+              Showcase(
+                key: einoScheduleViewKey,
+                title: 'طريقة العرض',
+                description: 'بدّل بين عرض الأسبوع والشهر.',
+                child: SegmentedButton<_ScheduleView>(
                 segments: [
                   ButtonSegment(value: _ScheduleView.week, label: Text(l10n.t('week'))),
                   ButtonSegment(value: _ScheduleView.month, label: Text(l10n.t('month'))),
@@ -170,31 +176,43 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
                   _view = values.first;
                   _visibleMonth = DateTime(_selectedDate.year, _selectedDate.month);
                 }),
-              ),
+              )),
               const SizedBox(height: 10),
               if (_view == _ScheduleView.week) ...[
-                _PeriodNavigation(
+                Showcase(
+                  key: einoSchedulePeriodKey,
+                  title: 'التنقل بين الفترات',
+                  description: 'استخدم السهمين للتنقل بين الأسابيع.',
+                  child: _PeriodNavigation(
                   label: '${MaterialLocalizations.of(context).formatShortDate(weekDates.first)} – '
                       '${MaterialLocalizations.of(context).formatShortDate(weekDates.last)}',
                   previousTooltip: l10n.t('previousWeek'),
                   nextTooltip: l10n.t('nextWeek'),
                   onPrevious: () => _moveWeek(-1),
                   onNext: () => _moveWeek(1),
-                ),
+                )),
                 const SizedBox(height: 8),
-                _WeekStrip(
+                Showcase(
+                  key: einoScheduleDaysKey,
+                  title: 'اختيار اليوم',
+                  description: 'اختر يوماً لعرض محاضراته.',
+                  child: _WeekStrip(
                   dates: weekDates,
                   selectedDate: _selectedDate,
                   onSelected: _selectDate,
-                ),
+                )),
               ] else ...[
-                _PeriodNavigation(
+                Showcase(
+                  key: einoSchedulePeriodKey,
+                  title: 'التنقل بين الفترات',
+                  description: 'استخدم السهمين للتنقل بين الأشهر.',
+                  child: _PeriodNavigation(
                   label: MaterialLocalizations.of(context).formatMonthYear(_visibleMonth),
                   previousTooltip: l10n.t('previousMonth'),
                   nextTooltip: l10n.t('nextMonth'),
                   onPrevious: () => _moveMonth(-1),
                   onNext: () => _moveMonth(1),
-                ),
+                )),
                 const SizedBox(height: 8),
                 _MonthGrid(
                   dates: monthDates,
@@ -229,24 +247,34 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
                 ],
               ),
               const SizedBox(height: 8),
-              if (lectures.isEmpty)
-                _EmptySchedule(
-                  title: l10n.t('noScheduledLectures'),
-                  subtitle: l10n.t('scheduleNoLecturesForDate', {'date': dateLabel}),
-                )
-              else
-                for (final item in lectures)
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 8),
-                    child: _Lecture(
-                      item: item,
-                      onTap: item.subjectId?.isNotEmpty == true
-                          ? () => context.push(
-                                '/materials/subject/${Uri.encodeComponent(item.subjectId!)}?semesterId=${Uri.encodeComponent(item.semesterId)}',
-                              )
-                          : null,
-                    ),
-                  ),
+              Showcase(
+                key: einoScheduleLecturesKey,
+                title: 'المحاضرات',
+                description: 'تظهر هنا محاضرات اليوم المحدد. اضغط على محاضرة لفتح مادتها عندما يكون ذلك متاحاً.',
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (lectures.isEmpty)
+                      _EmptySchedule(
+                        title: l10n.t('noScheduledLectures'),
+                        subtitle: l10n.t('scheduleNoLecturesForDate', {'date': dateLabel}),
+                      )
+                    else
+                      for (final item in lectures)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 8),
+                          child: _Lecture(
+                            item: item,
+                            onTap: item.subjectId?.isNotEmpty == true
+                                ? () => context.push(
+                                      '/materials/subject/${Uri.encodeComponent(item.subjectId!)}?semesterId=${Uri.encodeComponent(item.semesterId)}',
+                                    )
+                                : null,
+                          ),
+                        ),
+                  ],
+                ),
+              ),
             ],
           );
         },

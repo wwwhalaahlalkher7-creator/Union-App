@@ -278,7 +278,7 @@ String einoPlainText(String input, {bool forSpeech = false}) {
 }
 
 class EinoMessage {
-  const EinoMessage(this.user, this.text, {this.isError = false, this.retryPrompt, this.sourceTitle, this.sourceCitations = const [], this.imageBase64, this.imageContentType, this.actions = const []});
+  const EinoMessage(this.user, this.text, {this.isError = false, this.retryPrompt, this.sourceTitle, this.sourceCitations = const [], this.imageBase64, this.imageContentType, this.actions = const [], this.replyToText, this.replyToUser});
   final bool user;
   final String text;
   final bool isError;
@@ -288,6 +288,8 @@ class EinoMessage {
   final String? imageBase64;
   final String? imageContentType;
   final List<EinoSuggestedAction> actions;
+  final String? replyToText;
+  final bool? replyToUser;
 }
 
 
