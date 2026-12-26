@@ -2031,8 +2031,8 @@ class _EinoScreenState extends State<EinoScreen> with WidgetsBindingObserver {
       children: [
         if (_networkUnavailable)
           Container(width: double.infinity, margin: const EdgeInsets.only(bottom: 8), padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 10),
-            decoration: BoxDecoration(color: const Color(0xFF8A4B16).withValues(alpha: .18), borderRadius: BorderRadius.circular(14), border: Border.all(color: const Color(0xFFE69A45).withValues(alpha: .55))),
-            child: const Row(children: [Icon(Icons.wifi_off_rounded, color: Color(0xFFE69A45), size: 19), SizedBox(width: 9), Expanded(child: Text('لا يوجد اتصال بالإنترنت. ستعيد Eino إرسال طلبك تلقائياً عند عودة الاتصال.', style: TextStyle(color: Color(0xFFE6B77F), fontSize: 13)) )]),
+            decoration: BoxDecoration(color: cs.tertiaryContainer.withValues(alpha: .35), borderRadius: BorderRadius.circular(14), border: Border.all(color: cs.tertiary.withValues(alpha: .55))),
+            child: Row(children: [Icon(Icons.wifi_off_rounded, color: cs.tertiary, size: 19), const SizedBox(width: 9), Expanded(child: Text('لا يوجد اتصال بالإنترنت. ستعيد Eino إرسال طلبك تلقائياً عند عودة الاتصال.', style: TextStyle(color: cs.onTertiaryContainer, fontSize: 13)) )]),
           ),
         if (_quotaExhausted)
           Container(width: double.infinity, margin: const EdgeInsets.only(bottom: 8), padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 10),
