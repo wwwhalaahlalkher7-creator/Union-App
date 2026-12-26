@@ -1,4 +1,5 @@
 import { einoMathAdvanced } from './eino.js';
+import { einoJobStatus } from './eino_jobs.js';
 import { databaseErrorResponse, error, logEvent } from './core.js';
 export { TrinexScheduler } from './scheduler.js';
 import { publicVersion, appUpdate, health, publicContentDetail, publicStudentProfile, publicList, publicMaterials, publicSettings, publicMarketItems } from './public.js';
@@ -32,7 +33,7 @@ import { dispatchPushNotifications } from './notification_dispatch.js';
 import { cleanupOperationalData } from './maintenance.js';
 import {
   eino, einoCapabilities, einoModels, einoMemoryList, einoMemoryCreate, einoMemoryUpdate, einoMemoryDelete, adminIndexMaterialPdf,
-  einoConversationCreate, einoConversationList, einoConversationMessages, einoConversationMessageAppend, einoConversationDelete, einoJobStatus,
+  einoConversationCreate, einoConversationList, einoConversationMessages, einoConversationMessageAppend, einoConversationDelete,
   einoVision, einoOcr, einoStt, einoTts, einoLongSummary, einoFileAnalysis, einoImage, processPendingEinoMaterialIndexes,
   einoLearningProgress, einoLearningEventCreate, einoLearningRemedialQuiz, einoQuizCreate, einoQuizGenerateFromFile, einoQuizList, einoQuizSubmit, einoMathCheck, einoEngineeringCalculate, einoConversationExport,
 } from './eino.js';

@@ -29,7 +29,7 @@ checks = {
     'subject workspace fetches exams': 'deps.materials.exams(semesterId: semesterId, subjectId: widget.subjectId)' in subject,
     'subject workspace fetches schedule and progress': 'deps.schedule.getSchedule(semesterId: semesterId)' in subject and 'deps.progress.getProgress()' in subject,
     'subject workspace can open Eino': "context.push('/eino?from=subject'" in subject,
-    'materials link to subject workspace': "'/materials/subject/${Uri.encodeComponent(entry.key)}?semesterId=" in materials,
+    'materials link to subject workspace': ("'/materials/subject/${Uri.encodeComponent(groups.entries.elementAt(groupIndex).key)}?semesterId=" in materials and "!groups.entries.elementAt(groupIndex).key.startsWith('name:')" in materials),
     'lecture card links to subject': bool(re.search(r"context\.push\(\s*'/materials/subject/\$\{Uri\.encodeComponent\(item\.subjectId!\)\}\?semesterId=", schedule)),
     'weekly schedule defaults to a full Sunday-to-Saturday strip': 'ScheduleCalendar.week(_selectedDate)' in schedule and 'List<DateTime>.generate(\n      7,' in (student / 'features/schedule/schedule_calendar.dart').read_text(encoding='utf-8'),
     'monthly schedule calendar supports selecting dated cells': 'ScheduleCalendar.monthGrid(_visibleMonth)' in schedule and 'GridView.builder(' in schedule,
