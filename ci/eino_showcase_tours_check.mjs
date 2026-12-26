@@ -21,6 +21,8 @@ assert.match(guide, /action\.type == 'navigate' && action\.guide/, 'Eino must au
 assert.match(guide, /action\.type == 'show_feature_guide'/, 'feature guide proposals must launch their destination tour rather than a detached dialog');
 assert.match(shell, /EinoFeatureTourHost\(featureId: widget\.featureTourId/, 'the shell must host tours on supported screens');
 assert.match(tourHost, /ShowcaseView\.register\(/);
+assert.match(tourHost, /blurValue:\s*0/, 'guided tours must not blur the app surface on Android');
+assert.doesNotMatch(tourHost, /blurValue:\s*[1-9]/, 'guided tours must not enable backdrop blur');
 assert.match(tourHost, /Showcase\(/);
 assert.match(tourHost, /Timer\.periodic/);
 assert.match(tourHost, /EinoFace\(size: 48/);

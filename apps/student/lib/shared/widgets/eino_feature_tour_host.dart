@@ -49,7 +49,10 @@ class _EinoFeatureTourHostState extends State<EinoFeatureTourHost> {
       ShowcaseView.register(
         enableAutoScroll: true,
         disableBarrierInteraction: true,
-        blurValue: 1,
+        // Avoid BackdropFilter blur: some Android GPU/compositor combinations
+        // render the blurred layer as a solid grey rectangle over the page.
+        // The dimmed Showcase barrier is enough to focus the highlighted target.
+        blurValue: 0,
         onStart: (index, _) {
           final guide = _guides[widget.featureId];
           if (guide == null) return;
