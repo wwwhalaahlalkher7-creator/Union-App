@@ -327,6 +327,11 @@ class _TrinexShellState extends State<TrinexShell>
   }
 
   Future<void> _checkPendingGuidedTour() async {
+    // Eino's route-scoped ShowcaseView tour owns the spotlight while a `tour`
+    // query parameter is active. Never stack the legacy onboarding painter on
+    // top of it: two independent spotlight layers can expose large grey blocks
+    // on Android compositors and produce incorrect target cut-outs.
+    if (widget.featureTourId != null) return;
     if (_guidedTourCheckRunning || _guidedTourStep != null) {
       _guidedTourCheckRequested = true;
       return;
@@ -745,7 +750,7 @@ class _TrinexShellState extends State<TrinexShell>
               ],
             ),
           ),
-          if (_guidedTourStep != null)
+          if (_guidedTourStep != null && widget.featureTourId == null)
             Positioned.fill(
               child: GuidedTourOverlay(
                 stepIndex: _guidedTourStep!,
