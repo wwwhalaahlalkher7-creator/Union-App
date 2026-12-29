@@ -19,7 +19,7 @@ checks = {
     'guest entry never schedules the tour': 'scheduleFirstAuthenticatedGuidedTour' not in guest_section and 'setGuestModeEnabled(true)' in guest_section,
     'tour completion and pending state are device-scoped preferences': '_guidedTourPendingKey' in preferences and '_guidedTourCompletedKey' in preferences and 'bool get guidedTourPending' in preferences and 'bool get guidedTourCompleted' in preferences,
     'schedule is idempotent after pending or completion': 'if (guidedTourCompleted || guidedTourPending) return;' in preferences,
-    'shell requires a real authenticated student before showing the tour': 'if (studentNumber.isEmpty) return; // Guests never see the guided tour.' in shell and 'if (!preferences.guidedTourPending) return;' in shell,
+    'shell requires a real authenticated student before showing the tour': 'if (!isCurrent() || studentNumber.isEmpty) return;' in shell and 'if (!isCurrent() || !preferences.guidedTourPending) return;' in shell,
     'tour completion clears pending state and persists completion': 'await preferences.completeGuidedTour();' in shell and 'await _prefs.setBool(_guidedTourCompletedKey, true);' in preferences and 'await _prefs.remove(_guidedTourPendingKey);' in preferences,
     'manual replay remains available only to authenticated students': 'if (studentNumber.isEmpty)' in more and 'await preferences.setGuidedTourPending(true);' in more,
     'tour waits for the real home anchor before displaying': "widget.location != '/home'" in shell and 'guidedTourHomeNavKey.currentContext' in shell,
