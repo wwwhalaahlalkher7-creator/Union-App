@@ -1,5 +1,4 @@
 import 'package:material_ui/material_ui.dart';
-import 'package:showcaseview/showcaseview.dart';
 import '../../shared/widgets/eino_tour_targets.dart';
 import 'package:go_router/go_router.dart';
 import 'package:skeletonizer/skeletonizer.dart';
@@ -200,8 +199,8 @@ class _MediaScreenState extends State<MediaScreen> with SingleTickerProviderStat
             ),
           ),
           const SizedBox(height: 12),
-          Showcase(
-            key: einoMediaTabsKey,
+          EinoTourTarget(
+                  targetKey: einoMediaTabsKey,
             title: 'أقسام الإعلام',
             description: 'تنقّل بين الأخبار والإنجازات والفعاليات.',
             child: Container(
@@ -280,8 +279,8 @@ class _MediaScreenState extends State<MediaScreen> with SingleTickerProviderStat
                 key: ValueKey('$_index-${items[itemIndex].id}'),
                 padding: const EdgeInsets.only(bottom: 11),
                 child: itemIndex == 0
-                    ? Showcase(
-                        key: einoMediaItemsKey,
+                    ? EinoTourTarget(
+                  targetKey: einoMediaItemsKey,
                         title: 'المحتوى المنشور',
                         description: 'افتح البطاقة لقراءة تفاصيلها.',
                         child: MediaCard(

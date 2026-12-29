@@ -4,7 +4,6 @@ import 'dart:math' as math;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
-import 'package:showcaseview/showcaseview.dart';
 
 import '../../shared/widgets/trinex_refresh.dart';
 import '../../core/di/app_dependencies.dart';
@@ -581,8 +580,8 @@ class _GeneralChatScreenState extends State<GeneralChatScreen> with TickerProvid
               if (_replyingTo != null) _buildReplyComposerPreview(context, _replyingTo!),
               Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
               Expanded(
-                child: Showcase(
-                  key: einoChatComposerKey,
+                child: EinoTourTarget(
+                  targetKey: einoChatComposerKey,
                   title: 'كتابة رسالة',
                   description: 'اكتب رسالتك هنا ثم اضغط زر الإرسال.',
                   child: TextField(
@@ -675,8 +674,8 @@ class _GeneralChatScreenState extends State<GeneralChatScreen> with TickerProvid
     }
     return TrinexRefresh(
       onRefresh: () => _refreshMessages(),
-      child: Showcase(
-        key: einoChatTimelineKey,
+      child: EinoTourTarget(
+                  targetKey: einoChatTimelineKey,
         title: 'المحادثة العامة',
         description: 'هنا تظهر رسائل الطلاب ويمكنك فتح خيارات الرسالة بالضغط المطوّل.',
         child: ListView(

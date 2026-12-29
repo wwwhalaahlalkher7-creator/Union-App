@@ -127,8 +127,8 @@ class _UnitConverterTabState extends State<_UnitConverterTab> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Showcase(
-                key: einoToolsInputKey,
+              EinoTourTarget(
+                targetKey: einoToolsInputKey,
                 title: 'إدخال القيمة',
                 description: 'أدخل القيمة المراد تحويلها.',
                 child: TextField(

@@ -1,7 +1,6 @@
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
-import 'package:showcaseview/showcaseview.dart';
 import '../../shared/widgets/eino_tour_targets.dart';
 import 'package:go_router/go_router.dart';
 
@@ -141,8 +140,8 @@ class _HomeScreenState extends State<HomeScreen> {
                               alignment: Alignment.bottomCenter,
                               child: KeyedSubtree(
                                 key: guidedTourScheduleKey,
-                                child: Showcase(
-                                key: einoHomeScheduleKey,
+                                child: EinoTourTarget(
+                  targetKey: einoHomeScheduleKey,
                                 title: 'ملخص الجدول',
                                 description: 'ملخص محاضراتك القادمة.',
                                 child: _HomeScheduleCard(
@@ -213,8 +212,8 @@ class _HomeScreenState extends State<HomeScreen> {
               const SizedBox(height: DesignTokens.space12),
               LightweightEntry(
                 order: 2,
-                child: Showcase(
-                  key: einoHomeShortcutsKey,
+                child: EinoTourTarget(
+                  targetKey: einoHomeShortcutsKey,
                   title: 'الوصول السريع',
                   description: 'اختصارات لأقسام التطبيق.',
                   child: Row(
@@ -245,8 +244,8 @@ class _HomeScreenState extends State<HomeScreen> {
               const SizedBox(height: 4),
               LightweightEntry(
                 order: 3,
-                child: Showcase(
-                  key: einoHomeNewsKey,
+                child: EinoTourTarget(
+                  targetKey: einoHomeNewsKey,
                   title: 'آخر الأخبار',
                   description: 'تابع آخر المحتوى المنشور.',
                   child: Row(

@@ -3,7 +3,6 @@ import 'dart:typed_data';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:showcaseview/showcaseview.dart';
 
 import '../../core/di/app_dependencies.dart';
 import '../../core/storage/app_preferences.dart';
@@ -181,8 +180,8 @@ class _FeedbackScreenState extends State<FeedbackScreen> {
         ])),
         const SizedBox(height: 12),
         Form(key: _formKey, child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          Showcase(
-            key: einoFeedbackCategoryKey,
+          EinoTourTarget(
+                  targetKey: einoFeedbackCategoryKey,
             title: 'نوع الرسالة',
             description: 'اختر نوع الاقتراح أو المشكلة التي تريد إرسالها.',
             child: DropdownButtonFormField<String>(
@@ -206,8 +205,8 @@ class _FeedbackScreenState extends State<FeedbackScreen> {
             validator: (value) => (value ?? '').trim().length < 3 ? 'أدخل عنوانًا واضحًا.' : null,
           ),
           const SizedBox(height: 8),
-          Showcase(
-            key: einoFeedbackDetailsKey,
+          EinoTourTarget(
+                  targetKey: einoFeedbackDetailsKey,
             title: 'تفاصيل البلاغ',
             description: 'اشرح المشكلة أو الاقتراح هنا. العنوان موجود في الحقل السابق.',
             child: TextFormField(
@@ -263,8 +262,8 @@ class _FeedbackScreenState extends State<FeedbackScreen> {
             ]),
           ),
           const SizedBox(height: 14),
-          Showcase(
-            key: einoFeedbackSubmitKey,
+          EinoTourTarget(
+                  targetKey: einoFeedbackSubmitKey,
             title: 'إرسال للإدارة',
             description: 'هذا الزر يرسل البلاغ بنفسك إلى الإدارة؛ إينو لا ترسله نيابةً عنك.',
             child: FilledButton.icon(

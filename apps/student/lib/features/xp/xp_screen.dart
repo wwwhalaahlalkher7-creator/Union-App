@@ -1,6 +1,5 @@
 import 'package:lottie/lottie.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:showcaseview/showcaseview.dart';
 
 import '../../shared/widgets/eino_tour_targets.dart';
 
@@ -133,10 +132,11 @@ class _XpScreenState extends State<XpScreen> {
             DesignTokens.space32,
           ),
           children: [
-            Showcase(key: einoXpProgressKey, title: 'مستواك ونقاطك', description: 'تابع المستوى وإجمالي نقاط XP والتقدم للمستوى التالي.', child: _XpHero(snapshot: data, progress: progress)),
+            EinoTourTarget(
+                  targetKey: einoXpProgressKey, title: 'مستواك ونقاطك', description: 'تابع المستوى وإجمالي نقاط XP والتقدم للمستوى التالي.', child: _XpHero(snapshot: data, progress: progress)),
             const SizedBox(height: DesignTokens.space24),
-            Showcase(
-              key: einoXpBadgesKey,
+            EinoTourTarget(
+                  targetKey: einoXpBadgesKey,
               title: 'الشارات',
               description: 'استعرض الشارات المكتسبة والشارات المتاحة.',
               child: _BadgeCollection(

@@ -1,4 +1,66 @@
-import 'package:flutter/widgets.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:showcaseview/showcaseview.dart';
+
+/// Isolates Eino's route-level tours from the account password tour.
+const String einoFeatureTourShowcaseScope = 'eino_feature_tour';
+const String einoPasswordTourShowcaseScope = 'eino_password_tour';
+
+/// Exposes whether the current route is actively running an Eino feature tour.
+/// Targets are not wrapped in Showcase at all during normal navigation; this
+/// prevents inactive, unregistered Showcase scopes from affecting rendering.
+class EinoTourVisibility extends InheritedWidget {
+  const EinoTourVisibility({
+    required this.enabled,
+    required super.child,
+    super.key,
+  });
+
+  final bool enabled;
+
+  static bool isEnabled(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<EinoTourVisibility>()?.enabled ??
+      false;
+
+  @override
+  bool updateShouldNotify(EinoTourVisibility oldWidget) =>
+      enabled != oldWidget.enabled;
+}
+
+/// Conditionally attaches a Showcase target only when its tour is active.
+/// Password-change tours can supply [enabled] directly because they are hosted
+/// by the account screen rather than by the route-level Eino tour host.
+class EinoTourTarget extends StatelessWidget {
+  const EinoTourTarget({
+    required this.targetKey,
+    required this.title,
+    required this.description,
+    required this.child,
+    this.enabled,
+    this.scope = einoFeatureTourShowcaseScope,
+    super.key,
+  });
+
+  final GlobalKey targetKey;
+  final String title;
+  final String description;
+  final Widget child;
+  final bool? enabled;
+  final String scope;
+
+  @override
+  Widget build(BuildContext context) {
+    final shouldAttach = enabled ?? EinoTourVisibility.isEnabled(context);
+    if (!shouldAttach) return child;
+
+    return Showcase(
+      scope: scope,
+      key: targetKey,
+      title: title,
+      description: description,
+      child: child,
+    );
+  }
+}
 
 /// Stable anchors for multi-step, element-level Eino tours.
 /// Keep each target attached to the real control it describes.

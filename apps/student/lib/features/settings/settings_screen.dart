@@ -1,6 +1,5 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
-import 'package:showcaseview/showcaseview.dart';
 
 import '../../shared/widgets/eino_tour_targets.dart';
 import 'package:flutter/foundation.dart' show defaultTargetPlatform, kIsWeb;
@@ -396,8 +395,8 @@ class _SettingsScreenState extends State<SettingsScreen>
                               Expanded(
                                 child: SizedBox(
                                   height: 56,
-                                  child: Showcase(
-                                    key: einoSettingsLanguageKey,
+                                  child: EinoTourTarget(
+                  targetKey: einoSettingsLanguageKey,
                                     title: 'لغة التطبيق',
                                     description: 'غيّر لغة واجهة التطبيق من هذه القائمة.',
                                     child: SettingsLanguageSelector(
@@ -410,8 +409,8 @@ class _SettingsScreenState extends State<SettingsScreen>
                                 ),
                               ),
                               const SizedBox(width: 10),
-                              Showcase(
-                                key: einoSettingsThemeKey,
+                              EinoTourTarget(
+                  targetKey: einoSettingsThemeKey,
                                 title: 'المظهر',
                                 description: 'اضغط هنا للتبديل بين الوضع الفاتح والداكن.',
                                 child: Tooltip(
@@ -520,8 +519,8 @@ class _SettingsScreenState extends State<SettingsScreen>
                         children: [
                           Text(l10n.t('notificationPreferencesHelp'), style: TextStyle(color: context.colors.onSurfaceVariant)),
                           const SizedBox(height: 10),
-                          Showcase(
-                            key: einoSettingsNotificationsKey,
+                          EinoTourTarget(
+                  targetKey: einoSettingsNotificationsKey,
                             title: 'تفضيلات الإشعارات',
                             description: 'افتح صفحة التحكم بأنواع الإشعارات والتذكير بالمحاضرات.',
                             child: OutlinedButton.icon(

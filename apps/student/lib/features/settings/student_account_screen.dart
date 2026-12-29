@@ -13,6 +13,7 @@ import '../../core/di/app_dependencies.dart';
 import '../../shared/utils/academic_labels.dart';
 import '../../shared/widgets/action_feedback.dart';
 import '../../shared/widgets/app_feedback.dart';
+import '../../shared/widgets/eino_tour_targets.dart';
 
 final GlobalKey _passwordCurrentShowcaseKey = GlobalKey(debugLabel: 'password-current-showcase');
 final GlobalKey _passwordNewShowcaseKey = GlobalKey(debugLabel: 'password-new-showcase');
@@ -38,32 +39,82 @@ class _StudentAccountScreenState extends State<StudentAccountScreen> {
   bool _hideCurrent = true, _hideNew = true, _hideConfirm = true;
   bool _passwordTourStarted = false;
   final ValueNotifier<String> _passwordTourNarration = ValueNotifier<String>('');
+  bool _passwordShowcaseRegistered = false;
 
-  @override void initState(){
+  @override
+  void initState() {
     super.initState();
+    _registerPasswordShowcase();
+    _load();
+  }
+
+  void _registerPasswordShowcase() {
+    if (!widget.passwordTour || _passwordShowcaseRegistered) return;
     ShowcaseView.register(
+      scope: einoPasswordTourShowcaseScope,
       enableAutoScroll: true,
       disableBarrierInteraction: true,
       blurValue: 0,
+      overlayColor: Colors.black,
+      overlayOpacity: .68,
       onStart: (index, key) {
+        if (!mounted) return;
         final messages = _passwordTourMessages(Localizations.localeOf(context).languageCode);
-        final step = (index ?? 0).clamp(0, messages.length - 1);
+        final step = (index ?? 0).clamp(0, messages.length - 1).toInt();
         _passwordTourNarration.value = messages[step];
       },
-      onFinish: () => _passwordTourNarration.value = '',
-      onDismiss: (_) => _passwordTourNarration.value = '',
+      onFinish: () {
+        if (mounted) _passwordTourNarration.value = '';
+      },
+      onDismiss: (_) {
+        if (mounted) _passwordTourNarration.value = '';
+      },
       globalFloatingActionWidget: (_) => FloatingActionWidget(
         left: 16,
         bottom: 16,
         child: ValueListenableBuilder<String>(
           valueListenable: _passwordTourNarration,
-          builder: (context, text, _) => text.isEmpty ? const SizedBox.shrink() : EinoTourCoachBubble(text: text),
+          builder: (context, text, _) => text.isEmpty
+              ? const SizedBox.shrink()
+              : EinoTourCoachBubble(text: text),
         ),
       ),
     );
-    _load();
+    _passwordShowcaseRegistered = true;
   }
-  @override void dispose(){ShowcaseView.get().unregister();_currentPassword.dispose();_newPassword.dispose();_confirmPassword.dispose();_passwordTourNarration.dispose();super.dispose();}
+
+  void _unregisterPasswordShowcase() {
+    if (!_passwordShowcaseRegistered) return;
+    try {
+      final view = ShowcaseView.getNamed(einoPasswordTourShowcaseScope);
+      if (view.isShowcaseRunning) view.dismiss();
+      view.unregister();
+    } catch (error, stackTrace) {
+      debugPrint('Could not clean up password showcase scope: $error\n$stackTrace');
+    } finally {
+      _passwordShowcaseRegistered = false;
+      _passwordTourNarration.value = '';
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant StudentAccountScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.passwordTour == widget.passwordTour) return;
+    _passwordTourStarted = false;
+    _unregisterPasswordShowcase();
+    _registerPasswordShowcase();
+  }
+
+  @override
+  void dispose() {
+    _unregisterPasswordShowcase();
+    _currentPassword.dispose();
+    _newPassword.dispose();
+    _confirmPassword.dispose();
+    _passwordTourNarration.dispose();
+    super.dispose();
+  }
 
   Future<void> _load() async {
     try {
@@ -130,12 +181,17 @@ class _StudentAccountScreenState extends State<StudentAccountScreen> {
       _passwordTourStarted = true;
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
-        ShowcaseView.get().startShowCase([
+        if (!_passwordShowcaseRegistered) return;
+        final view = ShowcaseView.getNamed(einoPasswordTourShowcaseScope);
+        final keys = [
           _passwordCurrentShowcaseKey,
           _passwordNewShowcaseKey,
           _passwordConfirmShowcaseKey,
           _passwordSaveShowcaseKey,
-        ]);
+        ];
+        if (keys.every(view.isTargetRendered)) {
+          view.startShowCase(keys);
+        }
       });
     }
     return ScreenPrivacy(
@@ -168,29 +224,37 @@ class _StudentAccountScreenState extends State<StudentAccountScreen> {
           const SizedBox(height:6),
           Text(l10n.t('changePasswordHelp'),style:TextStyle(color:Theme.of(context).colorScheme.onSurfaceVariant,height:1.45)),
           const SizedBox(height:14),
-          Showcase(
-            key: _passwordCurrentShowcaseKey,
+          EinoTourTarget(
+            enabled: widget.passwordTour,
+            scope: einoPasswordTourShowcaseScope,
+            targetKey: _passwordCurrentShowcaseKey,
             title: 'الخطوة 1 من 4',
             description: 'كلمة المرور الحالية',
             child: TextField(controller:_currentPassword,obscureText:_hideCurrent,decoration:_dec(l10n.t('currentPassword'),Icons.lock_outline).copyWith(suffixIcon:IconButton(icon:Icon(_hideCurrent?Icons.visibility:Icons.visibility_off),onPressed:()=>setState(()=>_hideCurrent=!_hideCurrent)))),
           ),
           const SizedBox(height:10),
-          Showcase(
-            key: _passwordNewShowcaseKey,
+          EinoTourTarget(
+            enabled: widget.passwordTour,
+            scope: einoPasswordTourShowcaseScope,
+            targetKey: _passwordNewShowcaseKey,
             title: 'الخطوة 2 من 4',
             description: 'كلمة المرور الجديدة',
             child: TextField(controller:_newPassword,obscureText:_hideNew,decoration:_dec(l10n.t('newPassword'),Icons.lock_reset_outlined).copyWith(suffixIcon:IconButton(icon:Icon(_hideNew?Icons.visibility:Icons.visibility_off),onPressed:()=>setState(()=>_hideNew=!_hideNew)))),
           ),
           const SizedBox(height:10),
-          Showcase(
-            key: _passwordConfirmShowcaseKey,
+          EinoTourTarget(
+            enabled: widget.passwordTour,
+            scope: einoPasswordTourShowcaseScope,
+            targetKey: _passwordConfirmShowcaseKey,
             title: 'الخطوة 3 من 4',
             description: 'تأكيد كلمة المرور الجديدة',
             child: TextField(controller:_confirmPassword,obscureText:_hideConfirm,decoration:_dec(l10n.t('confirmPassword'),Icons.lock_reset_outlined).copyWith(suffixIcon:IconButton(icon:Icon(_hideConfirm?Icons.visibility:Icons.visibility_off),onPressed:()=>setState(()=>_hideConfirm=!_hideConfirm)))),
           ),
           const SizedBox(height:14),
-          Showcase(
-            key: _passwordSaveShowcaseKey,
+          EinoTourTarget(
+            enabled: widget.passwordTour,
+            scope: einoPasswordTourShowcaseScope,
+            targetKey: _passwordSaveShowcaseKey,
             title: 'الخطوة 4 من 4',
             description: 'مراجعة البيانات ثم تنفيذ التغيير بنفسك',
             child: FilledButton.icon(onPressed:_changingPassword?null:_changePassword,icon:const Icon(Icons.password_outlined),label:Text(_changingPassword?l10n.t('changingPassword'):l10n.t('changePassword'))),

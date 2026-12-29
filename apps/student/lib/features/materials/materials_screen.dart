@@ -5,7 +5,6 @@ import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
 import 'package:http/http.dart' as http;
 import 'package:pdfrx/pdfrx.dart';
-import 'package:showcaseview/showcaseview.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -915,8 +914,8 @@ class _MaterialsScreenState extends State<MaterialsScreen> {
                                   Expanded(
                                     child: Padding(
                                       padding: const EdgeInsetsDirectional.only(end: 58),
-                                      child: Showcase(
-                                        key: einoMaterialsSemesterKey,
+                                      child: EinoTourTarget(
+                  targetKey: einoMaterialsSemesterKey,
                                         title: 'الفصل الدراسي',
                                         description: 'اختر الفصل الذي تريد استعراض مواده.',
                                         child: DropdownButtonFormField<String>(
@@ -959,8 +958,8 @@ class _MaterialsScreenState extends State<MaterialsScreen> {
                             top: 3,
                             width: _searchExpanded ? width : 48,
                             height: 48,
-                            child: Showcase(
-                              key: einoMaterialsSearchKey,
+                            child: EinoTourTarget(
+                  targetKey: einoMaterialsSearchKey,
                               title: 'البحث',
                               description: 'افتح البحث واكتب اسم المادة أو الملف.',
                               child: AnimatedContainer(
@@ -1113,8 +1112,8 @@ class _MaterialsScreenState extends State<MaterialsScreen> {
                     order: groupIndex,
                     child: Padding(
                     padding: const EdgeInsets.only(bottom: 9),
-                    child: Showcase(
-                      key: _tourKeyForMaterialGroup(groupIndex),
+                    child: EinoTourTarget(
+                  targetKey: _tourKeyForMaterialGroup(groupIndex),
                       title: 'المواد والملفات',
                       description: 'افتح مجموعة المادة لعرض الملفات المتاحة.',
                       child: AppCard(

@@ -57,6 +57,7 @@ class _TrinexShellState extends State<TrinexShell>
   bool _guidedTourActionRunning = false;
   bool _guidedTourCheckRunning = false;
   bool _guidedTourCheckRequested = false;
+  int _guidedTourCheckGeneration = 0;
   double _navigationHideProgress = 0;
   static const double _navigationHeight = 86;
   double _edgeDragDistance = 0;
@@ -327,30 +328,43 @@ class _TrinexShellState extends State<TrinexShell>
   }
 
   Future<void> _checkPendingGuidedTour() async {
-    // Eino's route-scoped ShowcaseView tour owns the spotlight while a `tour`
-    // query parameter is active. Never stack the legacy onboarding painter on
-    // top of it: two independent spotlight layers can expose large grey blocks
-    // on Android compositors and produce incorrect target cut-outs.
-    if (widget.featureTourId != null) return;
+    // Eino's route-scoped showcase owns the spotlight while a feature-tour
+    // route is active. Invalidate any pending legacy-tour startup as well.
+    if (widget.featureTourId != null) {
+      _guidedTourCheckGeneration++;
+      _guidedTourCheckRequested = false;
+      return;
+    }
     if (_guidedTourCheckRunning || _guidedTourStep != null) {
       _guidedTourCheckRequested = true;
       return;
     }
+
+    final generation = ++_guidedTourCheckGeneration;
+    bool isCurrent() => mounted &&
+        generation == _guidedTourCheckGeneration &&
+        widget.featureTourId == null;
+
     _guidedTourCheckRunning = true;
     _guidedTourCheckRequested = false;
     try {
       final authStorage = AppDependencies.instance.authStorage;
       final profile = await authStorage.profile;
-      final studentNumber = ((profile?['studentNumber'] ?? await authStorage.studentNumber) ?? '').toString().trim();
-      if (studentNumber.isEmpty) return; // Guests never see the guided tour.
+      if (!isCurrent()) return;
+      final studentNumber =
+          ((profile?['studentNumber'] ?? await authStorage.studentNumber) ?? '')
+              .toString()
+              .trim();
+      if (!isCurrent() || studentNumber.isEmpty) return;
+
       final preferences = AppPreferences();
       await preferences.init();
-      if (!preferences.guidedTourPending) return;
+      if (!isCurrent() || !preferences.guidedTourPending) return;
 
       // Wait for the real home content to render before placing the spotlight.
       var targetReady = false;
       for (var attempt = 0; attempt < 100; attempt++) {
-        if (!mounted) return;
+        if (!isCurrent()) return;
         final targetContext = guidedTourHomeNavKey.currentContext;
         final targetObject = targetContext?.findRenderObject();
         if (targetObject is RenderBox && targetObject.hasSize) {
@@ -359,7 +373,7 @@ class _TrinexShellState extends State<TrinexShell>
         }
         await Future<void>.delayed(const Duration(milliseconds: 200));
       }
-      if (!mounted) return;
+      if (!isCurrent()) return;
       if (widget.location != '/home' || !targetReady) {
         _guidedTourCheckRequested = widget.location != '/home' || !targetReady;
         return;
@@ -369,9 +383,15 @@ class _TrinexShellState extends State<TrinexShell>
       debugPrint('Could not initialize guided tour: $error\n$stackTrace');
     } finally {
       _guidedTourCheckRunning = false;
-      if (mounted && _guidedTourCheckRequested && widget.location == '/home' && _guidedTourStep == null) {
+      if (mounted &&
+          _guidedTourCheckRequested &&
+          widget.featureTourId == null &&
+          widget.location == '/home' &&
+          _guidedTourStep == null) {
         _guidedTourCheckRequested = false;
-        WidgetsBinding.instance.addPostFrameCallback((_) { if (mounted) unawaited(_checkPendingGuidedTour()); });
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) unawaited(_checkPendingGuidedTour());
+        });
       }
     }
   }
@@ -473,6 +493,16 @@ class _TrinexShellState extends State<TrinexShell>
   @override
   void didUpdateWidget(covariant TrinexShell oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.featureTourId != widget.featureTourId) {
+      _guidedTourCheckGeneration++;
+      if (widget.featureTourId != null) {
+        _guidedTourCheckRequested = false;
+      } else if (widget.location == '/home' && _guidedTourStep == null) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) unawaited(_checkPendingGuidedTour());
+        });
+      }
+    }
     if (oldWidget.location.startsWith('/eino') && !widget.location.startsWith('/eino')) {
       _playPendingEinoReturn();
     }
@@ -625,7 +655,7 @@ class _TrinexShellState extends State<TrinexShell>
                                     sourceContext: sourceContext,
                                     source: source,
                                   ),
-                                  child: EinoFeatureTourHost(featureId: widget.featureTourId, child: widget.child),
+                                  child: EinoFeatureTourHost(featureId: widget.featureTourId, routePath: widget.location, child: widget.child),
                                 ),
                               ),
                             ),

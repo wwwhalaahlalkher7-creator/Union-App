@@ -2,7 +2,6 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
-import 'package:showcaseview/showcaseview.dart';
 
 import '../../shared/widgets/trinex_refresh.dart';
 import '../../core/localization/app_localizations.dart';
@@ -162,8 +161,8 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
                 style: TextStyle(color: context.colors.onSurfaceVariant, fontSize: 11.5),
               ),
               const SizedBox(height: 12),
-              Showcase(
-                key: einoScheduleViewKey,
+              EinoTourTarget(
+                  targetKey: einoScheduleViewKey,
                 title: 'طريقة العرض',
                 description: 'بدّل بين عرض الأسبوع والشهر.',
                 child: SegmentedButton<_ScheduleView>(
@@ -179,8 +178,8 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
               )),
               const SizedBox(height: 10),
               if (_view == _ScheduleView.week) ...[
-                Showcase(
-                  key: einoSchedulePeriodKey,
+                EinoTourTarget(
+                  targetKey: einoSchedulePeriodKey,
                   title: 'التنقل بين الفترات',
                   description: 'استخدم السهمين للتنقل بين الأسابيع.',
                   child: _PeriodNavigation(
@@ -192,8 +191,8 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
                   onNext: () => _moveWeek(1),
                 )),
                 const SizedBox(height: 8),
-                Showcase(
-                  key: einoScheduleDaysKey,
+                EinoTourTarget(
+                  targetKey: einoScheduleDaysKey,
                   title: 'اختيار اليوم',
                   description: 'اختر يوماً لعرض محاضراته.',
                   child: _WeekStrip(
@@ -202,8 +201,8 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
                   onSelected: _selectDate,
                 )),
               ] else ...[
-                Showcase(
-                  key: einoSchedulePeriodKey,
+                EinoTourTarget(
+                  targetKey: einoSchedulePeriodKey,
                   title: 'التنقل بين الفترات',
                   description: 'استخدم السهمين للتنقل بين الأشهر.',
                   child: _PeriodNavigation(
@@ -247,8 +246,8 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
                 ],
               ),
               const SizedBox(height: 8),
-              Showcase(
-                key: einoScheduleLecturesKey,
+              EinoTourTarget(
+                  targetKey: einoScheduleLecturesKey,
                 title: 'المحاضرات',
                 description: 'تظهر هنا محاضرات اليوم المحدد. اضغط على محاضرة لفتح مادتها عندما يكون ذلك متاحاً.',
                 child: Column(

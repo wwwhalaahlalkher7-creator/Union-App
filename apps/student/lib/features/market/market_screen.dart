@@ -1,5 +1,4 @@
 import 'package:material_ui/material_ui.dart';
-import 'package:showcaseview/showcaseview.dart';
 import '../../shared/widgets/eino_tour_targets.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -127,8 +126,8 @@ class _MarketScreenState extends State<MarketScreen> {
                   style: TextStyle(color: colors.onSurfaceVariant),
                 ),
                 const SizedBox(height: 14),
-                Showcase(
-                  key: einoMarketSearchKey,
+                EinoTourTarget(
+                  targetKey: einoMarketSearchKey,
                   title: 'البحث في السوق',
                   description: 'ابحث عن عرض أو خدمة منشورة.',
                   child: TextField(
@@ -143,8 +142,8 @@ class _MarketScreenState extends State<MarketScreen> {
                 ),
                 if (categories.isNotEmpty) ...[
                   const SizedBox(height: 10),
-                  Showcase(
-                    key: einoMarketFiltersKey,
+                  EinoTourTarget(
+                  targetKey: einoMarketFiltersKey,
                     title: 'تصنيفات السوق',
                     description: 'اختر تصنيفًا لتصفية العروض.',
                     child: SingleChildScrollView(
@@ -191,8 +190,8 @@ class _MarketScreenState extends State<MarketScreen> {
                   Padding(
                     padding: const EdgeInsets.only(bottom: 12),
                     child: itemIndex == 0
-                        ? Showcase(
-                            key: einoMarketItemsKey,
+                        ? EinoTourTarget(
+                  targetKey: einoMarketItemsKey,
                             title: 'العروض المنشورة',
                             description: 'راجع تفاصيل العرض قبل التواصل.',
                             child: _MarketItemCard(

@@ -1,5 +1,4 @@
 import 'package:material_ui/material_ui.dart';
-import 'package:showcaseview/showcaseview.dart';
 
 import '../../shared/widgets/trinex_refresh.dart';
 import '../../core/di/app_dependencies.dart';
@@ -208,8 +207,8 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
             builder: (context, _) {
               final active = MaterialDownloadRuntime.instance.tasksForOwner(_ownerKey);
               if (active.isEmpty) return const SizedBox.shrink();
-              return Showcase(
-                key: einoDownloadsActiveKey,
+              return EinoTourTarget(
+                  targetKey: einoDownloadsActiveKey,
                 title: 'التنزيلات الجارية',
                 description: 'تابع تقدم الملفات الجارية وأوقف التنزيل أو استأنفه.',
                 child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -272,8 +271,8 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
                     if (accepted) await _deleteItem(item);
                     return accepted;
                   },
-                  child: Showcase(
-                    key: _tourKeyForSavedItem(item.materialId),
+                  child: EinoTourTarget(
+                  targetKey: _tourKeyForSavedItem(item.materialId),
                     title: 'الملفات المحفوظة',
                     description: 'افتح الملف لقراءته أو احفظ نسخة منه خارج التطبيق.',
                     child: AppCard(

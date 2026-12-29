@@ -206,10 +206,15 @@ console.log('Eino app-guide registry consistency: passed');
   const tourHost = await readFile(new URL('../apps/student/lib/shared/widgets/eino_feature_tour_host.dart', import.meta.url), 'utf8');
   assert.match(shell, /EinoFeatureTourHost\(featureId: widget\.featureTourId/);
   assert.match(tourHost, /ShowcaseView\.register\(/);
-  assert.match(tourHost, /ShowcaseView\.get\(\)\.startShowCase\(/);
-  assert.match(tourHost, /Showcase\(/);
+  assert.match(tourHost, /ShowcaseView\.getNamed\(einoFeatureTourShowcaseScope\)/);
+  assert.match(tourHost, /view\.startShowCase\(/);
+  assert.match(tourHost, /EinoTourVisibility\(/);
+  assert.match(tourHost, /_tourCompleted/);
+  const tourTargets = await readFile(new URL('../apps/student/lib/shared/widgets/eino_tour_targets.dart', import.meta.url), 'utf8');
+  assert.match(tourTargets, /if \(!shouldAttach\) return child;/);
+  assert.match(tourTargets, /return Showcase\(/);
   assert.match(tourHost, /Timer\.periodic/);
-  assert.match(tourHost, /EinoFace\(size: 48/);
+  assert.match(tourHost, /EinoFace\(\s*size: 48/);
   const accountScreen = await readFile(new URL('../apps/student/lib/features/settings/student_account_screen.dart', import.meta.url), 'utf8');
   const einoScreen = await readFile(new URL('../apps/student/lib/features/eino/eino_screen.dart', import.meta.url), 'utf8');
   assert.match(accountScreen, /globalFloatingActionWidget:/);
@@ -231,18 +236,18 @@ console.log('Eino in-conversation guided tour UI contract: passed');
   assert.match(targets, /case 'schedule':[\s\S]*einoScheduleViewKey[\s\S]*einoSchedulePeriodKey[\s\S]*einoScheduleDaysKey[\s\S]*einoScheduleLecturesKey/);
   assert.match(targets, /case 'materials':[\s\S]*einoMaterialsSemesterKey[\s\S]*einoMaterialsSearchKey[\s\S]*einoMaterialsListKey/);
   assert.match(targets, /case 'downloads':[\s\S]*einoDownloadsActiveKey[\s\S]*einoDownloadsListKey/);
-  assert.match(host, /configuredSteps\.where\(\(step\) => ShowcaseView\.get\(\)\.isTargetRendered\(step\.key\)\)/);
-  assert.match(host, /_activeSteps\.map\(\(step\) => step\.key\)/);
+  assert.match(host, /configuredSteps[\s\S]*?view\.isTargetRendered\(step\.key\)/);
+  assert.match(host, /visibleSteps\.map\(\(step\) => step\.key\)/);
   for (const key of ['einoScheduleViewKey', 'einoSchedulePeriodKey', 'einoScheduleDaysKey', 'einoScheduleLecturesKey']) {
-    assert.ok(schedule.includes(`key: ${key}`), `Schedule must attach real Showcase target ${key}`);
+    assert.ok(schedule.includes(`targetKey: ${key}`), `Schedule must attach real Showcase target ${key}`);
   }
   for (const key of ['einoMaterialsSemesterKey', 'einoMaterialsSearchKey']) {
-    assert.ok(materials.includes(`key: ${key}`), `Materials must attach real Showcase target ${key}`);
+    assert.ok(materials.includes(`targetKey: ${key}`), `Materials must attach real Showcase target ${key}`);
   }
-  assert.match(materials, /key: _tourKeyForMaterialGroup\(groupIndex\)/);
+  assert.match(materials, /targetKey: _tourKeyForMaterialGroup\(groupIndex\)/);
   assert.match(materials, /index == 0[\s\S]*?einoMaterialsListKey/);
-  assert.ok(downloads.includes('key: einoDownloadsActiveKey'));
-  assert.match(downloads, /key: _tourKeyForSavedItem\(item\.materialId\)/);
+  assert.ok(downloads.includes('targetKey: einoDownloadsActiveKey'));
+  assert.match(downloads, /targetKey: _tourKeyForSavedItem\(item\.materialId\)/);
 }
 console.log('Eino element-level multi-step tour anchors: passed');
 
@@ -266,7 +271,7 @@ console.log('Eino element-level multi-step tour anchors: passed');
     assert.match(targets, new RegExp(`case '${feature}':[\\s\\S]*${keys[0]}[\\s\\S]*${keys.at(-1)}`));
     for (const key of keys) {
       const source = feature === 'tools' && key === 'einoToolsInputKey' ? screens.converter : screens[feature];
-      assert.ok(source.includes(`key: ${key}`), `${feature} must attach real Showcase target ${key}`);
+      assert.ok(source.includes(`targetKey: ${key}`), `${feature} must attach real Showcase target ${key}`);
     }
   }
 }
@@ -302,7 +307,7 @@ console.log('Eino additional element-level tours (tools/profile/home/market/medi
       assert.ok(position > previous, `${feature} tour step ${key} must be registered in order`);
       previous = position;
     }
-    for (const key of keys) assert.ok(sourceFor[feature].includes(`key: ${key}`), `${feature} must attach real Showcase target ${key}`);
+    for (const key of keys) assert.ok(sourceFor[feature].includes(`targetKey: ${key}`), `${feature} must attach real Showcase target ${key}`);
   }
   assert.match(screens.feedback, /إينو لا ترسله نيابةً عنك/);
 }

@@ -2,7 +2,6 @@ import 'dart:typed_data';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:showcaseview/showcaseview.dart';
 import '../../shared/widgets/eino_tour_targets.dart';
 import 'package:go_router/go_router.dart';
 
@@ -292,8 +291,8 @@ class _StudentScreenState extends State<StudentScreen> {
             physics: const AlwaysScrollableScrollPhysics(),
             padding: const EdgeInsetsDirectional.fromSTEB(14.72, 12, 14.72, 92),
             children: [
-              Showcase(
-                key: einoStudentHeaderKey,
+              EinoTourTarget(
+                  targetKey: einoStudentHeaderKey,
                 title: 'ملفك الطلابي',
                 description: 'هذه واجهة هويتك ومعلوماتك الأكاديمية.',
                 child: _buildProfileHeader(
@@ -332,8 +331,8 @@ class _StudentScreenState extends State<StudentScreen> {
                 ),
               ],
               const SizedBox(height: 10),
-              Showcase(
-                key: einoStudentStatsKey,
+              EinoTourTarget(
+                  targetKey: einoStudentStatsKey,
                 title: 'مؤشرات التقدم',
                 description: 'مستواك ونقاطك وفصلك الدراسي.',
                 child: AppCard(

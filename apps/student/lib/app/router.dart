@@ -29,6 +29,7 @@ import '../features/splash/splash_screen.dart';
 import '../features/tools/tools_screen.dart';
 import '../features/xp/xp_screen.dart';
 import '../shared/widgets/trinex_shell.dart';
+import '../shared/widgets/eino_feature_tour_host.dart';
 import '../shared/widgets/student_access_gate.dart';
 import '../shared/widgets/auth_route_transition.dart';
 import '../shared/widgets/eino_route_transition.dart';
@@ -135,13 +136,13 @@ GoRouter buildRouter({
           ? Map<String, dynamic>.from(state.extra as Map)
           : null,
     )),
-    GoRoute(path: '/tools', builder: (_, _) => const ToolsScreen()),
-    GoRoute(path: '/market', builder: (_, _) => const MarketScreen()),
+    GoRoute(path: '/tools', builder: (_, state) => EinoFeatureTourHost(featureId: state.uri.queryParameters['tour'], routePath: state.uri.path, child: const ToolsScreen())),
+    GoRoute(path: '/market', builder: (_, state) => EinoFeatureTourHost(featureId: state.uri.queryParameters['tour'], routePath: state.uri.path, child: const MarketScreen())),
     GoRoute(path: '/recent', builder: (_, _) => const RecentScreen()),
-    GoRoute(path: '/xp', builder: (_, _) => const StudentAccessGate(child: XpScreen())),
-    GoRoute(path: '/notifications', builder: (_, _) => const NotificationsScreen()),
+    GoRoute(path: '/xp', builder: (_, state) => StudentAccessGate(child: EinoFeatureTourHost(featureId: state.uri.queryParameters['tour'], routePath: state.uri.path, child: const XpScreen()))),
+    GoRoute(path: '/notifications', builder: (_, state) => EinoFeatureTourHost(featureId: state.uri.queryParameters['tour'], routePath: state.uri.path, child: const NotificationsScreen())),
     GoRoute(path: '/notification-preferences', builder: (_, _) => const StudentAccessGate(child: NotificationPreferencesScreen())),
-    GoRoute(path: '/general-chat', builder: (_, state) => StudentAccessGate(child: GeneralChatScreen(highlightMessageId: state.uri.queryParameters['messageId']))),
+    GoRoute(path: '/general-chat', builder: (_, state) => StudentAccessGate(child: EinoFeatureTourHost(featureId: state.uri.queryParameters['tour'], routePath: state.uri.path, child: GeneralChatScreen(highlightMessageId: state.uri.queryParameters['messageId'])))),
     GoRoute(
       path: '/eino',
       pageBuilder: (_, state) {
@@ -181,6 +182,6 @@ GoRouter buildRouter({
     ),
     GoRoute(path: '/edit-profile', builder: (_, state) => StudentAccountScreen(passwordTour: state.uri.queryParameters['tour'] == 'password')),
     GoRoute(path: '/account-settings', builder: (_, state) => StudentAccountScreen(passwordTour: state.uri.queryParameters['tour'] == 'password')),
-    GoRoute(path: '/settings', builder: (_, _) => SettingsScreen(currentThemeMode: themeMode(), onThemeModeChanged: onThemeModeChanged, locale: locale(), onLocaleChanged: onLocaleChanged, accentColorId: accentColorId?.call(), onAccentColorChanged: onAccentColorChanged)),
+    GoRoute(path: '/settings', builder: (_, state) => EinoFeatureTourHost(featureId: state.uri.queryParameters['tour'], routePath: state.uri.path, child: SettingsScreen(currentThemeMode: themeMode(), onThemeModeChanged: onThemeModeChanged, locale: locale(), onLocaleChanged: onLocaleChanged, accentColorId: accentColorId?.call(), onAccentColorChanged: onAccentColorChanged))),
   ]);
 }

@@ -1,6 +1,5 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
-import 'package:showcaseview/showcaseview.dart';
 
 import '../../core/localization/app_localizations.dart';
 import '../../shared/widgets/app_card.dart';
@@ -45,8 +44,8 @@ class MoreScreen extends StatelessWidget {
               ),
         ),
         const SizedBox(height: 16),
-        Showcase(
-          key: einoMoreServicesKey,
+        EinoTourTarget(
+                  targetKey: einoMoreServicesKey,
           title: 'الخدمات',
           description: 'هذه شبكة الخدمات والأقسام المتاحة في التطبيق.',
           child: GridView.builder(

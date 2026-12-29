@@ -6,12 +6,19 @@ import 'package:showcaseview/showcaseview.dart';
 import '../../features/eino/eino_face.dart';
 import 'eino_tour_targets.dart';
 
-/// Starts a conversational Eino spotlight when navigation carries a validated
-/// `tour` id. The route and narration are selected locally from this allowlist.
+/// Runs an Eino spotlight only while the validated tour belongs to the
+/// currently displayed route. ShowcaseView owns an OverlayEntry, so its scope
+/// must be dismissed and unregistered whenever the route changes.
 class EinoFeatureTourHost extends StatefulWidget {
-  const EinoFeatureTourHost({required this.featureId, required this.child, super.key});
+  const EinoFeatureTourHost({
+    required this.featureId,
+    required this.routePath,
+    required this.child,
+    super.key,
+  });
 
   final String? featureId;
+  final String routePath;
   final Widget child;
 
   @override
@@ -19,10 +26,13 @@ class EinoFeatureTourHost extends StatefulWidget {
 }
 
 class _EinoFeatureTourHostState extends State<EinoFeatureTourHost> {
-  final GlobalKey _focusKey = GlobalKey(debugLabel: 'eino-feature-tour-focus');
   final ValueNotifier<String> _narration = ValueNotifier<String>('');
+  bool _registered = false;
   bool _started = false;
-  List<EinoTourStep>? _steps;
+  bool _tourCompleted = false;
+  bool _cleanupInProgress = false;
+  int _generation = 0;
+  Timer? _retryTimer;
   List<EinoTourStep> _activeSteps = const [];
 
   static const _guides = <String, (String, String)>{
@@ -42,87 +52,180 @@ class _EinoFeatureTourHostState extends State<EinoFeatureTourHost> {
     'feedback': ('الملاحظات والبلاغات', 'من هنا يمكنك إرسال ملاحظة أو بلاغ. اختر التصنيف المناسب، واشرح المشكلة، ثم راجع التفاصيل وأرسلها بنفسك.'),
   };
 
+  static const _routeByGuide = <String, String>{
+    'home': '/home',
+    'schedule': '/schedule',
+    'materials': '/materials',
+    'downloads': '/downloads',
+    'media': '/media',
+    'student': '/student',
+    'notifications': '/notifications',
+    'tools': '/tools',
+    'market': '/market',
+    'xp': '/xp',
+    'more': '/more',
+    'settings': '/settings',
+    'general-chat': '/general-chat',
+    'feedback': '/feedback',
+  };
+
+  bool get _hasValidRouteGuide =>
+      _guides.containsKey(widget.featureId) &&
+      _routeByGuide[widget.featureId] == widget.routePath;
+
   @override
   void initState() {
     super.initState();
-    if (_guides.containsKey(widget.featureId)) {
-      ShowcaseView.register(
-        enableAutoScroll: true,
-        disableBarrierInteraction: true,
-        // Avoid BackdropFilter blur: some Android GPU/compositor combinations
-        // render the blurred layer as a solid grey rectangle over the page.
-        // The dimmed Showcase barrier is enough to focus the highlighted target.
-        blurValue: 0,
-        onStart: (index, _) {
-          final guide = _guides[widget.featureId];
-          if (guide == null) return;
-          final steps = _activeSteps;
-          final current = (index ?? 0).clamp(0, (steps.isEmpty ? 1 : steps.length) - 1);
-          _narration.value = steps.isEmpty ? guide.$2 : steps[current].message;
-        },
-        onFinish: () => _narration.value = '',
-        onDismiss: (_) => _narration.value = '',
-        globalFloatingActionWidget: (_) => FloatingActionWidget(
-          left: 16,
-          bottom: 18,
-          child: ValueListenableBuilder<String>(
-            valueListenable: _narration,
-            builder: (context, text, _) => text.isEmpty ? const SizedBox.shrink() : _EinoStreamingCoach(text: text),
-          ),
-        ),
-      );
-    }
+    _registerForCurrentRoute();
   }
 
   @override
   void didUpdateWidget(covariant EinoFeatureTourHost oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.featureId != widget.featureId) _started = false;
+    if (oldWidget.featureId == widget.featureId &&
+        oldWidget.routePath == widget.routePath) {
+      return;
+    }
+
+    // A ShellRoute keeps its State while GoRouter swaps the page below it.
+    // Tear down the previous OverlayEntry before the new route is painted.
+    _stopAndUnregister();
+    _started = false;
+    _tourCompleted = false;
+    _activeSteps = const [];
+    _registerForCurrentRoute();
+  }
+
+  void _registerForCurrentRoute() {
+    if (!_hasValidRouteGuide || _registered) return;
+
+    ShowcaseView.register(
+      scope: einoFeatureTourShowcaseScope,
+      enableAutoScroll: true,
+      disableBarrierInteraction: true,
+      skipIfTargetNotPresent: true,
+      blurValue: 0,
+      overlayColor: Colors.black,
+      overlayOpacity: .68,
+      onStart: (index, _) {
+        if (!mounted) return;
+        final steps = _activeSteps;
+        if (steps.isEmpty) {
+          _narration.value = _guides[widget.featureId]?.$2 ?? '';
+          return;
+        }
+        final current = (index ?? 0).clamp(0, steps.length - 1).toInt();
+        _narration.value = steps[current].message;
+      },
+      onFinish: _handleTourEnded,
+      onDismiss: (_) => _handleTourEnded(),
+      globalFloatingActionWidget: (_) => FloatingActionWidget(
+        left: 16,
+        bottom: 18,
+        child: ValueListenableBuilder<String>(
+          valueListenable: _narration,
+          builder: (context, text, _) => text.isEmpty
+              ? const SizedBox.shrink()
+              : _EinoStreamingCoach(text: text),
+        ),
+      ),
+    );
+    _registered = true;
+  }
+
+  void _handleTourEnded() {
+    if (!mounted || _cleanupInProgress) return;
+    _narration.value = '';
+    if (_tourCompleted) return;
+    setState(() => _tourCompleted = true);
+  }
+
+  void _stopAndUnregister() {
+    _cleanupInProgress = true;
+    _generation++;
+    _retryTimer?.cancel();
+    _retryTimer = null;
+    _narration.value = '';
+    _activeSteps = const [];
+
+    if (!_registered) {
+      _cleanupInProgress = false;
+      return;
+    }
+    try {
+      final view = ShowcaseView.getNamed(einoFeatureTourShowcaseScope);
+      if (view.isShowcaseRunning) view.dismiss();
+      view.unregister();
+    } catch (error, stackTrace) {
+      // Keep navigation usable even if the package has already released its
+      // scope during a rapid route transition.
+      debugPrint('Could not clean up Eino showcase scope: $error\n$stackTrace');
+    } finally {
+      _registered = false;
+      _cleanupInProgress = false;
+    }
+  }
+
+  void _scheduleTourStart(int generation, int attemptsLeft) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_registered || generation != _generation ||
+          !_hasValidRouteGuide) {
+        return;
+      }
+
+      final configuredSteps = einoTourStepsFor(widget.featureId);
+      if (configuredSteps == null || configuredSteps.isEmpty) {
+        debugPrint('Eino tour has no target definitions for ${widget.featureId}.');
+        return;
+      }
+
+      final view = ShowcaseView.getNamed(einoFeatureTourShowcaseScope);
+      final visibleSteps = configuredSteps
+          .where((step) => view.isTargetRendered(step.key))
+          .toList(growable: false);
+
+      if (visibleSteps.isEmpty) {
+        if (attemptsLeft > 0) {
+          _retryTimer = Timer(const Duration(milliseconds: 150), () {
+            _scheduleTourStart(generation, attemptsLeft - 1);
+          });
+        } else {
+          debugPrint('Eino tour targets were not rendered for ${widget.featureId}.');
+        }
+        return;
+      }
+
+      _activeSteps = visibleSteps;
+      view.startShowCase(
+        visibleSteps.map((step) => step.key).toList(growable: false),
+      );
+    });
   }
 
   @override
   void dispose() {
-    if (_guides.containsKey(widget.featureId)) ShowcaseView.get().unregister();
+    _stopAndUnregister();
     _narration.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    final guide = _guides[widget.featureId];
-    if (guide == null) return widget.child;
-    _steps = einoTourStepsFor(widget.featureId);
-    if (!_started) {
+    final steps = _hasValidRouteGuide
+        ? einoTourStepsFor(widget.featureId)
+        : null;
+    final tourEnabled =
+        _registered && !_tourCompleted && steps != null && steps.isNotEmpty;
+
+    // Keep normal pages completely free of Showcase wrappers. Only the route
+    // carrying a validated Eino tour id may attach targets to ShowcaseView.
+    if (tourEnabled && !_started) {
       _started = true;
-      void startWhenTargetsAreReady(int attemptsLeft) {
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (!mounted) return;
-          final configuredSteps = _steps;
-          _activeSteps = configuredSteps == null
-              ? const []
-              : configuredSteps.where((step) => ShowcaseView.get().isTargetRendered(step.key)).toList(growable: false);
-          if (configuredSteps != null && _activeSteps.isEmpty) {
-            if (attemptsLeft > 0) {
-              Future<void>.delayed(const Duration(milliseconds: 150), () {
-                if (mounted) startWhenTargetsAreReady(attemptsLeft - 1);
-              });
-            }
-            return;
-          }
-          final keys = configuredSteps == null
-              ? [_focusKey]
-              : _activeSteps.map((step) => step.key).toList(growable: false);
-          ShowcaseView.get().startShowCase(keys);
-        });
-      }
-      startWhenTargetsAreReady(24);
+      _scheduleTourStart(_generation, 24);
     }
-    if (_steps != null) return widget.child;
-    return Showcase(
-      key: _focusKey,
-      title: guide.$1,
-      description: 'دعني أشرح لك هذا القسم.',
-      targetPadding: const EdgeInsets.all(8),
+
+    return EinoTourVisibility(
+      enabled: tourEnabled,
       child: widget.child,
     );
   }
@@ -131,6 +234,7 @@ class _EinoFeatureTourHostState extends State<EinoFeatureTourHost> {
 class _EinoStreamingCoach extends StatefulWidget {
   const _EinoStreamingCoach({required this.text});
   final String text;
+
   @override
   State<_EinoStreamingCoach> createState() => _EinoStreamingCoachState();
 }
@@ -140,9 +244,17 @@ class _EinoStreamingCoachState extends State<_EinoStreamingCoach> {
   int _visible = 0;
 
   @override
-  void initState() { super.initState(); _type(); }
+  void initState() {
+    super.initState();
+    _type();
+  }
+
   @override
-  void didUpdateWidget(covariant _EinoStreamingCoach oldWidget) { super.didUpdateWidget(oldWidget); if (oldWidget.text != widget.text) _type(); }
+  void didUpdateWidget(covariant _EinoStreamingCoach oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.text != widget.text) _type();
+  }
+
   void _type() {
     _timer?.cancel();
     _visible = 0;
@@ -152,8 +264,13 @@ class _EinoStreamingCoachState extends State<_EinoStreamingCoach> {
       setState(() => _visible = (_visible + 2).clamp(0, widget.text.length));
     });
   }
+
   @override
-  void dispose() { _timer?.cancel(); super.dispose(); }
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
@@ -167,13 +284,35 @@ class _EinoStreamingCoachState extends State<_EinoStreamingCoach> {
           color: colors.surface,
           borderRadius: BorderRadius.circular(20),
           border: Border.all(color: colors.primary.withValues(alpha: .6)),
-          boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: .24), blurRadius: 22, offset: const Offset(0, 7))],
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: .24),
+              blurRadius: 22,
+              offset: const Offset(0, 7),
+            ),
+          ],
         ),
-        child: Row(children: [
-          Expanded(child: Text(widget.text.substring(0, _visible), style: TextStyle(color: colors.onSurface, height: 1.45, fontSize: 13.5, fontWeight: FontWeight.w600))),
-          const SizedBox(width: 10),
-          EinoFace(size: 48, talking: _visible < widget.text.length, mood: EinoMood.talking),
-        ]),
+        child: Row(
+          children: [
+            Expanded(
+              child: Text(
+                widget.text.substring(0, _visible),
+                style: TextStyle(
+                  color: colors.onSurface,
+                  height: 1.45,
+                  fontSize: 13.5,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+            const SizedBox(width: 10),
+            EinoFace(
+              size: 48,
+              talking: _visible < widget.text.length,
+              mood: EinoMood.talking,
+            ),
+          ],
+        ),
       ),
     );
   }

@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
-import 'package:showcaseview/showcaseview.dart';
 
 import '../../shared/widgets/eino_tour_targets.dart';
 
@@ -170,7 +169,8 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
               physics: const AlwaysScrollableScrollPhysics(),
               padding: const EdgeInsetsDirectional.fromSTEB(14.72, 7.36, 14.72, 33.12),
               children: [
-                Showcase(key: einoNotificationsSummaryKey, title: 'ملخص الإشعارات', description: 'عدد الإشعارات غير المقروءة يظهر هنا.', child: _UnreadSummary(items: all)),
+                EinoTourTarget(
+                  targetKey: einoNotificationsSummaryKey, title: 'ملخص الإشعارات', description: 'عدد الإشعارات غير المقروءة يظهر هنا.', child: _UnreadSummary(items: all)),
                 const SizedBox(height: 14),
                 if (items.isEmpty)
                   AppStateView.empty(
@@ -181,8 +181,8 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                 else
                   for (var index = 0; index < items.length; index++) ...[
                     if (index == 0)
-                      Showcase(
-                        key: einoNotificationsListKey,
+                      EinoTourTarget(
+                  targetKey: einoNotificationsListKey,
                         title: 'قائمة الإشعارات',
                         description: 'افتح الإشعار للقراءة أو اضغط مطولاً لحذفه.',
                         child: GestureDetector(

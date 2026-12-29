@@ -1,5 +1,4 @@
 import 'package:material_ui/material_ui.dart';
-import 'package:showcaseview/showcaseview.dart';
 import '../../shared/widgets/eino_tour_targets.dart';
 
 import '../../core/localization/app_localizations.dart';
@@ -49,8 +48,8 @@ class _ToolsScreenState extends State<ToolsScreen> with SingleTickerProviderStat
         title: Text(l10n.t('toolsTitle')),
         bottom: PreferredSize(
           preferredSize: tabs.preferredSize,
-          child: Showcase(
-            key: einoToolsTabsKey,
+          child: EinoTourTarget(
+                  targetKey: einoToolsTabsKey,
             title: 'اختيار الأداة',
             description: 'اختر نوع الأداة الهندسية من علامات التبويب.',
             child: tabs,
