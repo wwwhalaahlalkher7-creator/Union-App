@@ -15,6 +15,8 @@ cd apps/student
 flutter pub get
 flutter analyze
 flutter test
+# Regenerate the primary Android launcher/adaptive/monochrome icon resources.
+dart run launcher_icons
 ```
 
 للبناء:
@@ -30,6 +32,16 @@ flutter build appbundle --release
 cd apps/student
 python3 tool/sync_version.py
 ```
+
+## Launcher icons
+
+- The 1024×1024 default PNG is `assets/icons/trinex_icon.png`.
+- `launcher_icons.yaml` configures legacy, adaptive, and Android 13 monochrome output; its transparent source art lives under `tool/icon_sources/` so it is not bundled as Flutter runtime assets.
+- Only the default 1024px icon and four seasonal 1024px master images are kept as artwork. The two reusable transparent adaptive layers (foreground and monochrome) are shared by all occasions; seasonal foreground duplicates are deliberately not stored.
+- `launcher_icons.yaml` is actively consumed by `dart run launcher_icons` to generate the default legacy, adaptive, and Android 13 monochrome resources. `tool/generate_seasonal_launcher_icons.dart` creates the density PNGs required by Dynamic App Icon Plus. All generated density PNGs are git-ignored and are included in the APK only after build preparation.
+- Seasonal occasions: Sudan Independence Day (19 December), Ramadan, Eid al-Fitr, and Eid al-Adha. Dynamic App Icon Plus requires Android API 24, so the student app minimum is clamped to API 24 (Android 7.0). The resolver is offline and checks dates on startup/resume; it does not schedule background work.
+- Seasonal changes are queued with `deferUntilBackground: true` and flushed on `AppLifecycleState.paused`. Do not move the launcher filter back onto `MainActivity`; preserve the `.default` alias and the debug-only launcher overlay.
+- Before any Android build (including local debug builds), run `flutter pub get` then `bash tool/prepare_launcher_icons.sh`. CI runs this automatically. After changing artwork, run `python3 ../../ci/seasonal_app_icons_check.py` from the repository root.
 
 ## Backend
 

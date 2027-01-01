@@ -107,12 +107,15 @@ python3 ci/web_security_check.py
 
 قبل تفعيل النشر في مستودع جديد، أعد إعداد GitHub Secrets / Variables المطلوبة في `docs/CONFIGURATION.md` وراجع `docs/DEPLOYMENT.md`. لم يتم تنفيذ نشر فعلي أو الاتصال بخدمات الإنتاج خلال إعداد هذا المستودع.
 
-## مستندات أساسية
+## المستندات التشغيلية
 
 - `docs/ARCHITECTURE.md` — معمارية النظام.
 - `docs/CONFIGURATION.md` — متغيرات الإعداد والأسرار.
 - `docs/DEVELOPMENT.md` — التطوير المحلي.
 - `docs/DEPLOYMENT.md` — النشر.
 - `docs/RELEASE.md` — إصدار تطبيق الطلاب.
-- `docs/UNION_APP_MERGE_2.0.4.md` — سجل دمج Union-App والتحقق من الإصدار 2.0.4.
+- `docs/ADMIN_IMPORTS.md` — استيراد سجلات الإدارة.
+- `docs/API.md` و`docs/DATABASE_SCHEMA.md` — عقود API ومخطط D1.
+- `docs/TROUBLESHOOTING.md` — معالجة الأعطال.
+- `ci/CLOUDFLARE-SECRET-SYNC.md` — مزامنة أسرار Worker ضمن نشر Backend.
 - `apps/admin/docs/ARCHITECTURE.md` — معمارية تطبيق الإدارة.

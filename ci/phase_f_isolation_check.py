@@ -18,7 +18,6 @@ lab_manifest = ROOT / 'experiments/phase-f/lab/pubspec.yaml'
 # Package -> app manifest -> source file that consumes it.
 adopted = {
     'cached_network_image': {
-        student_manifest: ROOT / 'apps/student/lib/shared/widgets/app_network_image.dart',
         admin_manifest: ROOT / 'apps/admin/lib/src/shared/admin_network_image.dart',
     },
     'flutter_image_compress': {
@@ -51,11 +50,18 @@ for manifest in (student_manifest, admin_manifest):
         if re.search(rf'^\s*{re.escape(package)}\s*:', manifest_text, re.MULTILINE):
             errors.append(f'{package} is not approved for production but appears in {manifest.relative_to(ROOT)}')
 
+# Student AppNetworkImage deliberately uses Flutter's decoded in-memory cache;
+# persistent disk caching is scoped to the admin app only.
+student_network_image = (ROOT / 'apps/student/lib/shared/widgets/app_network_image.dart').read_text(encoding='utf-8')
+if 'Image.network(' not in student_network_image or 'cached_network_image' in student_network_image:
+    errors.append('Student AppNetworkImage must retain its in-memory Image.network implementation')
+if re.search(r'^\s*cached_network_image\s*:', student_manifest.read_text(encoding='utf-8'), re.MULTILINE):
+    errors.append('Student app must not add disk-cached network images as a direct dependency')
+
 for path in (
     lab_manifest,
     ROOT / 'experiments/phase-f/lab/lib/main.dart',
     ROOT / 'experiments/phase-f/RESULTS.md',
-    ROOT / 'docs/IMPROVEMENT-17-PHASE-F-RESULTS.md',
 ):
     if not path.exists():
         errors.append(f'missing Phase-F experiment artifact: {path.relative_to(ROOT)}')

@@ -13,6 +13,7 @@ import 'package:sensors_plus/sensors_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../core/app_version.dart';
+import '../core/app_icons/seasonal_app_icon_service.dart';
 import '../core/analytics/usage_analytics.dart';
 import '../core/di/app_dependencies.dart';
 import '../core/localization/app_localizations.dart';
@@ -64,6 +65,8 @@ class _TrinexAppState extends State<TrinexApp> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    // Non-blocking seasonal icon selection; launch must never depend on it.
+    unawaited(SeasonalAppIconService.refreshForCurrentDate());
     _preferencesFuture = _bootstrap();
     _router = buildRouter(
       startupFuture: _preferencesFuture,
@@ -99,10 +102,15 @@ class _TrinexAppState extends State<TrinexApp> with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed && _shakeReady) {
-      _startShakeDetection();
+    if (state == AppLifecycleState.resumed) {
+      if (_shakeReady) _startShakeDetection();
+      // Re-check on resume to catch date changes while the process was paused.
+      unawaited(SeasonalAppIconService.refreshForCurrentDate());
     } else {
       _stopShakeDetection();
+      if (state == AppLifecycleState.paused) {
+        unawaited(SeasonalAppIconService.applyPendingChange());
+      }
     }
   }
 

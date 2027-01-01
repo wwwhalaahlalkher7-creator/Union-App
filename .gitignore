@@ -81,3 +81,7 @@ __pycache__/
 # Package-manager/cache and tool outputs
 .pnpm-store/
 .parcel-cache/
+
+# Android launcher icon PNGs are generated from the master artwork before builds.
+apps/student/android/app/src/main/res/mipmap-*/ic_launcher*.png
+apps/student/android/app/src/main/res/drawable-*/ic_launcher*.png

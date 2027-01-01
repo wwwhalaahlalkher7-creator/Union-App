@@ -153,6 +153,9 @@ jobs:
       - name: Resolve dependencies
         run: flutter pub get
 
+      - name: Generate default and seasonal Android launcher icons
+        run: bash tool/prepare_launcher_icons.sh
+
       - name: Install Android NDK with retry and integrity checks
         run: bash ../../ci/install_android_ndk.sh
 

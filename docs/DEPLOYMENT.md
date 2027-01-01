@@ -20,11 +20,13 @@ manual Production App Release
 
 Workflow: `.github/workflows/ci.yml` (jobs: `backend`, `backend_deploy`)
 
-يعمل عند تغيّر ملفات الـBackend ذات الصلة. على Pull Request يكتفي بالتحقق وdry-run، وعلى `main` ينفذ نشر Worker وتطبيق D1 migrations ومزامنة الأسرار المطلوبة.
+يعمل عند تغيّر ملفات الـBackend ذات الصلة. على Pull Request يكتفي بالتحقق وdry-run، وعلى `main` ينفذ نشر Worker وتطبيق D1 migrations ومزامنة الأسرار المطلوبة. أزيلت المزامنة المجدولة المنفصلة؛ مزامنة الأسرار أصبحت جزءًا من `ci/deploy_backend.sh` فقط.
 
 **مهم:** نشر Backend من `CI` لا يرفع رقم إصدار التطبيق. يستخرج الـworkflow رقم التطبيق من أحدث GitHub Release منشور، ويتأكد أن ملف `TRINEX.apk` موجود وقابل للتنزيل، ثم يمرر هذه القيمة صراحةً إلى Wrangler عبر `APP_VERSION`. لذلك فإن تغييرات Backend أو النسخ التجريبية لا تجعل التطبيق يعلن عن إصدار لم يُنشر بعد.
 
 إذا لم يوجد GitHub Release منشور يحتوي APK رسميًا، يفشل مسار النشر الوقائي بدلاً من تخمين رقم إصدار أو نشر رقم مرشح.
+
+لمزامنة سر تغيّر في إعدادات GitHub دون تعديل ملفات Backend، شغّل `ci.yml` يدويًا واختر `deploy_backend = true`. يبقى التشغيل اليدوي العادي دون نشر ما لم يتم تفعيل هذا الخيار.
 
 ## Flutter
 

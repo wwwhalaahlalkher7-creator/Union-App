@@ -6,6 +6,12 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      deploy_backend:
+        description: Deploy Backend and synchronize managed Cloudflare secrets
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: read
@@ -35,6 +41,7 @@ jobs:
         id: detect
         env:
           EVENT_NAME: ${{ github.event_name }}
+          DEPLOY_BACKEND: ${{ inputs.deploy_backend }}
           BEFORE_SHA: ${{ github.event.before }}
           HEAD_SHA: ${{ github.sha }}
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
@@ -45,6 +52,10 @@ jobs:
           backend_deploy=false; website_deploy=false
           if [[ "$EVENT_NAME" == "workflow_dispatch" ]]; then
             student=true; admin=true; backend=true; website=true; shared=true
+            # Manual validation remains non-deploying unless the operator opts in.
+            if [[ "${DEPLOY_BACKEND:-false}" == "true" ]]; then
+              backend_deploy=true
+            fi
           elif [[ "$EVENT_NAME" == "push" && ( -z "$BEFORE_SHA" || "$BEFORE_SHA" =~ ^0+$ ) ]]; then
             # On the first push into a fresh-history repository, validate every component
             # but do not auto-deploy production as a side effect of bootstrapping the repo.
@@ -209,6 +220,9 @@ jobs:
 
       - name: Resolve dependencies
         run: flutter pub get
+
+      - name: Generate default and seasonal Android launcher icons
+        run: bash tool/prepare_launcher_icons.sh
 
       - name: Install Android NDK with retry and integrity checks
         run: bash ../../ci/install_android_ndk.sh
@@ -444,6 +458,7 @@ jobs:
         working-directory: .
         run: |
           python3 ci/workflow_consistency_check.py
+          python3 ci/seasonal_app_icons_check.py
           python3 ci/backend_schema_check.py
           node --test services/api/test/*.test.mjs
           python3 ci/push_dispatch_check.py

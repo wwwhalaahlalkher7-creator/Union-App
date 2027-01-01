@@ -1,0 +1,10 @@
+# Generated at build time; keep only master artwork in source control.
+launcher_icons:
+  image_path: assets/icons/trinex_icon.png
+  android:
+    generate: true
+    adaptive_icon_background: "#071B36"
+    adaptive_icon_foreground: tool/icon_sources/trinex_adaptive_foreground.png
+    adaptive_icon_foreground_inset: 0
+    adaptive_icon_monochrome: tool/icon_sources/trinex_adaptive_monochrome.png
+    adaptive_icon_monochrome_inset: 0

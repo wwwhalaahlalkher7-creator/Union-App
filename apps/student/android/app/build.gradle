@@ -63,7 +63,7 @@ android {
     defaultConfig {
         applicationId = "com.leoassociation.app"
         // The local Llama runtime was retired; use Flutter's supported minimum.
-        minSdk = flutter.minSdkVersion
+        minSdk = Math.max(flutter.minSdkVersion, 24)
         targetSdk = flutter.targetSdkVersion
         versionCode = flutter.versionCode
         versionName = flutter.versionName

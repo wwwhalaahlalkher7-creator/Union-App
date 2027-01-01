@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Check CI/release workflow references stay aligned with the repository layout."""
 from pathlib import Path
+import json
 import re
 import tomllib
 
@@ -70,25 +71,32 @@ deploy_step = ci.split('      - name: Deploy backend on main (preserve published
 if 'GH_TOKEN: ${{ secrets.GH_SECRETS_READ_TOKEN }}' not in deploy_step:
     raise SystemExit('Backend deploy secret sync must use GH_SECRETS_READ_TOKEN')
 
-# Runtime secret sync is explicitly allowlisted and independently scheduled so
-# GitHub secret additions/removals are reconciled without a backend deployment.
+# Runtime secret sync is part of the backend deployment only. There is no
+# independent schedule or secret-only workflow. A manual CI dispatch may opt
+# into the same backend deployment path when repository secrets are changed.
 secret_manifest = ROOT / 'ci/cloudflare-secrets.json'
 secret_sync = ROOT / 'ci/sync_cloudflare_secrets.sh'
-secret_workflow_path = ROOT / '.github/workflows/sync-cloudflare-secrets.yml'
-if not all(path.exists() for path in (secret_manifest, secret_sync, secret_workflow_path)):
+if not secret_manifest.exists() or not secret_sync.exists():
     raise SystemExit('GitHub → Cloudflare managed-secret sync files are missing')
-secret_workflow = secret_workflow_path.read_text(encoding='utf-8')
-if "cron: '*/15 * * * *'" not in secret_workflow or 'workflow_dispatch:' not in secret_workflow:
-    raise SystemExit('Cloudflare secret sync must run on a schedule and support manual dispatch')
-if 'GH_TOKEN: ${{ secrets.GH_SECRETS_READ_TOKEN }}' not in secret_workflow:
-    raise SystemExit('Cloudflare secret sync requires a dedicated GitHub token with repository Secrets: read permission')
+if (ROOT / '.github/workflows/sync-cloudflare-secrets.yml').exists():
+    raise SystemExit('Independent/scheduled Cloudflare secret sync workflow must remain removed')
+if (ROOT / '.github/dependabot.yml').exists():
+    raise SystemExit('Dependabot version-update configuration must remain removed')
 secret_sync_text = secret_sync.read_text(encoding='utf-8')
 if 'repos/${GITHUB_REPOSITORY}/actions/secrets' not in secret_sync_text or 'managed_secrets' not in secret_sync_text:
     raise SystemExit('Secret sync must compare GitHub secret names against the explicit allowlist')
+managed_secret_names = json.loads(secret_manifest.read_text(encoding='utf-8')).get('managed_secrets', [])
+for secret_name in managed_secret_names:
+    if f'{secret_name}: ${{{{ secrets.{secret_name} }}}}' not in ci:
+        raise SystemExit(f'Managed secret {secret_name} is not explicitly passed to the backend deployment step')
 if 'wrangler secret delete' not in secret_sync_text or 'wrangler secret put' not in secret_sync_text:
     raise SystemExit('Secret sync must support both upload and deletion')
 if 'bash "$ROOT_DIR/ci/sync_cloudflare_secrets.sh"' not in deploy_script:
     raise SystemExit('Backend deployment must reconcile managed secrets')
+if 'DEPLOY_BACKEND: ${{ inputs.deploy_backend }}' not in ci or 'DEPLOY_BACKEND:-false' not in ci:
+    raise SystemExit('Manual CI dispatch must expose an explicit opt-in for backend deployment')
+if 'backend_deploy=true' not in ci[ci.find('if [[ "$EVENT_NAME" == "workflow_dispatch" ]]'):ci.find('echo "backend_deploy=$backend_deploy"')]:
+    raise SystemExit('Manual backend deployment input is not wired into the deploy gate')
 worker_config = tomllib.loads((ROOT / 'services/api/wrangler.toml').read_text(encoding='utf-8'))
 worker_vars = worker_config.get('vars', {})
 if len(worker_vars) > 48:
