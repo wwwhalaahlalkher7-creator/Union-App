@@ -35,7 +35,7 @@
     <link rel="stylesheet" href="/icons.css">
 
 <script src="api-config.js?v=1"></script>
-    <link rel="stylesheet" href="ui-pro.css?v=9">
+    <link rel="stylesheet" href="ui-pro.css?v=11">
     <script src="/pwa.js" defer></script>
     <script src="/icons.js" defer></script>
 </head>
@@ -482,8 +482,8 @@
 
             modalBody.innerHTML = `
                 <button class="news-modal-close" id="newsModalCloseBtn" aria-label="إغلاق"><i class="fas fa-xmark"></i></button>
-                ${imageSection}
                 <div class="news-modal-body">
+                    ${imageSection}
                     <div class="news-meta">
                         <span class="news-tag ${catDetails.badgeClass}"><i class="fas ${catDetails.icon}"></i> ${escapeHtml(item.badge || catDetails.label)}</span>
                         <span class="news-date"><i class="far fa-calendar"></i></span>

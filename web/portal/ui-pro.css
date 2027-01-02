@@ -948,6 +948,14 @@ footer {
 .news-modal-close:focus-visible { outline: 3px solid var(--primary-glow); outline-offset: 3px; }
 .news-modal-image-wrap { overflow: hidden; max-height: 360px; }
 .news-modal-image-wrap img { display: block; width: 100%; height: 100%; object-fit: cover; }
+/* The article image lives inside the same scrolling body as its text. Extend it
+   through the body's padding to preserve the original edge-to-edge appearance. */
+.news-modal-body > .news-modal-image-wrap {
+  width: calc(100% + 52px);
+  height: clamp(180px, 42vh, 360px);
+  max-height: 360px;
+  margin: -26px -26px 24px;
+}
 .news-modal-body h2 { color: #fff; line-height: 1.5; }
 .news-modal-body p { color: var(--text-muted); line-height: 1.9; white-space: pre-wrap; }
 
@@ -1011,6 +1019,11 @@ footer {
     -webkit-overflow-scrolling: touch;
   }
   .news-modal-close { top: 12px; left: 12px; }
+  .news-modal-body > .news-modal-image-wrap {
+    width: calc(100% + 36px);
+    height: clamp(180px, 36vh, 320px);
+    margin: -22px -18px 22px;
+  }
 }
 
 /* Android touch fallback: activity and achievement detail dialogs use the dialog shell as the sole scroll owner. */
