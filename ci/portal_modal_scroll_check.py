@@ -14,7 +14,7 @@ checks = {
     "news body supports touch momentum": "-webkit-overflow-scrolling: touch;" in css,
     "modal lock does not fix body position": "body.style.position = 'fixed'" not in js,
     "modal lock restores root and body overflow": "root.style.overflow = previousScrollStyles.rootOverflow;" in js and "body.style.overflow = previousScrollStyles.bodyOverflow;" in js,
-    "service worker cache invalidated": "trinex-public-shell-v7" in sw,
+    "service worker cache invalidated": "trinex-public-shell-v8" in sw,
 }
 
 for page, modal in (("activities.html", "activity-details-modal"), ("Injazat.html", "achievement-details-modal")):
