@@ -35,7 +35,7 @@
     <link rel="stylesheet" href="/icons.css">
 
 <script src="api-config.js?v=1"></script>
-    <link rel="stylesheet" href="ui-pro.css?v=8">
+    <link rel="stylesheet" href="ui-pro.css?v=9">
     <script src="/pwa.js" defer></script>
     <script src="/icons.js" defer></script>
 </head>
@@ -462,10 +462,12 @@
         if (!item) {
             modalBody.innerHTML = `
                 <button class="news-modal-close" id="newsModalCloseBtn" aria-label="إغلاق"><i class="fas fa-xmark"></i></button>
-                <div class="news-modal-notfound">
-                    <i class="fas fa-circle-exclamation"></i>
-                    <p>تعذر العثور على هذا الخبر.</p>
-                    <p>قد يكون الرابط غير صحيح أو تم حذف الخبر.</p>
+                <div class="news-modal-body">
+                    <div class="news-modal-notfound">
+                        <i class="fas fa-circle-exclamation"></i>
+                        <p>تعذر العثور على هذا الخبر.</p>
+                        <p>قد يكون الرابط غير صحيح أو تم حذف الخبر.</p>
+                    </div>
                 </div>`;
         } else {
             const catDetails = parseCategory(item.category);

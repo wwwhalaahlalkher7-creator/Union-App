@@ -867,7 +867,9 @@ footer {
   }
 }
 
-/* Shared, isolated detail dialogs for news, activities and achievements. */
+/* Shared, isolated detail dialogs for news, activities and achievements.
+   The dialog shell never scrolls: its content body is the single scroll owner.
+   This explicit bounded scroll region is reliable for Android touch browsers. */
 .news-modal-overlay {
   position: fixed !important;
   inset: 0 !important;
@@ -879,6 +881,7 @@ footer {
   height: 100vh;
   height: 100dvh;
   padding: 22px 14px;
+  box-sizing: border-box;
   /* The overlay is a fixed backdrop, not the scrolling surface. */
   overflow: hidden !important;
   overscroll-behavior: none;
@@ -895,24 +898,36 @@ footer {
 .news-modal {
   position: relative;
   isolation: isolate;
+  display: flex;
+  flex-direction: column;
   flex: 0 1 auto;
   min-height: 0;
   width: min(720px, 100%);
   max-width: 720px;
   max-height: calc(100dvh - 44px);
-  margin: 22px auto;
+  margin: 0 auto;
+  box-sizing: border-box;
+  /* Scrolling belongs to .news-modal-body, never this shell. */
+  overflow: hidden !important;
+  background: #0b1020 !important;
+  border: 1px solid rgba(255,255,255,.12) !important;
+  border-radius: 22px !important;
+  box-shadow: 0 30px 90px rgba(0,0,0,.5) !important;
+}
+.news-modal-body {
+  position: relative;
+  flex: 0 1 auto;
+  min-height: 0;
+  max-height: calc(100dvh - 110px);
+  box-sizing: border-box;
+  padding: 26px;
   overflow-x: hidden;
   overflow-y: auto;
   -webkit-overflow-scrolling: touch;
   overscroll-behavior-y: contain;
   touch-action: pan-y;
   scrollbar-gutter: stable;
-  background: #0b1020 !important;
-  border: 1px solid rgba(255,255,255,.12) !important;
-  border-radius: 22px !important;
-  box-shadow: 0 30px 90px rgba(0,0,0,.5) !important;
 }
-.news-modal-body { position: relative; padding: 26px; }
 .news-modal-close {
   position: absolute;
   top: 14px;
@@ -987,6 +1002,13 @@ footer {
   }
   .news-modal-body,
   .activity-details-modal .news-modal-body,
-  .achievement-details-modal .news-modal-body { padding: 22px 18px; }
+  .achievement-details-modal .news-modal-body {
+    flex: 1 1 auto;
+    min-height: 0;
+    max-height: none;
+    padding: 22px 18px;
+    overscroll-behavior-y: contain;
+    -webkit-overflow-scrolling: touch;
+  }
   .news-modal-close { top: 12px; left: 12px; }
 }
