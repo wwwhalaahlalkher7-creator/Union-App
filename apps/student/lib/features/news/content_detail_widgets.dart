@@ -23,13 +23,13 @@ class _DetailHeroCover extends StatelessWidget {
     }
 
     final cover = Material(
-      color: Colors.transparent,
+      color: Theme.of(context).colorScheme.surface,
       child: Stack(
         fit: StackFit.expand,
         children: [
           AppNetworkImage(
             url,
-            fit: BoxFit.cover,
+            fit: BoxFit.contain,
             maxCacheWidth: 1920,
             placeholderBuilder: (_) => SizedBox.expand(child: _Fallback(label: label, icon: icon)),
             errorBuilder: (_) => SizedBox.expand(child: _Fallback(label: label, icon: icon)),
@@ -75,16 +75,19 @@ class _Gallery extends StatelessWidget {
         itemCount: images.length,
         itemBuilder: (context, index) => ClipRRect(
           borderRadius: BorderRadius.circular(10),
-          child: AppNetworkImage(
-            images[index],
-            fit: BoxFit.cover,
-            placeholderBuilder: (_) => Container(
-              color: Theme.of(context).colorScheme.surfaceContainerHigh,
-              child: const Icon(Icons.image_outlined),
-            ),
-            errorBuilder: (_) => Container(
-              color: Theme.of(context).colorScheme.surfaceContainerHigh,
-              child: const Icon(Icons.broken_image_outlined),
+          child: ColoredBox(
+            color: Theme.of(context).colorScheme.surface,
+            child: AppNetworkImage(
+              images[index],
+              fit: BoxFit.contain,
+              placeholderBuilder: (_) => Container(
+                color: Theme.of(context).colorScheme.surfaceContainerHigh,
+                child: const Icon(Icons.image_outlined),
+              ),
+              errorBuilder: (_) => Container(
+                color: Theme.of(context).colorScheme.surfaceContainerHigh,
+                child: const Icon(Icons.broken_image_outlined),
+              ),
             ),
           ),
         ),

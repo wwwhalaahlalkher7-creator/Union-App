@@ -218,10 +218,13 @@ jobs:
       - name: Synchronize version from canonical VERSION
         run: python3 tool/sync_version.py
 
+      - name: Check fixed student launcher icon and media-image layout
+        run: python3 ../../ci/student_app_icon_check.py
+
       - name: Resolve dependencies
         run: flutter pub get
 
-      - name: Generate default and seasonal Android launcher icons
+      - name: Generate the fixed Android launcher icon
         run: bash tool/prepare_launcher_icons.sh
 
       - name: Install Android NDK with retry and integrity checks
@@ -458,7 +461,6 @@ jobs:
         working-directory: .
         run: |
           python3 ci/workflow_consistency_check.py
-          python3 ci/seasonal_app_icons_check.py
           python3 ci/backend_schema_check.py
           node --test services/api/test/*.test.mjs
           python3 ci/push_dispatch_check.py
