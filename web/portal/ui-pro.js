@@ -4,24 +4,27 @@
   const body = document.body;
   const reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-  // Lock the page behind an overlay without losing its scroll position (mobile Safari/Android safe).
+  // Lock only the page viewport. Do not set body { position: fixed }:
+  // fixed descendants containing their own scroll area can stop accepting
+  // touch scrolling in some Android Chromium/WebView versions.
   let modalLockCount = 0;
   let lockedScrollY = 0;
-  let previousBodyStyles = null;
+  let previousScrollStyles = null;
+  const root = document.documentElement;
   window.TRINEXModalScrollLock = Object.freeze({
     lock() {
       if (modalLockCount === 0) {
         lockedScrollY = window.scrollY || window.pageYOffset || 0;
-        previousBodyStyles = {};
-        ['position', 'top', 'left', 'right', 'width', 'overflow'].forEach((property) => {
-          previousBodyStyles[property] = body.style[property];
-        });
-        body.style.position = 'fixed';
-        body.style.top = `-${lockedScrollY}px`;
-        body.style.left = '0';
-        body.style.right = '0';
-        body.style.width = '100%';
+        previousScrollStyles = {
+          rootOverflow: root.style.overflow,
+          rootOverscrollBehavior: root.style.overscrollBehavior,
+          bodyOverflow: body.style.overflow,
+          bodyOverscrollBehavior: body.style.overscrollBehavior,
+        };
+        root.style.overflow = 'hidden';
+        root.style.overscrollBehavior = 'none';
         body.style.overflow = 'hidden';
+        body.style.overscrollBehavior = 'none';
         body.classList.add('modal-scroll-locked');
       }
       modalLockCount += 1;
@@ -30,13 +33,15 @@
       if (modalLockCount === 0) return;
       modalLockCount -= 1;
       if (modalLockCount !== 0) return;
-      if (previousBodyStyles) {
-        Object.entries(previousBodyStyles).forEach(([property, value]) => {
-          body.style[property] = value;
-        });
+      if (previousScrollStyles) {
+        root.style.overflow = previousScrollStyles.rootOverflow;
+        root.style.overscrollBehavior = previousScrollStyles.rootOverscrollBehavior;
+        body.style.overflow = previousScrollStyles.bodyOverflow;
+        body.style.overscrollBehavior = previousScrollStyles.bodyOverscrollBehavior;
       }
       body.classList.remove('modal-scroll-locked');
-      previousBodyStyles = null;
+      previousScrollStyles = null;
+      // The page should remain at exactly the same position after the dialog closes.
       window.scrollTo(0, lockedScrollY);
     },
   });
