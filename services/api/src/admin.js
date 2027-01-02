@@ -638,6 +638,13 @@ export async function adminCrud(ctx, table, id, actorId) {
   }
   if (ctx.request.method === 'POST') {
     const body = await parseJson(ctx.request); const fields = cleanAdminPayload(table, body);
+    // News, activities and achievements are intended for immediate public
+    // publication unless an administrator explicitly chooses Draft. Keep this
+    // default in the API as well as the admin UI so older admin clients cannot
+    // silently create invisible draft records.
+    if (['news', 'events', 'achievements'].includes(table) && fields.status === undefined) {
+      fields.status = 'published';
+    }
     if (CONTENT_TABLES.has(table) && fields.status !== undefined && !CONTENT_STATUS_VALUES.has(String(fields.status))) return error('CONTENT_STATUS_INVALID','حالة المحتوى غير مدعومة.',400,ctx.requestId,ctx.cors);
     if (table === 'badges') {
       const allowedRules = new Set(['xp_total','level','completed_materials','progress_events']);

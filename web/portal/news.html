@@ -35,7 +35,7 @@
     <link rel="stylesheet" href="/icons.css">
 
 <script src="api-config.js?v=1"></script>
-    <link rel="stylesheet" href="ui-pro.css?v=6">
+    <link rel="stylesheet" href="ui-pro.css?v=7">
     <script src="/pwa.js" defer></script>
     <script src="/icons.js" defer></script>
 </head>
@@ -509,8 +509,8 @@
         }
 
         modalBody.querySelector("#newsModalCloseBtn").addEventListener("click", closeNewsModal);
+        if (!overlay.classList.contains("open")) window.TRINEXModalScrollLock?.lock();
         overlay.classList.add("open");
-        document.body.style.overflow = "hidden";
 
         // تحديث الرابط ليصبح قابلاً للمشاركة، دون إعادة تحميل الصفحة
         if (!options.skipHistory) {
@@ -523,8 +523,9 @@
     function closeNewsModal(options) {
         const opts = options || {};
         const overlay = document.getElementById("newsModalOverlay");
+        const wasOpen = overlay.classList.contains("open");
         overlay.classList.remove("open");
-        document.body.style.overflow = "";
+        if (wasOpen) window.TRINEXModalScrollLock?.unlock();
 
         if (!opts.skipHistory) {
             const url = new URL(window.location.href);
@@ -624,7 +625,7 @@
     window.addEventListener("DOMContentLoaded", fetchNews);
 </script>
 <script src="site-settings.js"></script>
-    <script src="ui-pro.js?v=6"></script>
+    <script src="ui-pro.js?v=7"></script>
   <script src="analytics.js" defer></script>
 </body>
 </html>

@@ -508,18 +508,11 @@
 @media (min-width: 920px) { #page-cards-container { grid-template-columns: repeat(3, minmax(0, 1fr)) !important; } }
 
 
-/* بطاقات عامة: نص مختصر، والتفاصيل كاملة داخل نافذة مستقلة */
-.content-details-overlay { position:fixed; inset:0; z-index:3000; display:none; align-items:flex-start; justify-content:center; overflow-y:auto; padding:22px 14px; background:rgba(2,6,15,.82); backdrop-filter:blur(7px); }
-.content-details-overlay.open { display:flex; }
-.content-details-dialog { position:relative; width:min(900px,100%); margin:auto; }
-.content-details-close { position:sticky; top:8px; z-index:5; float:left; width:42px; height:42px; border:1px solid rgba(255,255,255,.15); border-radius:50%; background:#111827; color:#fff; cursor:pointer; }
-.content-details-dialog .achievement-card, .content-details-dialog .activity-card { cursor:default; margin:0; max-width:100%; }
 .details-content-expanded .intro-text-container { max-height:none !important; overflow:visible !important; -webkit-line-clamp:unset !important; mask-image:none !important; }
 .details-content-expanded .intro-text-container p { display:block !important; overflow:visible !important; max-height:none !important; -webkit-line-clamp:unset !important; }
 .activity-category-badge { display:inline-flex; align-items:center; padding:5px 12px; border-radius:30px; font-size:.75rem; font-weight:700; color:#d9c2ff; background:rgba(167,139,250,.13); border:1px solid rgba(167,139,250,.25); }
 .activity-meta { display:flex; align-items:center; flex-wrap:wrap; gap:8px; }
 .act-end-date { display:inline-flex; align-items:center; gap:6px; color:var(--text-muted); font-size:.88rem; }
-@media (max-width:600px) { .content-details-overlay { padding:8px; } .content-details-dialog { width:100%; } .content-details-close { top:4px; } }
 
 .activity-card .intro-text-container { max-height: 8.4em; overflow:hidden; position:relative; mask-image:linear-gradient(to bottom, #000 72%, transparent 100%); cursor:pointer; }
 .activity-card h2 { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden; }

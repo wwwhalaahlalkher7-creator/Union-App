@@ -36,7 +36,7 @@
     <link rel="stylesheet" href="/icons.css">
 
 <script src="api-config.js?v=1"></script>
-    <link rel="stylesheet" href="ui-pro.css?v=6">
+    <link rel="stylesheet" href="ui-pro.css?v=7">
     <script src="/pwa.js" defer></script>
     <script src="/icons.js" defer></script>
 </head>
@@ -84,7 +84,12 @@
     <div class="lightbox-counter" id="lightboxCounter"></div>
 </div>
 
-<div class="content-details-overlay" id="activityDetailsOverlay" role="dialog" aria-modal="true" aria-label="تفاصيل النشاط"><div class="content-details-dialog"><button type="button" class="content-details-close" id="activityDetailsClose" aria-label="إغلاق"><i class="fas fa-xmark"></i></button><div id="activityDetailsContent"></div></div></div>
+<div class="news-modal-overlay activity-details-overlay" id="activityDetailsOverlay" role="dialog" aria-modal="true" aria-label="تفاصيل النشاط">
+    <section class="news-modal activity-details-modal" role="document">
+        <button type="button" class="news-modal-close" id="activityDetailsClose" aria-label="إغلاق"><i class="fas fa-xmark"></i></button>
+        <div class="news-modal-body" id="activityDetailsContent"></div>
+    </section>
+</div>
 
 <footer>
     <p>جميع الحقوق محفوظة © أمانة الإعلام و <span id="footerSiteName">رابطة كلية الهندسة والعمارة</span> - <span id="footerUniversity">جامعة شندي</span></p>
@@ -152,6 +157,7 @@
         const wrap = document.createElement("div");
         const isSingle = images.length === 1;
         wrap.className = "gallery-grid " + (isSingle ? "single" : "multi");
+        wrap.dataset.images = JSON.stringify(images);
 
         const maxShow = isSingle ? 1 : Math.min(images.length, 4);
         for (let i = 0; i < maxShow; i++) {
@@ -177,7 +183,7 @@
                 item.appendChild(overlay);
             }
 
-            item.addEventListener("click", () => openLightbox(images, i));
+            item.addEventListener("click", event => { event.stopPropagation(); openLightbox(images, i); });
             wrap.appendChild(item);
         }
         return wrap;
@@ -196,12 +202,14 @@
         lbIndex = index;
         updateLightboxImage();
         document.getElementById("lightbox").classList.add("active");
-        document.body.style.overflow = "hidden";
+        window.TRINEXModalScrollLock?.lock();
     }
 
     function closeLightbox() {
-        document.getElementById("lightbox").classList.remove("active");
-        document.body.style.overflow = "";
+        const lightbox = document.getElementById("lightbox");
+        if (!lightbox.classList.contains("active")) return;
+        lightbox.classList.remove("active");
+        window.TRINEXModalScrollLock?.unlock();
     }
 
     function lbNext() { lbIndex = (lbIndex + 1) % lbImages.length; updateLightboxImage(); }
@@ -215,7 +223,12 @@
     });
     document.addEventListener("keydown", (e) => {
         if (!document.getElementById("lightbox").classList.contains("active")) return;
-        if (e.key === "Escape") closeLightbox();
+        if (e.key === "Escape") {
+            e.preventDefault();
+            e.stopImmediatePropagation();
+            closeLightbox();
+            return;
+        }
         if (e.key === "ArrowLeft") lbNext();
         if (e.key === "ArrowRight") lbPrev();
     });
@@ -356,22 +369,47 @@
         return card;
     }
 
+    let activityDetailsReturnFocus = null;
     function openActivityDetails(card, title) {
         const overlay = document.getElementById("activityDetailsOverlay");
         const content = document.getElementById("activityDetailsContent");
         if (!overlay || !content) return;
+        const wasOpen = overlay.classList.contains("open");
+        activityDetailsReturnFocus = card;
         content.replaceChildren();
         const clone = card.cloneNode(true);
         clone.classList.add("details-content-expanded");
         clone.removeAttribute("tabindex"); clone.removeAttribute("role");
+        const gallery = clone.querySelector(".gallery-grid");
+        if (gallery) {
+            let images = [];
+            try { images = JSON.parse(gallery.dataset.images || "[]"); } catch (_) {}
+            clone.querySelectorAll(".gallery-item").forEach((item, index) => {
+                item.addEventListener("click", event => {
+                    event.stopPropagation();
+                    if (images.length) openLightbox(images, index);
+                });
+            });
+        }
         content.appendChild(clone);
         overlay.setAttribute("aria-label", "تفاصيل " + title);
-        overlay.classList.add("open"); document.body.style.overflow = "hidden";
+        if (!wasOpen) window.TRINEXModalScrollLock?.lock();
+        overlay.classList.add("open");
+        document.getElementById("activityDetailsClose")?.focus({preventScroll: true});
     }
-    function closeActivityDetails() { document.getElementById("activityDetailsOverlay")?.classList.remove("open"); document.body.style.overflow = ""; }
+    function closeActivityDetails() {
+        const overlay = document.getElementById("activityDetailsOverlay");
+        if (!overlay?.classList.contains("open")) return;
+        overlay.classList.remove("open");
+        window.TRINEXModalScrollLock?.unlock();
+        try { activityDetailsReturnFocus?.focus({preventScroll: true}); } catch (_) {}
+        activityDetailsReturnFocus = null;
+    }
     document.getElementById("activityDetailsClose")?.addEventListener("click", closeActivityDetails);
     document.getElementById("activityDetailsOverlay")?.addEventListener("click", event => { if (event.target.id === "activityDetailsOverlay") closeActivityDetails(); });
-    document.addEventListener("keydown", event => { if (event.key === "Escape") closeActivityDetails(); });
+    document.addEventListener("keydown", event => {
+        if (event.key === "Escape" && !document.getElementById("lightbox")?.classList.contains("active")) closeActivityDetails();
+    });
 
     // ----------------------------------------------------
     // جلب الأنشطة من TRINEX وعرضها في الصفحة — قائمة واحدة مرتبة
@@ -389,7 +427,7 @@
     window.addEventListener("DOMContentLoaded", fetchEvents);
 </script>
 <script src="site-settings.js"></script>
-    <script src="ui-pro.js?v=6"></script>
+    <script src="ui-pro.js?v=7"></script>
   <script src="analytics.js" defer></script>
 </body>
 </html>

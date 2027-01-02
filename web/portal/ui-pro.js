@@ -4,6 +4,43 @@
   const body = document.body;
   const reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
+  // Lock the page behind an overlay without losing its scroll position (mobile Safari/Android safe).
+  let modalLockCount = 0;
+  let lockedScrollY = 0;
+  let previousBodyStyles = null;
+  window.TRINEXModalScrollLock = Object.freeze({
+    lock() {
+      if (modalLockCount === 0) {
+        lockedScrollY = window.scrollY || window.pageYOffset || 0;
+        previousBodyStyles = {};
+        ['position', 'top', 'left', 'right', 'width', 'overflow'].forEach((property) => {
+          previousBodyStyles[property] = body.style[property];
+        });
+        body.style.position = 'fixed';
+        body.style.top = `-${lockedScrollY}px`;
+        body.style.left = '0';
+        body.style.right = '0';
+        body.style.width = '100%';
+        body.style.overflow = 'hidden';
+        body.classList.add('modal-scroll-locked');
+      }
+      modalLockCount += 1;
+    },
+    unlock() {
+      if (modalLockCount === 0) return;
+      modalLockCount -= 1;
+      if (modalLockCount !== 0) return;
+      if (previousBodyStyles) {
+        Object.entries(previousBodyStyles).forEach(([property, value]) => {
+          body.style[property] = value;
+        });
+      }
+      body.classList.remove('modal-scroll-locked');
+      previousBodyStyles = null;
+      window.scrollTo(0, lockedScrollY);
+    },
+  });
+
   // One small ambient layer: transform/opacity animation only; no canvas and no pointer tracking.
   if (!reduce && !document.querySelector('.ui-ambient')) {
     const ambient = document.createElement('div');

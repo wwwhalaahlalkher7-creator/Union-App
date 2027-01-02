@@ -75,8 +75,14 @@ export async function publicContentDetail(ctx) {
   }
 
   const dateColumn = table === 'events' ? 'event_at' : table === 'achievements' ? 'achieved_at' : 'publish_at';
+  // Admin content uses calendar dates (Sudan UTC+02), not exact publish times.
+  // SQLite's CURRENT_TIMESTAMP uses a space separator while ISO values use T;
+  // direct TEXT comparison can hide same-day posts. Compare normalized dates.
+  const publishDateClause = table === 'events'
+    ? '' // Upcoming activities are intentionally visible with their "قريبًا" state.
+    : ` AND (${dateColumn} IS NULL OR date(${dateColumn}) <= date('now', '+2 hours'))`;
   const expiryClause = table === 'news'
-    ? " AND (expires_at IS NULL OR expires_at > CURRENT_TIMESTAMP)"
+    ? " AND (expires_at IS NULL OR date(expires_at) >= date('now', '+2 hours'))"
     : '';
 
   let studentId = null;
@@ -102,7 +108,7 @@ export async function publicContentDetail(ctx) {
       ${myReactionSql}
     FROM ${table}
     WHERE id=? AND status='published'
-      AND (${dateColumn} IS NULL OR ${dateColumn} <= CURRENT_TIMESTAMP)
+      ${publishDateClause}
       ${expiryClause}`,
     ...params,
   );
@@ -138,8 +144,13 @@ export async function publicList(ctx, table) {
   const offset = clampInt(ctx.url.searchParams.get('offset'), 0, 0, 1000000);
   const dateColumn = ['events'].includes(table) ? 'event_at' : table === 'achievements' ? 'achieved_at' : 'publish_at';
   const order = `${dateColumn} DESC, ${table}.id DESC`;
+  // Calendar-date visibility is evaluated in Sudan local time (UTC+02).
+  // Events are different: upcoming activities must be listed as well.
+  const publishDateClause = table === 'events'
+    ? ''
+    : ` AND (${dateColumn} IS NULL OR date(${dateColumn}) <= date('now', '+2 hours'))`;
   const expiryClause = ['news', 'announcements'].includes(table)
-    ? " AND (expires_at IS NULL OR expires_at > CURRENT_TIMESTAMP)"
+    ? " AND (expires_at IS NULL OR date(expires_at) >= date('now', '+2 hours'))"
     : '';
 
   // Public content remains readable without authentication. When a valid
@@ -169,7 +180,7 @@ export async function publicList(ctx, table) {
        ${myReactionSql}
      FROM ${table}
      WHERE status = 'published'
-       AND (${dateColumn} IS NULL OR ${dateColumn} <= CURRENT_TIMESTAMP)
+       ${publishDateClause}
        ${expiryClause}
      ORDER BY ${order} LIMIT ? OFFSET ?`;
 

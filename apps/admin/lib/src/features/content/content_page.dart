@@ -456,6 +456,7 @@ class _ContentEditorState extends State<_ContentEditor> {
   late final TextEditingController _highlights;
   bool _busy = false;
   bool _uploadingImage = false;
+  String _status = 'published';
   String? _imageError;
   final List<String> _achievementImages = <String>[];
 
@@ -517,6 +518,7 @@ class _ContentEditorState extends State<_ContentEditor> {
   void initState() {
     super.initState();
     final item = widget.initial ?? {};
+    _status = item['status']?.toString() == 'draft' ? 'draft' : 'published';
     _title = TextEditingController(text: item['title']?.toString() ?? '');
     _imageUrl = TextEditingController(text: item['image_url']?.toString() ?? '');
     final rawImages = item['images_json'] ?? item['images'];
@@ -597,6 +599,9 @@ class _ContentEditorState extends State<_ContentEditor> {
         payload.addAll({'body': body, 'type': _type.text.trim().isEmpty ? 'general' : _type.text.trim(), 'target_department_id': _targetDepartment.text.trim().isEmpty ? null : _targetDepartment.text.trim(), 'target_semester_id': _targetSemester.text.trim().isEmpty ? null : _targetSemester.text.trim(), 'publish_at': _publishAt.text.trim().isEmpty ? null : _publishAt.text.trim(), 'expires_at': _expiresAt.text.trim().isEmpty ? null : _expiresAt.text.trim()});
         break;
     }
+    if (widget.kind == _ContentKind.news || widget.kind == _ContentKind.events || widget.kind == _ContentKind.achievements) {
+      payload['status'] = _status;
+    }
     setState(() => _busy = true);
     Navigator.of(context).pop(payload);
   }
@@ -647,6 +652,16 @@ class _ContentEditorState extends State<_ContentEditor> {
         const SizedBox(height: 12), TextFormField(controller: _achievedAt, readOnly: true, onTap: () => _pickDate(_achievedAt), decoration: const InputDecoration(labelText: 'تاريخ الإنجاز (اختياري)', suffixIcon: Icon(Icons.calendar_month))),
       ],
       if (widget.kind == _ContentKind.news || widget.kind == _ContentKind.events || widget.kind == _ContentKind.achievements) ...[
+        const SizedBox(height: 12),
+        DropdownButtonFormField<String>(
+          initialValue: _status,
+          decoration: const InputDecoration(labelText: 'حالة النشر'),
+          items: const [
+            DropdownMenuItem(value: 'published', child: Text('منشور')),
+            DropdownMenuItem(value: 'draft', child: Text('مسودة')),
+          ],
+          onChanged: (value) => setState(() => _status = value ?? 'published'),
+        ),
         const Divider(height: 28),
         Align(alignment: AlignmentDirectional.centerStart, child: Text('الصورة', style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700))),
         const SizedBox(height: 8),

@@ -866,3 +866,118 @@ footer {
     width: calc(100% - 30px) !important;
   }
 }
+
+/* Shared, isolated detail dialogs for news, activities and achievements. */
+.news-modal-overlay {
+  position: fixed !important;
+  inset: 0 !important;
+  z-index: 2000 !important;
+  display: none;
+  align-items: flex-start;
+  justify-content: center;
+  width: 100%;
+  height: 100vh;
+  height: 100dvh;
+  padding: 22px 14px;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+  -webkit-overflow-scrolling: touch;
+  touch-action: pan-y;
+  background: rgba(2, 4, 10, .84) !important;
+  backdrop-filter: blur(7px);
+  -webkit-backdrop-filter: blur(7px);
+}
+.news-modal-overlay.open {
+  display: flex !important;
+  align-items: flex-start;
+  justify-content: center;
+}
+.news-modal {
+  position: relative;
+  isolation: isolate;
+  flex: 0 0 auto;
+  width: min(720px, 100%);
+  max-width: 720px;
+  margin: 22px auto;
+  overflow: hidden;
+  overscroll-behavior: contain;
+  background: #0b1020 !important;
+  border: 1px solid rgba(255,255,255,.12) !important;
+  border-radius: 22px !important;
+  box-shadow: 0 30px 90px rgba(0,0,0,.5) !important;
+}
+.news-modal-body { position: relative; padding: 26px; }
+.news-modal-close {
+  position: absolute;
+  top: 14px;
+  left: 14px;
+  z-index: 8;
+  display: inline-grid;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  border: 1px solid rgba(255,255,255,.16);
+  border-radius: 50%;
+  background: rgba(10,15,20,.78);
+  color: #fff;
+  cursor: pointer;
+  transition: background-color .18s ease, color .18s ease, border-color .18s ease;
+}
+.news-modal-close:hover { background: var(--primary); border-color: var(--primary); color: #1a1200; }
+.news-modal-close:focus-visible { outline: 3px solid var(--primary-glow); outline-offset: 3px; }
+.news-modal-image-wrap { overflow: hidden; max-height: 360px; }
+.news-modal-image-wrap img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.news-modal-body h2 { color: #fff; line-height: 1.5; }
+.news-modal-body p { color: var(--text-muted); line-height: 1.9; white-space: pre-wrap; }
+
+/* Activity and achievement cards keep their existing visual content inside the shared dialog shell. */
+.activity-details-modal .news-modal-body,
+.achievement-details-modal .news-modal-body { padding: 26px; }
+.activity-details-modal .activity-card,
+.achievement-details-modal .achievement-card {
+  width: 100%;
+  max-width: none;
+  margin: 0 !important;
+  padding: 0 !important;
+  overflow: visible !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  cursor: default;
+}
+.activity-details-modal .activity-card::before,
+.achievement-details-modal .achievement-card::before { display: none !important; }
+.activity-details-modal .activity-card:hover,
+.achievement-details-modal .achievement-card:hover { box-shadow: none !important; transform: none !important; }
+.activity-details-modal .activity-card h2,
+.achievement-details-modal .achievement-card h2 { margin-top: 14px; color: #fff; }
+.activity-details-modal .details-content-expanded .intro-text-container,
+.achievement-details-modal .details-content-expanded .intro-text-container {
+  max-height: none !important;
+  overflow: visible !important;
+  mask-image: none !important;
+  -webkit-mask-image: none !important;
+}
+.activity-details-modal .gallery-grid,
+.achievement-details-modal .gallery-grid { margin-top: 20px; }
+.activity-details-modal .activity-footer,
+.achievement-details-modal .achievement-footer { margin-top: 20px; }
+
+@media (max-width: 600px) {
+  .news-modal-overlay { padding: 0 !important; }
+  .news-modal {
+    width: 100%;
+    max-width: none;
+    min-height: 100vh;
+    min-height: 100dvh;
+    margin: 0;
+    border-radius: 0 !important;
+    border-inline: 0 !important;
+  }
+  .news-modal-body,
+  .activity-details-modal .news-modal-body,
+  .achievement-details-modal .news-modal-body { padding: 22px 18px; }
+  .news-modal-close { top: 12px; left: 12px; }
+}
