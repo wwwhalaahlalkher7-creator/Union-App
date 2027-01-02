@@ -1012,3 +1012,70 @@ footer {
   }
   .news-modal-close { top: 12px; left: 12px; }
 }
+
+/* Android touch fallback: activity and achievement detail dialogs use the dialog shell as the sole scroll owner. */
+
+.activity-details-modal,
+.achievement-details-modal {
+  display: block !important;
+  flex: 0 1 auto !important;
+  min-height: 0 !important;
+  max-height: calc(100dvh - 44px) !important;
+  overflow-x: hidden !important;
+  overflow-y: auto !important;
+  -webkit-overflow-scrolling: touch !important;
+  overscroll-behavior-y: contain !important;
+  touch-action: pan-y !important;
+  scrollbar-gutter: stable;
+}
+.activity-details-modal > .news-modal-body,
+.achievement-details-modal > .news-modal-body {
+  display: block !important;
+  flex: none !important;
+  height: auto !important;
+  min-height: 0 !important;
+  max-height: none !important;
+  overflow: visible !important;
+  overscroll-behavior: auto !important;
+  touch-action: auto !important;
+}
+.activity-details-modal .activity-card,
+.achievement-details-modal .achievement-card {
+  transform: none !important;
+  will-change: auto !important;
+  contain: none !important;
+  overflow: visible !important;
+}
+.activity-details-modal > .news-modal-close,
+.achievement-details-modal > .news-modal-close {
+  position: sticky !important;
+  top: 12px !important;
+  left: auto !important;
+  z-index: 12 !important;
+  display: grid !important;
+  margin: 12px 14px -42px auto !important;
+}
+@media (max-width: 600px) {
+  .activity-details-modal,
+  .achievement-details-modal {
+    width: 100% !important;
+    height: 100vh !important;
+    height: 100dvh !important;
+    min-height: 100vh !important;
+    min-height: 100dvh !important;
+    max-height: 100vh !important;
+    max-height: 100dvh !important;
+    margin: 0 !important;
+    border-radius: 0 !important;
+    border-inline: 0 !important;
+  }
+  .activity-details-modal > .news-modal-body,
+  .achievement-details-modal > .news-modal-body {
+    padding: 22px 18px !important;
+  }
+  .activity-details-modal > .news-modal-close,
+  .achievement-details-modal > .news-modal-close {
+    top: 12px !important;
+    margin-top: 12px !important;
+  }
+}

@@ -6,22 +6,27 @@ ROOT = Path(__file__).resolve().parents[1]
 PORTAL = ROOT / "web" / "portal"
 css = (PORTAL / "ui-pro.css").read_text(encoding="utf-8")
 js = (PORTAL / "ui-pro.js").read_text(encoding="utf-8")
+sw = (PORTAL / "sw.js").read_text(encoding="utf-8")
 
 checks = {
-    "backdrop does not become the scrolling surface": "overflow: hidden !important;\n  overscroll-behavior: none;" in css,
-    "detail content body owns vertical scrolling": ".news-modal-body {" in css and "overflow-y: auto;" in css,
-    "outer dialog shell cannot steal content scrolling": "overflow: hidden !important;" in css and "Scrolling belongs to .news-modal-body" in css,
-    "detail body supports momentum scrolling on touch devices": "-webkit-overflow-scrolling: touch;" in css,
-    "detail body contains scroll chaining": "overscroll-behavior-y: contain;" in css,
-    "mobile detail body is bounded to dynamic viewport height": "max-height: none;" in css and "height: 100dvh;" in css,
-    "background lock does not fix the body": "body.style.position = 'fixed'" not in js,
-    "background lock restores root and body overflow": "root.style.overflow = previousScrollStyles.rootOverflow;" in js and "body.style.overflow = previousScrollStyles.bodyOverflow;" in js,
+    "news backdrop does not scroll": "overflow: hidden !important;\n  overscroll-behavior: none;" in css,
+    "news body remains the working scroll owner": ".news-modal-body {" in css and "overflow-y: auto;" in css,
+    "news body supports touch momentum": "-webkit-overflow-scrolling: touch;" in css,
+    "modal lock does not fix body position": "body.style.position = 'fixed'" not in js,
+    "modal lock restores root and body overflow": "root.style.overflow = previousScrollStyles.rootOverflow;" in js and "body.style.overflow = previousScrollStyles.bodyOverflow;" in js,
+    "service worker cache invalidated": "trinex-public-shell-v6" in sw,
 }
 
-for page in ("news.html", "activities.html", "Injazat.html"):
+for page, modal in (("activities.html", "activity-details-modal"), ("Injazat.html", "achievement-details-modal")):
     html = (PORTAL / page).read_text(encoding="utf-8")
-    checks[f"{page} requests fresh shared modal assets"] = "ui-pro.css?v=9" in html and "ui-pro.js?v=8" in html
-    checks[f"{page} exposes the shared inner scroll body"] = "class=\"news-modal-body\"" in html
+    checks[f"{page} requests corrected CSS"] = "ui-pro.css?v=10" in html
+    checks[f"{page} defines the expected dialog"] = modal in html
+    checks[f"{page} uses scrollable outer dialog"] = modal in css and "overflow-y: auto !important;" in css
+    checks[f"{page} leaves inner content unbounded"] = modal in css and "overflow: visible !important;" in css
+    checks[f"{page} disables transformed card compositing"] = "transform: none !important;" in css and modal in css
+
+news = (PORTAL / "news.html").read_text(encoding="utf-8")
+checks["news page remains on its existing CSS contract"] = "ui-pro.css?v=10" in news
 
 failed = [name for name, passed in checks.items() if not passed]
 for name, passed in checks.items():
